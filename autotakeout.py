@@ -113,6 +113,45 @@ VALIDATION_METADATA_NAMES = {
 }
 
 CDP_PENDING: dict[int, list[dict]] = {}
+GUI_MODE = os.environ.get("AUTOTAKEOUT_GUI") == "1"
+POLL_WAKE_EVENT = threading.Event()
+
+
+def emit_gui_event(event_type: str, **payload) -> None:
+    if not GUI_MODE:
+        return
+    data = {"event": event_type, **payload}
+    print(f"@@AUTOTAKEOUT_EVENT {json.dumps(data, separators=(',', ':'))}", flush=True)
+
+
+def gui_prompt(
+    kind: str,
+    title: str,
+    message: str,
+    *,
+    secret: bool = False,
+    default: str = "",
+) -> str:
+    emit_gui_event(
+        "prompt",
+        kind=kind,
+        title=title,
+        message=message,
+        secret=secret,
+        default=default,
+    )
+    line = sys.stdin.readline()
+    if line == "":
+        raise KeyboardInterrupt
+    emit_gui_event("prompt_resolved", kind=kind)
+    return line.rstrip("\r\n")
+
+
+if GUI_MODE and hasattr(signal, "SIGUSR1"):
+    def _handle_poll_wake(_signum, _frame) -> None:
+        POLL_WAKE_EVENT.set()
+
+    signal.signal(signal.SIGUSR1, _handle_poll_wake)
 
 def normalize_takeout_product(value: str) -> str:
     key = re.sub(r"[-_\s]+", " ", value.strip().lower())
@@ -807,7 +846,14 @@ def stop_browser(proc: subprocess.Popen) -> None:
 def browser_login(profile: Path, browser: Path | None) -> None:
     profile.mkdir(parents=True, exist_ok=True)
     proc = launch_browser(profile, browser, "https://takeout.google.com/?pli=1")
-    input("Log into Google in the normal browser window, then close it and press Enter here. ")
+    if GUI_MODE:
+        gui_prompt(
+            "enter",
+            "Log in to Google",
+            "Log into Google in the browser window that just opened, then close it and click Continue.",
+        )
+    else:
+        input("Log into Google in the normal browser window, then close it and press Enter here. ")
     stop_browser(proc)
 
 class BrowserDownloadCanceled(RuntimeError):
@@ -1062,7 +1108,15 @@ def wait_for_browser_download(
                     waiting_for_auth = True
                     continue
                 if not password and google_password_prompt_visible(ws):
-                    password = getpass.getpass("Google password for Takeout reauth (not stored): ")
+                    if GUI_MODE:
+                        password = gui_prompt(
+                            "password",
+                            "Google Password Required",
+                            "Google is asking to re-authenticate before downloading your Takeout archive. Your password is used once and never stored.",
+                            secret=True,
+                        )
+                    else:
+                        password = getpass.getpass("Google password for Takeout reauth (not stored): ")
                     # Keep it in memory for the rest of the run so later parts and
                     # retries reuse it instead of prompting again. Never persisted.
                     creds["password"] = password
@@ -1074,6 +1128,11 @@ def wait_for_browser_download(
                 if not waiting_for_auth:
                     print("Google is asking for interactive verification before downloading.")
                     print("Finish the Google verification in the browser; the script will continue automatically.")
+                    emit_gui_event(
+                        "attention",
+                        title="Google Verification Needed",
+                        message="Finish the Google verification in the browser window; downloads will resume automatically.",
+                    )
                     waiting_for_auth = True
                 continue
             if waiting_for_auth:
@@ -1126,6 +1185,15 @@ def wait_for_browser_download(
         state = params.get("state")
         if state == "completed":
             last_progress_width = print_download_progress(filename or active_guid, params, last_progress_width, final=True)
+            emit_gui_event(
+                "download_progress",
+                filename=filename or active_guid,
+                index=index,
+                total=total,
+                received=int(params.get("receivedBytes") or params.get("totalBytes") or 0),
+                total_bytes=int(params.get("totalBytes") or 0),
+                state="completed",
+            )
             record_completed_download(raw, filename or active_guid, params, url=url)
             print(f"downloaded {filename or active_guid}")
             return filename or active_guid
@@ -1138,9 +1206,21 @@ def wait_for_browser_download(
             raise BrowserDownloadCanceled(f"Browser canceled download {filename or active_guid}")
 
         now = time.monotonic()
-        if now - last_report >= 30:
+        report_interval = 1.0 if GUI_MODE else 30.0
+        if now - last_report >= report_interval:
             last_report = now
-            last_progress_width = print_download_progress(filename or active_guid, params, last_progress_width)
+            if GUI_MODE:
+                emit_gui_event(
+                    "download_progress",
+                    filename=filename or active_guid,
+                    index=index,
+                    total=total,
+                    received=int(params.get("receivedBytes") or 0),
+                    total_bytes=int(params.get("totalBytes") or 0),
+                    state="in_progress",
+                )
+            else:
+                last_progress_width = print_download_progress(filename or active_guid, params, last_progress_width)
 
 def browser_download(
     links: list[str],
@@ -1529,10 +1609,17 @@ def clear_pending_takeout_export() -> None:
 
 def open_takeout(profile: Path, browser: Path | None, products: list[str]) -> None:
     proc = launch_browser(profile, browser, "https://takeout.google.com/?pli=1")
-    input(
+    msg = (
         "Create the Takeout export for "
-        f"{takeout_products_text(products)} in the normal browser window, then close it and press Enter here. "
+        f"{takeout_products_text(products)} in the normal browser window, then close it and continue."
     )
+    if GUI_MODE:
+        gui_prompt("enter", "Create Takeout Export", msg)
+    else:
+        input(
+            "Create the Takeout export for "
+            f"{takeout_products_text(products)} in the normal browser window, then close it and press Enter here. "
+        )
     stop_browser(proc)
 
 def create_takeout_export(profile: Path, browser: Path | None, products: list[str]) -> None:
@@ -1600,6 +1687,16 @@ def existing_takeout_downloads(raw: Path) -> list[Path]:
     )
 
 def prompt_yes_no(prompt: str, *, default: bool = False) -> bool:
+    if GUI_MODE:
+        answer = gui_prompt(
+            "yes_no",
+            "Confirmation Required",
+            prompt,
+            default="yes" if default else "no",
+        ).strip().lower()
+        if not answer:
+            return default
+        return answer in {"y", "yes", "true", "1"}
     if not sys.stdin.isatty():
         return default
     suffix = " [Y/n] " if default else " [y/N] "
@@ -2492,9 +2589,15 @@ def b2_env(a: argparse.Namespace) -> dict:
     )
 
     if not key_id:
-        key_id = input("Backblaze application key ID: ").strip()
+        if GUI_MODE:
+            key_id = gui_prompt("text", "Backblaze B2 Key ID", "Enter your Backblaze B2 application key ID:").strip()
+        else:
+            key_id = input("Backblaze application key ID: ").strip()
     if not key:
-        key = getpass.getpass("Backblaze application key: ")
+        if GUI_MODE:
+            key = gui_prompt("password", "Backblaze B2 Application Key", "Enter your Backblaze B2 application key:", secret=True)
+        else:
+            key = getpass.getpass("Backblaze application key: ")
     if not key_id or not key:
         raise SystemExit("Backblaze B2 credentials are required for --restic")
 
@@ -2607,7 +2710,10 @@ def setup_restic(
     bucket = bucket_from_restic_repo(repo) or a.b2_bucket
     if not repo:
         if not bucket:
-            bucket = input("Backblaze B2 bucket name for restic: ").strip()
+            if GUI_MODE:
+                bucket = gui_prompt("text", "Backblaze B2 Bucket", "Enter your Backblaze B2 bucket name for restic:").strip()
+            else:
+                bucket = input("Backblaze B2 bucket name for restic: ").strip()
         if not bucket:
             raise SystemExit("--b2-bucket is required when --restic-repo is not set")
         repo = f"b2:{bucket}:{a.b2_prefix}"
@@ -3070,7 +3176,18 @@ def wait_for_takeout_links(
         if timeout_seconds:
             sleep_for = min(sleep_for, max(1, timeout_seconds - elapsed))
         print(f"Waiting {sleep_for}s before checking Gmail again...")
-        time.sleep(sleep_for)
+        emit_gui_event(
+            "wait_poll",
+            seconds=sleep_for,
+            next_check_unix=int(time.time() + sleep_for),
+        )
+        if GUI_MODE:
+            POLL_WAKE_EVENT.clear()
+            woke = POLL_WAKE_EVENT.wait(timeout=sleep_for)
+            if woke:
+                print("Checking Gmail now (manual check requested)...")
+        else:
+            time.sleep(sleep_for)
 
 def write_pending_takeout_export(products: list[str]) -> None:
     PENDING_EXPORT.parent.mkdir(parents=True, exist_ok=True)
@@ -3098,13 +3215,16 @@ def guided(a: argparse.Namespace) -> None:
 
     restic_plan = None
     if a.restic:
+        emit_gui_event("phase", phase="b2", detail="Checking Backblaze B2 and restic")
         print("0. Checking Backblaze B2 and restic.")
         restic_plan = setup_restic(a)
         print("")
 
+    emit_gui_event("phase", phase="gmail", detail="Checking Gmail OAuth")
     print("1. Checking Gmail OAuth.")
     service = gmail_service(a.credentials, a.token)
 
+    emit_gui_event("phase", phase="browser", detail="Checking browser login")
     print("2. Checking browser login.")
     if a.force_login or not browser_profile_ready(a.profile, a.browser):
         print("Opening browser. Log into Google, then press Enter here.")
@@ -3112,6 +3232,7 @@ def guided(a: argparse.Namespace) -> None:
     else:
         print("Browser profile looks logged in.")
 
+    emit_gui_event("phase", phase="checking_email", detail="Looking for Takeout email")
     print("3. Looking for Takeout email.")
     after_ms = 0
     found = None
@@ -3157,6 +3278,7 @@ def guided(a: argparse.Namespace) -> None:
                 open_takeout(profile=a.profile, browser=a.browser, products=a.products)
                 write_pending_takeout_export(a.products)
     if not found:
+        emit_gui_event("phase", phase="waiting_email", detail="Waiting for Takeout download email from Google")
         found = wait_for_takeout_links(
             service,
             query=a.query,
@@ -3168,13 +3290,20 @@ def guided(a: argparse.Namespace) -> None:
     clear_pending_takeout_export()
     save_links(found)
     print_links(found, show=False)
+    emit_gui_event(
+        "email_ready",
+        subject=found["headers"].get("subject", ""),
+        link_count=len(found.get("links") or []),
+    )
 
+    emit_gui_event("phase", phase="resolving", detail="Resolving archive download links")
     archive_links = resolve_archive_download_links(found["links"], a.profile, a.browser)
     if archive_links != [link["url"] for link in found["links"]]:
         found["links"] = [{"url": url, "text": "resolved archive download"} for url in archive_links]
         save_links(found)
     prepare_raw_directory(a.raw, archive_links, force=a.force)
 
+    emit_gui_event("phase", phase="downloading", detail=f"Downloading {len(archive_links)} archive(s)", total=len(archive_links))
     print("4. Downloading archives.")
     if a.skip_extract:
         download(archive_links, a.raw, a.profile, a.browser, a.downloader, a.google_password)
@@ -3193,6 +3322,7 @@ def guided(a: argparse.Namespace) -> None:
             )
 
     if a.restic:
+        emit_gui_event("phase", phase="backup", detail="Running restic backup and verification")
         print("6. Running restic backup.")
         if a.skip_extract and not a.merged.exists():
             print("Skipping restic backup because --skip-extract left no merged output to back up.")
@@ -3200,6 +3330,7 @@ def guided(a: argparse.Namespace) -> None:
             run_backup_flow(a, restic_plan, paths=[a.merged])
 
     if a.rclone_remote:
+        emit_gui_event("phase", phase="backup", detail="Running rclone backup")
         print("6. Running rclone backup.")
         subprocess.run(
             [
@@ -3211,6 +3342,7 @@ def guided(a: argparse.Namespace) -> None:
             ],
             check=True,
         )
+    emit_gui_event("phase", phase="complete", detail="Takeout export and backup complete")
 
 def load_links() -> list[str]:
     return [x["url"] for x in json.loads((STATE / "links.json").read_text())["links"]]

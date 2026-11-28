@@ -2,6 +2,11 @@ __pycache__/
 *.py[cod]
 .direnv/
 .venv/
+target/
+.qt-env
+.qmlls.ini
+result
+result-*
 
 # Local OAuth/client secrets and tokens.
 client_secret*.json
@@ -12,7 +17,8 @@ gmail-token.json
 token.json
 
 # Downloaded exports and local state.
-data/
+data/*
+!data/autotakeout.desktop
 *.tgz
 *.tar.gz
 *.crdownload

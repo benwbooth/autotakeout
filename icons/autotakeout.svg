@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#2c9cff"/>
+      <stop offset="55%" stop-color="#0a7cff"/>
+      <stop offset="100%" stop-color="#0055cc"/>
+    </linearGradient>
+    <linearGradient id="sheen" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.34"/>
+      <stop offset="45%" stop-color="#ffffff" stop-opacity="0.06"/>
+      <stop offset="100%" stop-color="#000000" stop-opacity="0.08"/>
+    </linearGradient>
+    <linearGradient id="box" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.96"/>
+      <stop offset="100%" stop-color="#dbeeff" stop-opacity="0.92"/>
+    </linearGradient>
+  </defs>
+  <!-- macOS/Hearth squircle tile -->
+  <rect x="8" y="8" width="112" height="112" rx="28" fill="url(#bg)"/>
+  <rect x="8" y="8" width="112" height="112" rx="28" fill="url(#sheen)"/>
+  <rect x="9" y="9" width="110" height="110" rx="27" fill="none" stroke="#ffffff" stroke-opacity="0.28" stroke-width="2"/>
+  <!-- Cloud silhouette at top -->
+  <path d="M41 56 C33.5 56 28 50.5 28 43.5 C28 37.2 32.6 32 38.7 31.1 C41.6 24.4 48.3 20 56 20 C65.8 20 73.9 27.3 75.2 36.8 C76.6 36.3 78.2 36 79.8 36 C87.6 36 94 42.3 94 50 C94 53.6 92.6 56.9 90.3 59.4"
+        fill="none" stroke="#ffffff" stroke-opacity="0.88" stroke-width="6" stroke-linecap="round"/>
+  <!-- Archive tray base -->
+  <rect x="30" y="72" width="68" height="28" rx="9" fill="url(#box)"/>
+  <rect x="48" y="83" width="32" height="6" rx="3" fill="#0a7cff" fill-opacity="0.55"/>
+  <!-- Downward export arrow -->
+  <path d="M64 40 L64 67 M51 56 L64 69 L77 56"
+        fill="none" stroke="#ffffff" stroke-width="7.5" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

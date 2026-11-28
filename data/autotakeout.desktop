@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Autotakeout
+GenericName=Google Takeout Backup
+Comment=Automate Google Takeout exports, archive merging, and encrypted restic backups
+Exec=autotakeout
+Icon=autotakeout
+Terminal=false
+Categories=Utility;System;Archiving;Qt;
+Keywords=google;takeout;backup;restic;photos;gmail;drive;archive;
+StartupWMClass=autotakeout

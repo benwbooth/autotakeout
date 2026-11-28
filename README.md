@@ -106,6 +106,34 @@ Debug escape hatches:
 ./autotakeout.py extract --raw data/raw --merged data/merged
 ```
 
+## GUI (Hearth / Rust + cxx-qt)
+
+Autotakeout includes a native Qt Quick GUI built in Rust with `cxx-qt` matching the Hearth desktop aesthetic:
+
+- **System tray icon**: stays in the Hearth menu bar while polling Gmail for Google's Takeout email, showing live status/countdown and letting you trigger **Check Gmail Now**, **Start/Stop**, or **Snooze Reminder** from the tray.
+- **Monthly reminder**: installs a `systemd --user` timer (`~/.config/systemd/user/autotakeout-reminder.timer`, `Persistent=true`) running `autotakeout --remind-check` daily so you get a clickable Hearth notification once 30 days (configurable) have passed since your last completed backup.
+- **Cairn backup integration**: automatically detects matching repositories in [Cairn](../cairn) (e.g. Backblaze B2 via rclone), delegates backup/verify/snapshot browsing to Cairn so runs appear live in Cairn's Overview & Activity log, and opens directly into the linked repo/plan in Cairn (no Backrest Docker container needed).
+- **Latch password integration**: when Google asks for re-authentication before downloading archives, the prompt sheet offers one-click **Open Latch** (auto-detects clipboard copy so you can click **Use Copied Password**) and **Latch Auto-Type (Google)** so you don't have to type your password.
+
+Run from the checkout:
+
+```sh
+nix develop
+cargo run
+```
+
+Or build/run with Nix:
+
+```sh
+nix run
+```
+
+Useful GUI flags:
+- `autotakeout --background` — start minimized to the system tray
+- `autotakeout --sync-timer` — install/update the monthly reminder `systemd --user` timer
+- `autotakeout --remind-check` — check if a monthly export is due and send a desktop notification
+- `autotakeout --remind-now` — force-send a reminder notification now
+
 ## License
 
 MIT

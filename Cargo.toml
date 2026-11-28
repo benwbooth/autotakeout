@@ -1,0 +1,38 @@
+[package]
+name = "autotakeout"
+version = "0.1.0"
+edition = "2021"
+description = "Google Takeout & restic backup GUI with Hearth Qt Quick aesthetic, tray monitor, and monthly reminder"
+license = "MIT"
+
+[[bin]]
+name = "autotakeout"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = "1"
+chrono = { version = "0.4", default-features = false, features = ["std", "clock", "serde"] }
+cxx = "1.0"
+cxx-qt = "0.10"
+cxx-qt-lib = { version = "0.10", features = ["qt_full"] }
+parking_lot = "0.12"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+ksni = { version = "0.3", default-features = false, features = ["blocking", "async-io"] }
+zbus = { version = "5", default-features = false, features = ["blocking-api", "async-io"] }
+
+[build-dependencies]
+cxx-qt-build = "0.10"
+
+# One optimized, incremental profile for everything (as cairn/grove/canopy/latch).
+[profile.dev]
+opt-level = 3
+debug = false
+debug-assertions = false
+overflow-checks = false
+incremental = true
