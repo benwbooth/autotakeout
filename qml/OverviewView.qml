@@ -163,7 +163,7 @@ Item {
                 implicitHeight: liveCol.implicitHeight + 28
                 radius: Theme.glassRadius
                 color: Theme.field
-                border.color: ov.win.hasPrompt
+                border.color: ov.win.hasPrompt || !!ov.win.runState.attention_message
                               ? Qt.rgba(Theme.warn.r, Theme.warn.g, Theme.warn.b, 0.65)
                               : Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.5)
 
@@ -207,6 +207,33 @@ Item {
                         PushButton {
                             text: "Live Log"
                             onClicked: ov.win.go("log")
+                        }
+                    }
+
+                    // What the user has to do right now (sign in, verify...):
+                    // the run waits on it, so it is the loudest thing here.
+                    Rectangle {
+                        visible: !!ov.win.runState.attention_message
+                        Layout.fillWidth: true
+                        implicitHeight: attnCol.implicitHeight + 20
+                        radius: Theme.radius
+                        color: Qt.rgba(Theme.warn.r, Theme.warn.g, Theme.warn.b, 0.14)
+                        border.color: Qt.rgba(Theme.warn.r, Theme.warn.g, Theme.warn.b, 0.7)
+                        ColumnLayout {
+                            id: attnCol
+                            anchors.fill: parent
+                            anchors.margins: 10
+                            spacing: 4
+                            GLabel {
+                                text: "Action needed"
+                                font.weight: Font.DemiBold
+                                color: Theme.warn
+                            }
+                            GLabel {
+                                Layout.fillWidth: true
+                                wrapMode: Text.WordWrap
+                                text: ov.win.runState.attention_message || ""
+                            }
                         }
                     }
 

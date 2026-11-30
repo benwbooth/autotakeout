@@ -831,7 +831,52 @@ def launch_browser(
             ]
         )
     command.append(url)
+    global LAST_BROWSER_PROFILE
+    LAST_BROWSER_PROFILE = profile
     return subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+
+LAST_BROWSER_PROFILE: Path | None = None
+
+def _browser_windows_arbor(profile: Path) -> list[int]:
+    """arbor window ids of browser windows running on this profile."""
+    try:
+        out = subprocess.run(["arbor", "msg", "--json", "windows"], capture_output=True, text=True, timeout=3).stdout
+        windows = json.loads(out or "[]")
+    except (OSError, subprocess.SubprocessError, json.JSONDecodeError):
+        return []
+    want = f"--user-data-dir={profile}"
+    ids = []
+    for w in windows:
+        pid = w.get("pid")
+        try:
+            argv = Path(f"/proc/{pid}/cmdline").read_bytes().split(b"\0")
+        except (OSError, TypeError):
+            continue
+        if any(a.decode(errors="replace") == want for a in argv):
+            ids.append(w["id"])
+    return ids
+
+def raise_browser_window(profile: Path | None = None, *, wait: float = 15.0) -> None:
+    """Bring the Autotakeout browser window to the front, so the user sees
+    what Google is asking for. Runs in the background: the window may take a
+    few seconds to appear after launch."""
+    profile = profile or LAST_BROWSER_PROFILE
+    if profile is None or not shutil.which("arbor"):
+        return
+
+    def work() -> None:
+        deadline = time.monotonic() + wait
+        while True:
+            ids = _browser_windows_arbor(profile)
+            if ids:
+                subprocess.run(["arbor", "msg", "action", "focus-window", "--id", str(ids[-1])],
+                               capture_output=True, timeout=3)
+                return
+            if time.monotonic() > deadline:
+                return
+            time.sleep(0.5)
+
+    threading.Thread(target=work, daemon=True).start()
 
 def stop_browser(proc: subprocess.Popen) -> None:
     if proc.poll() is not None:
@@ -846,11 +891,14 @@ def stop_browser(proc: subprocess.Popen) -> None:
 def browser_login(profile: Path, browser: Path | None) -> None:
     profile.mkdir(parents=True, exist_ok=True)
     proc = launch_browser(profile, browser, "https://takeout.google.com/?pli=1")
+    raise_browser_window(profile)
     if GUI_MODE:
         gui_prompt(
             "enter",
-            "Log in to Google",
-            "Log into Google in the browser window that just opened, then close it and click Continue.",
+            "Action needed: sign in to Google",
+            "1. In the Brave window that just opened (it's in front), sign in to your Google account.\n"
+            "2. When you see the Google Takeout page, close that Brave window.\n"
+            "3. Click Continue here.",
         )
     else:
         input("Log into Google in the normal browser window, then close it and press Enter here. ")
@@ -1128,15 +1176,21 @@ def wait_for_browser_download(
                 if not waiting_for_auth:
                     print("Google is asking for interactive verification before downloading.")
                     print("Finish the Google verification in the browser; the script will continue automatically.")
+                    emit_gui_event("phase", phase="downloading", detail="Action needed: finish Google's verification in the Brave window")
                     emit_gui_event(
                         "attention",
-                        title="Google Verification Needed",
-                        message="Finish the Google verification in the browser window; downloads will resume automatically.",
+                        title="Action needed: verify with Google",
+                        message="Google wants you to confirm it's you before the Takeout download can continue.\n"
+                        "1. Go to the Brave window Autotakeout just brought to the front.\n"
+                        "2. Finish Google's verification there (password, phone prompt or code).\n"
+                        "The download resumes by itself afterwards. Don't close Brave.",
                     )
+                    raise_browser_window()
                     waiting_for_auth = True
                 continue
             if waiting_for_auth:
                 print("Google verification finished; retrying the archive download.")
+                emit_gui_event("prompt_resolved")
                 cdp_pending(ws).clear()
                 waiting_for_auth = False
                 start_deadline = time.monotonic() + 120
@@ -1609,12 +1663,17 @@ def clear_pending_takeout_export() -> None:
 
 def open_takeout(profile: Path, browser: Path | None, products: list[str], reason: str = "") -> None:
     proc = launch_browser(profile, browser, "https://takeout.google.com/?pli=1")
-    why = f"Autotakeout couldn't create the export automatically ({reason}). " if reason else ""
+    raise_browser_window(profile)
+    why = f"Autotakeout couldn't create the export by itself ({reason}), so please do it by hand.\n\n" if reason else ""
     msg = (
-        f"{why}In the browser window: sign in if Google asks, select only "
-        f"{takeout_products_text(products)}, choose .tgz and 50 GB, and click Create export. "
-        "Press Continue only after Google says the export is being created; "
-        "Autotakeout then waits for Google's \"ready\" email."
+        f"{why}In the Brave window that just opened (it's in front):\n"
+        "1. Sign in to Google if it asks.\n"
+        "2. Click \"Deselect all\", then select only "
+        f"{takeout_products_text(products)}.\n"
+        "3. Click Next step, choose .tgz and 50 GB, and click Create export.\n"
+        "4. When Google says the export is being created, close Brave and click Continue here.\n\n"
+        "Don't click Continue before the export is created: Autotakeout would wait for an email that never comes. "
+        "Stop Run cancels."
     )
     emit_gui_event("phase", phase="browser", detail="Waiting for you to create the Takeout export in the browser")
     if GUI_MODE:
@@ -1645,13 +1704,16 @@ def wait_for_takeout_signed_in(ws) -> None:
             if not asked_at:
                 print("Google wants you to sign in before Takeout can be used.")
                 print("Sign in in the browser window; Autotakeout continues automatically.")
-                emit_gui_event("phase", phase="browser", detail="Waiting for you to sign in to Google in the browser window")
+                emit_gui_event("phase", phase="browser", detail="Action needed: sign in to Google in the Brave window")
                 emit_gui_event(
                     "attention",
-                    title="Sign in to Google",
-                    message="Google is asking you to sign in before Autotakeout can create the Takeout export. "
-                    "Sign in in the browser window that just opened; Autotakeout continues automatically.",
+                    title="Action needed: sign in to Google",
+                    message="Google wants you to sign in before Autotakeout can create your Takeout export.\n"
+                    "1. Go to the Brave window Autotakeout just brought to the front.\n"
+                    "2. Sign in to your Google account there.\n"
+                    "Autotakeout continues by itself once you're signed in. Don't close Brave.",
                 )
+                raise_browser_window()
                 asked_at = time.monotonic()
             elif time.monotonic() - asked_at > 300:
                 print("Still waiting for the Google sign-in in the browser window.")
