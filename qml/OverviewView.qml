@@ -19,7 +19,7 @@ Item {
     function phaseIndex(p) {
         if (p === "b2") return 0
         if (p === "gmail") return 1
-        if (p === "browser") return 2
+        if (p === "browser" || p === "creating_export") return 2
         if (p === "checking_email" || p === "waiting_email" || p === "resolving") return 3
         if (p === "downloading" || p === "extracting") return 4
         if (p === "backup" || p === "verifying" || p === "complete") return 5

@@ -1607,29 +1607,81 @@ def browser_profile_ready(profile: Path, browser: Path | None) -> bool:
 def clear_pending_takeout_export() -> None:
     PENDING_EXPORT.unlink(missing_ok=True)
 
-def open_takeout(profile: Path, browser: Path | None, products: list[str]) -> None:
+def open_takeout(profile: Path, browser: Path | None, products: list[str], reason: str = "") -> None:
     proc = launch_browser(profile, browser, "https://takeout.google.com/?pli=1")
+    why = f"Autotakeout couldn't create the export automatically ({reason}). " if reason else ""
     msg = (
-        "Create the Takeout export for "
-        f"{takeout_products_text(products)} in the normal browser window, then close it and continue."
+        f"{why}In the browser window: sign in if Google asks, select only "
+        f"{takeout_products_text(products)}, choose .tgz and 50 GB, and click Create export. "
+        "Press Continue only after Google says the export is being created; "
+        "Autotakeout then waits for Google's \"ready\" email."
     )
+    emit_gui_event("phase", phase="browser", detail="Waiting for you to create the Takeout export in the browser")
     if GUI_MODE:
-        gui_prompt("enter", "Create Takeout Export", msg)
+        gui_prompt("enter", "Create the Takeout Export in the Browser", msg)
     else:
-        input(
-            "Create the Takeout export for "
-            f"{takeout_products_text(products)} in the normal browser window, then close it and press Enter here. "
-        )
+        input(msg + " Then close the browser and press Enter here. ")
     stop_browser(proc)
+
+def takeout_page_state(ws) -> dict:
+    try:
+        r = cdp_eval(ws, "({url: location.href, ready: document.readyState})", timeout=5)
+        return r if isinstance(r, dict) else {}
+    except Exception:
+        return {}
+
+def wait_for_takeout_signed_in(ws) -> None:
+    """Wait until the Takeout page has loaded signed in. When Google sends the
+    browser to a sign-in page instead, tell the user (window, tray,
+    notification) and keep waiting until they have signed in."""
+    asked_at = 0.0
+    stable = 0
+    load_deadline = time.monotonic() + 60
+    while True:
+        st = takeout_page_state(ws)
+        url = str(st.get("url", ""))
+        if "accounts.google.com" in url:
+            stable = 0
+            if not asked_at:
+                print("Google wants you to sign in before Takeout can be used.")
+                print("Sign in in the browser window; Autotakeout continues automatically.")
+                emit_gui_event("phase", phase="browser", detail="Waiting for you to sign in to Google in the browser window")
+                emit_gui_event(
+                    "attention",
+                    title="Sign in to Google",
+                    message="Google is asking you to sign in before Autotakeout can create the Takeout export. "
+                    "Sign in in the browser window that just opened; Autotakeout continues automatically.",
+                )
+                asked_at = time.monotonic()
+            elif time.monotonic() - asked_at > 300:
+                print("Still waiting for the Google sign-in in the browser window.")
+                asked_at = time.monotonic() - 1
+        elif "takeout.google.com" in url and st.get("ready") == "complete":
+            stable += 1
+            if stable >= 2:
+                if asked_at:
+                    print("Signed in to Google; continuing.")
+                    emit_gui_event("prompt_resolved")
+                return
+        elif not asked_at and time.monotonic() > load_deadline:
+            raise RuntimeError(f"Takeout page did not load (at {url or 'no page'})")
+        time.sleep(2)
 
 def create_takeout_export(profile: Path, browser: Path | None, products: list[str]) -> None:
     print(
         "Automating Takeout: deselect all, select "
         f"{takeout_products_text(products)}, choose .tgz and 50 GB, create export."
     )
+    emit_gui_event("phase", phase="browser", detail="Opening Google Takeout in the browser")
     try:
         proc, ws = open_browser_with_devtools(profile, browser, "https://takeout.google.com/?pli=1")
         try:
+            wait_for_takeout_signed_in(ws)
+            emit_gui_event(
+                "phase",
+                phase="creating_export",
+                detail=f"Creating the Takeout export for {takeout_products_text(products)}",
+            )
             ws.settimeout(180)
             result = cdp_eval(ws, takeout_create_export_js(products), await_promise=True)
         finally:
@@ -1638,18 +1690,20 @@ def create_takeout_export(profile: Path, browser: Path | None, products: list[st
     except Exception as e:
         print(f"Takeout automation failed: {e}")
         print("Opening Takeout for manual fallback.")
-        open_takeout(profile, browser, products)
+        open_takeout(profile, browser, products, reason=str(e) or type(e).__name__)
         return
 
     if not result.get("ok"):
-        print(f"Takeout automation stopped at: {result.get('step', 'unknown step')}")
+        step = result.get("step", "unknown step")
+        print(f"Takeout automation stopped at: {step}")
         if result.get("detail"):
             print(result["detail"])
         print("Opening Takeout for manual fallback.")
-        open_takeout(profile, browser, products)
+        open_takeout(profile, browser, products, reason=f"stopped at: {step}")
         return
 
     print("Takeout export request created.")
+    emit_gui_event("phase", phase="browser", detail="Takeout export requested")
 
 def pending_takeout_export_active(products: list[str]) -> bool:
     try:
