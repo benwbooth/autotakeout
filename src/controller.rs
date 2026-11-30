@@ -439,6 +439,27 @@ impl ffi::Autotakeout {
                 let _ = reminder::sync_timer(&settings);
             }
             init_core.refresh_state(0);
+
+            // A Takeout run was still going when Autotakeout last closed:
+            // pick it up again and say so (it re-checks Gmail first, so an
+            // export already requested is waited on, not created twice).
+            if let Some(opts) = Runner::interrupted_takeout() {
+                let runner = init_core.runner();
+                if !runner.snapshot_state().active {
+                    let cfg = TakeoutConfig::load();
+                    let settings = GuiSettings::load();
+                    match runner.start_takeout(&cfg, &settings, opts) {
+                        Ok(()) => init_core.queue_toast(
+                            "Resumed the Takeout run that was interrupted when Autotakeout closed",
+                            false,
+                        ),
+                        Err(e) => init_core.queue_toast(
+                            &format!("Couldn't resume the interrupted Takeout run: {e:#}"),
+                            true,
+                        ),
+                    }
+                }
+            }
         });
 
         // Background watcher: keeps tray countdown fresh while waiting for email

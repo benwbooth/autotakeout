@@ -57,7 +57,7 @@ pub struct RunState {
     pub mount_snapshot: String,
 }
 
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct TakeoutRunOptions {
     pub new_export: bool,
     pub force_login: bool,
@@ -244,7 +244,26 @@ impl Runner {
         } else {
             "Google Takeout Run"
         };
-        self.spawn_uv_main("takeout", label, args, true, cairn_followup)
+        self.spawn_uv_main("takeout", label, args, true, cairn_followup)?;
+        // Remembered until the run ends, so a restart (crash, logout, update)
+        // picks the run up again instead of silently forgetting it.
+        let resume = TakeoutRunOptions { new_export: false, force_login: false, ..opts };
+        let _ = std::fs::create_dir_all(config::state_dir());
+        let _ = std::fs::write(
+            active_run_path(),
+            json!({ "kind": "takeout", "started_at": Utc::now().timestamp(), "options": resume }).to_string(),
+        );
+        Ok(())
+    }
+
+    /// The Takeout run that was still going when Autotakeout last closed.
+    pub fn interrupted_takeout() -> Option<TakeoutRunOptions> {
+        let raw = std::fs::read_to_string(active_run_path()).ok()?;
+        let v: Value = serde_json::from_str(&raw).ok()?;
+        if v["kind"].as_str() != Some("takeout") {
+            return None;
+        }
+        serde_json::from_value(v["options"].clone()).ok()
     }
 
     pub fn start_backup(
@@ -626,6 +645,9 @@ impl Runner {
         *self.active_proc.lock() = None;
         *self.prompt.lock() = None;
         self.observer.on_prompt_changed(None);
+        if kind == "takeout" {
+            let _ = std::fs::remove_file(active_run_path());
+        }
 
         let (status, summary, phase, err_msg) = match res {
             Ok(true) => ("stopped", format!("{label} stopped"), "stopped", String::new()),
@@ -1066,6 +1088,10 @@ fn send_sigint_then_sigterm(pid: u32) {
     {
         let _ = pid;
     }
+}
+
+fn active_run_path() -> std::path::PathBuf {
+    config::state_dir().join("active-run.json")
 }
 
 pub fn run_state_json(st: &RunState) -> String {
