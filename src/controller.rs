@@ -30,6 +30,7 @@ type Qt = cxx_qt::CxxQtThread<ffi::Autotakeout>;
 struct Core {
     qt: Mutex<Option<Qt>>,
     pending_refresh: Arc<AtomicBool>,
+    pending_tray: AtomicBool,
     tray: Mutex<Option<TrayHandle>>,
     tray_state: Mutex<TrayState>,
     window_visible: AtomicBool,
@@ -41,6 +42,7 @@ impl Core {
         let core = Arc::new(Self {
             qt: Mutex::new(None),
             pending_refresh: Arc::new(AtomicBool::new(false)),
+            pending_tray: AtomicBool::new(false),
             tray: Mutex::new(None),
             tray_state: Mutex::new(TrayState {
                 kind: TrayStatusKind::Idle,
@@ -157,6 +159,21 @@ impl Core {
         }
     }
 
+    /// Recompute the tray on a background thread, coalescing bursts. Runner
+    /// callbacks fire while the runner holds its state lock, and
+    /// recompute_tray takes that lock (and reads config files), so it must
+    /// never run inline there or on the UI thread.
+    fn schedule_tray(self: &Arc<Self>) {
+        if self.pending_tray.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        let core = Arc::clone(self);
+        std::thread::spawn(move || {
+            core.pending_tray.store(false, Ordering::SeqCst);
+            core.recompute_tray();
+        });
+    }
+
     fn refresh_state(self: &Arc<Self>, delay_ms: u64) {
         if self.pending_refresh.swap(true, Ordering::SeqCst) {
             return;
@@ -193,7 +210,7 @@ impl RunnerObserver for CoreObserver {
                 s.as_mut().set_run_json(qs(&text));
             });
         }
-        self.core.recompute_tray();
+        self.core.schedule_tray();
     }
 
     fn on_log_changed(&self, log: &str) {
@@ -217,7 +234,7 @@ impl RunnerObserver for CoreObserver {
             // Raise the window automatically so the user sees the Latch/password prompt!
             self.core.request_activate(json!({ "show": true }));
         }
-        self.core.recompute_tray();
+        self.core.schedule_tray();
     }
 
     fn on_email_ready(&self, subject: &str, link_count: usize) {
@@ -477,7 +494,7 @@ impl ffi::Autotakeout {
 
     pub fn set_window_visible(&self, visible: bool) {
         self.rust().core.window_visible.store(visible, Ordering::Relaxed);
-        self.rust().core.recompute_tray();
+        self.rust().core.schedule_tray();
     }
 
     pub fn call(&self, key: &QString, cmd: &QString, args_json: &QString) {
