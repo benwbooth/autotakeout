@@ -16,6 +16,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::io::{BufRead, BufReader, Write};
 use std::process::{Child, ChildStdin, Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -108,6 +109,8 @@ pub struct Runner {
     log_lines: Mutex<Vec<String>>,
     prompt: Mutex<Option<PromptRequest>>,
     prompt_seq: Mutex<u64>,
+    /// The app is quitting: runs end, but a Takeout run is resumed at the next start.
+    shutting_down: AtomicBool,
     active_proc: Mutex<Option<ActiveProc>>,
     mount_proc: Mutex<Option<ServiceProc>>,
     observer: Arc<dyn RunnerObserver>,
@@ -120,6 +123,7 @@ impl Runner {
             log_lines: Mutex::new(Vec::new()),
             prompt: Mutex::new(None),
             prompt_seq: Mutex::new(0),
+            shutting_down: AtomicBool::new(false),
             active_proc: Mutex::new(None),
             mount_proc: Mutex::new(None),
             observer,
@@ -256,14 +260,25 @@ impl Runner {
         Ok(())
     }
 
-    /// The Takeout run that was still going when Autotakeout last closed.
+    /// The Takeout run to pick up at start: the one still going when
+    /// Autotakeout last closed, or else one whose export Google is still
+    /// preparing (pending-export.json, written when the export is requested
+    /// and removed when its email arrives), so the app goes back to waiting
+    /// for that email instead of showing idle.
     pub fn interrupted_takeout() -> Option<TakeoutRunOptions> {
-        let raw = std::fs::read_to_string(active_run_path()).ok()?;
-        let v: Value = serde_json::from_str(&raw).ok()?;
-        if v["kind"].as_str() != Some("takeout") {
-            return None;
+        if let Some(opts) = std::fs::read_to_string(active_run_path())
+            .ok()
+            .and_then(|raw| serde_json::from_str::<Value>(&raw).ok())
+            .filter(|v| v["kind"].as_str() == Some("takeout"))
+            .and_then(|v| serde_json::from_value(v["options"].clone()).ok())
+        {
+            return Some(opts);
         }
-        serde_json::from_value(v["options"].clone()).ok()
+        let raw = std::fs::read_to_string(config::state_dir().join("pending-export.json")).ok()?;
+        let v: Value = serde_json::from_str(&raw).ok()?;
+        let requested = v["requested_at_unix"].as_f64()? as i64;
+        let age = Utc::now().timestamp() - requested;
+        (0..7 * 24 * 3600).contains(&age).then(TakeoutRunOptions::default)
     }
 
     pub fn start_backup(
@@ -645,7 +660,7 @@ impl Runner {
         *self.active_proc.lock() = None;
         *self.prompt.lock() = None;
         self.observer.on_prompt_changed(None);
-        if kind == "takeout" {
+        if kind == "takeout" && !self.shutting_down.load(Ordering::SeqCst) {
             let _ = std::fs::remove_file(active_run_path());
         }
 
@@ -1063,13 +1078,13 @@ impl Runner {
         }
     }
 
-    /// The user quit Autotakeout: stop everything. A run stopped this way
-    /// is not resumed at the next start (only one cut short by a crash,
-    /// logout or update is).
+    /// Autotakeout is quitting: stop everything. Quitting pauses a Takeout
+    /// run rather than cancelling it: it is resumed at the next start (only
+    /// Stop Run cancels one).
     pub fn shutdown_all(&self) {
+        self.shutting_down.store(true, Ordering::SeqCst);
         let _ = self.stop_main();
         self.stop_mount();
-        let _ = std::fs::remove_file(active_run_path());
     }
 }
 

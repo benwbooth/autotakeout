@@ -450,7 +450,7 @@ impl ffi::Autotakeout {
                     let settings = GuiSettings::load();
                     match runner.start_takeout(&cfg, &settings, opts) {
                         Ok(()) => init_core.queue_toast(
-                            "Resumed the Takeout run that was interrupted when Autotakeout closed",
+                            "Resumed your Takeout run where it left off",
                             false,
                         ),
                         Err(e) => init_core.queue_toast(
