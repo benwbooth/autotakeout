@@ -58,6 +58,11 @@ ApplicationWindow {
             let r = {}
             try { r = JSON.parse(json) || {} } catch (e) {}
             if (r.background) return
+            if (r.confirm_stop) {
+                win.bringToFront()
+                win.stopRun()
+                return
+            }
             if (r.toggle) {
                 if (win.visible && win.active) win.hideToTray()
                 else win.bringToFront()
@@ -175,8 +180,21 @@ ApplicationWindow {
             toast.show(dryRun ? "Running prune dry-run preview…" : "Pruning older restic snapshots…")
         })
     }
-    function stopRun() {
-        api("stop_run", {}, () => toast.show("Stopping current run…"))
+    // Stopping cancels the run (it isn't resumed later), so ask first.
+    // onConfirmed runs only after the user agrees (the prompt sheet closes
+    // itself then, so Cancel leaves its question open).
+    function stopRun(onConfirmed) {
+        const takeout = runState.kind === "takeout"
+        confirmSheet(
+            "Stop " + (runState.label || "this run") + "?",
+            takeout
+                ? "Autotakeout stops now and won't continue by itself. Archives already downloaded are kept: Start Takeout Run later picks up from there."
+                : "The running operation stops now.",
+            "Stop Run",
+            () => {
+                if (onConfirmed) onConfirmed()
+                api("stop_run", {}, () => toast.show("Stopping current run…"))
+            })
     }
     function checkGmailNow() {
         api("check_gmail_now", {}, () => toast.show("Checking Gmail now…"))
@@ -538,6 +556,8 @@ ApplicationWindow {
                     message: "Google is asking to re-authenticate before downloading your Takeout archive. Your password is used once and never stored.",
                     secret: true
                 })
+            } else if (step === "stop") {
+                win.stopRun()
             } else if (step.startsWith("shot=")) {
                 at.grabWindows(step.slice(5))
             }

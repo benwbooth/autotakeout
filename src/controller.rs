@@ -325,7 +325,8 @@ impl TrayCallbacks for AppTrayCallbacks {
         });
     }
     fn stop_run(&self) {
-        let _ = self.core.runner().stop_main();
+        // From the tray: bring the window up and ask there first.
+        self.core.request_activate(json!({ "show": true, "confirm_stop": true }));
     }
     fn check_gmail_now(&self) {
         match self.core.runner().check_gmail_now() {

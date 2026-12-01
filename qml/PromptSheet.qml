@@ -179,12 +179,11 @@ Sheet {
                 text: "Stop Run"
                 destructive: true
                 tip: "Cancel this prompt and stop the running operation"
-                onClicked: {
+                onClicked: sh.win.stopRun(() => {
                     clipPoll.stop()
                     inputField.text = ""
                     sh.close()
-                    sh.win.stopRun()
-                }
+                })
             }
             Item { Layout.fillWidth: true }
             PushButton {
