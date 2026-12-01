@@ -104,13 +104,18 @@ pub fn latch_available() -> bool {
 }
 
 /// Open/raise Latch, optionally opening its Quick Auto-Type picker pre-filtered
-/// with `autotype_query` (e.g. `"google"`).
-pub fn open_latch(autotype_query: Option<&str>) -> Result<()> {
+/// with `autotype_query` (e.g. `"google"`). `password_only` makes the
+/// picker's Enter type just the password. A locked Latch starts quick unlock
+/// (fingerprint) right away either way.
+pub fn open_latch(autotype_query: Option<&str>, password_only: bool) -> Result<()> {
     #[cfg(target_os = "linux")]
     {
         let req = match autotype_query {
+            Some(q) if password_only => {
+                serde_json::json!({ "autotype": true, "search": q, "mode": "pass" })
+            }
             Some(q) => serde_json::json!({ "autotype": true, "search": q }),
-            None => serde_json::json!({}),
+            None => serde_json::json!({ "quickUnlock": true }),
         };
         if let Ok(c) = zbus::blocking::Connection::session() {
             let called = c.call_method(

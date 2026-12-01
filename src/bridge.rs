@@ -74,7 +74,7 @@ pub mod ffi {
         #[qinvokable]
         fn open_url(self: &Autotakeout, url: &QString);
         #[qinvokable]
-        fn open_latch(self: &Autotakeout, autotype_query: &QString);
+        fn open_latch(self: &Autotakeout, autotype_query: &QString, password_only: bool);
         #[qinvokable]
         fn open_cairn(self: &Autotakeout, page: &QString, id: &QString);
         #[qinvokable]

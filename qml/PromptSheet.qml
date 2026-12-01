@@ -49,9 +49,13 @@ Sheet {
         sh.win.openLatch("")
     }
 
+    // Latch types into whatever has focus, so the password field must
+    // have it. Latch unlocks first if needed, then types just the password
+    // and Enter.
     function autotypeFromLatch() {
+        inputField.text = ""
         inputField.forceActiveFocus()
-        Qt.callLater(() => sh.win.openLatch("google"))
+        Qt.callLater(() => sh.win.openLatch("google", true))
     }
 
     function pasteFromClipboard(andSubmit) {
@@ -118,7 +122,7 @@ Sheet {
                                   ? "Password detected on clipboard from Latch — click Use Copied Password to continue."
                                   : sh.latchOpened
                                     ? "Unlock Latch and copy your Google password; this prompt will detect it automatically."
-                                    : "Open Latch to copy your Google password, or launch Quick Auto-Type so you don't have to type it."
+                                    : "Auto-Type Password unlocks Latch and types your Google password here for you. Or open Latch and copy it."
                         }
                     }
                 }
@@ -128,12 +132,13 @@ Sheet {
                     spacing: 8
                     PushButton {
                         text: sh.clipReadyFromLatch ? "Use Copied Password" : "Open Latch"
-                        primary: true
+                        primary: sh.clipReadyFromLatch
                         onClicked: sh.clipReadyFromLatch ? sh.pasteFromClipboard(true) : sh.openLatchForPassword()
                     }
                     PushButton {
-                        text: "Latch Auto-Type (Google)"
-                        tip: "Focus the password field and open Latch's Quick Auto-Type picker (press Ctrl+P for password only)"
+                        text: "Auto-Type Password"
+                        primary: !sh.clipReadyFromLatch
+                        tip: "Unlock Latch and type only your Google password into this prompt, then submit it"
                         onClicked: sh.autotypeFromLatch()
                     }
                     PushButton {
@@ -156,6 +161,15 @@ Sheet {
                 echoMode: (sh.kind === "password" && !sh.revealSecret) ? TextInput.Password : TextInput.Normal
                 placeholderText: sh.kind === "password" ? "Paste or enter password (never stored)" : "Enter value…"
                 Keys.onReturnPressed: if (text.length > 0) sh.submitValue(text)
+                Keys.onEnterPressed: if (text.length > 0) sh.submitValue(text)
+                // Auto-type sends "username Tab password Enter". There is no
+                // username field here, so Tab drops what came before it and
+                // keeps focus, and Enter submits the password (Tab must never
+                // move focus to Stop Run, which Enter would then press).
+                Keys.onTabPressed: ev => {
+                    if (sh.kind === "password") { text = ""; ev.accepted = true }
+                    else ev.accepted = false
+                }
             }
             GButton {
                 visible: sh.kind === "password"
@@ -178,6 +192,8 @@ Sheet {
             PushButton {
                 text: "Stop Run"
                 destructive: true
+                activeFocusOnTab: false
+                focusPolicy: Qt.NoFocus
                 tip: "Cancel this prompt and stop the running operation"
                 onClicked: sh.win.stopRun(() => {
                     clipPoll.stop()

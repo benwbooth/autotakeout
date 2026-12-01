@@ -587,12 +587,12 @@ impl ffi::Autotakeout {
         std::thread::spawn(move || desktop::open_file(&u));
     }
 
-    pub fn open_latch(&self, autotype_query: &QString) {
+    pub fn open_latch(&self, autotype_query: &QString, password_only: bool) {
         let q = autotype_query.to_string();
         let core = Arc::clone(&self.rust().core);
         std::thread::spawn(move || {
             let opt = if q.trim().is_empty() { None } else { Some(q.as_str()) };
-            if let Err(e) = desktop::open_latch(opt) {
+            if let Err(e) = desktop::open_latch(opt, password_only) {
                 core.queue_toast(&format!("{e:#}"), true);
             }
         });
@@ -838,7 +838,7 @@ fn dispatch(cmd: &str, args: Value, core: &Arc<Core>) -> Result<Value> {
 
         "open_latch" => {
             let query = args["autotype_query"].as_str().filter(|s| !s.trim().is_empty());
-            desktop::open_latch(query)?;
+            desktop::open_latch(query, args["password_only"].as_bool() == Some(true))?;
             Ok(json!({ "opened": true }))
         }
 

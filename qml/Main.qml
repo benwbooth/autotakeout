@@ -234,8 +234,8 @@ ApplicationWindow {
     function snoozeReminder(days) {
         api("snooze_reminder", { days: days }, () => toast.show("Snoozed reminder for " + days + " day" + (days === 1 ? "" : "s")))
     }
-    function openLatch(autotypeQuery) {
-        at.openLatch(autotypeQuery || "")
+    function openLatch(autotypeQuery, passwordOnly) {
+        at.openLatch(autotypeQuery || "", passwordOnly === true)
     }
     function openRunOptions() { runOptionsSheet.openSheet() }
     function openB2Secrets() { b2Sheet.openSheet() }
