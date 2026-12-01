@@ -431,6 +431,10 @@ impl ffi::Autotakeout {
         let core = Arc::clone(&self.rust().core);
         *core.qt.lock() = Some(qt.clone());
         crate::single::attach(qt.clone());
+        // The window only hears about run changes, so give it the state the
+        // runner starts with (e.g. a paused run: "Resume Takeout Run").
+        let initial = runner::run_state_json(&core.runner().snapshot_state());
+        self.as_mut().set_run_json(qs(&initial));
 
         // Start system tray icon (StatusNotifierItem) so the app can wait for email in the tray.
         let tray_cb = Arc::new(AppTrayCallbacks {
