@@ -807,6 +807,7 @@ def launch_browser(
     url: str,
     *,
     remote_debugging_port: int | None = None,
+    headless: bool = False,
 ) -> subprocess.Popen:
     if browser is None:
         raise SystemExit("Could not find Brave, Chrome, or Chromium. Pass --browser /path/to/browser.")
@@ -822,6 +823,11 @@ def launch_browser(
         "--no-first-run",
         "--no-default-browser-check",
     ]
+    if headless:
+        # Unattended steps need no screen: a headed Brave on Wayland doesn't
+        # finish starting while there is no output (the monitor asleep at
+        # night), so its DevTools never came up.
+        command.append("--headless=new")
     if remote_debugging_port is not None:
         command.extend(
             [
@@ -833,7 +839,9 @@ def launch_browser(
     command.append(url)
     global LAST_BROWSER_PROFILE
     LAST_BROWSER_PROFILE = profile
-    return subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    proc = subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    proc.autotakeout_profile = profile  # type: ignore[attr-defined]
+    return proc
 
 LAST_BROWSER_PROFILE: Path | None = None
 
@@ -879,14 +887,19 @@ def raise_browser_window(profile: Path | None = None, *, wait: float = 15.0) -> 
     threading.Thread(target=work, daemon=True).start()
 
 def stop_browser(proc: subprocess.Popen) -> None:
-    if proc.poll() is not None:
-        return
-    proc.terminate()
-    try:
-        proc.wait(timeout=10)
-    except subprocess.TimeoutExpired:
-        proc.kill()
-        proc.wait()
+    if proc.poll() is None:
+        proc.terminate()
+        try:
+            proc.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.wait()
+    # The browser detaches from the process we started (it is reparented to
+    # the user's systemd), so stopping that process alone left Brave windows
+    # running after every run. Stop whatever runs on our profile.
+    profile = getattr(proc, "autotakeout_profile", None)
+    if profile is not None:
+        stop_existing_browser_profile(profile)
 
 def browser_login(profile: Path, browser: Path | None) -> None:
     profile.mkdir(parents=True, exist_ok=True)
@@ -971,18 +984,26 @@ def wait_for_devtools(port: int, timeout: int = 120) -> None:
             return
         except Exception:
             time.sleep(0.25)
-    raise RuntimeError("Timed out waiting for browser DevTools endpoint")
+    raise RuntimeError("Brave didn't start in time (its DevTools control port never answered)")
 
-def open_browser_with_devtools(profile: Path, browser: Path | None, url: str):
+HEADLESS_WS: set[int] = set()
+
+def open_browser_with_devtools(profile: Path, browser: Path | None, url: str, *, headless: bool = True):
+    """Open the Autotakeout browser under DevTools control. Unattended steps
+    use headless Brave (works with the screen asleep); headless=False is for
+    the user to act in, and waits however long the browser takes to appear
+    (a headed Brave waits for a screen)."""
     port = free_port()
-    proc = launch_browser(profile, browser, url, remote_debugging_port=port)
+    proc = launch_browser(profile, browser, url, remote_debugging_port=port, headless=headless)
     try:
-        wait_for_devtools(port)
+        wait_for_devtools(port, timeout=120 if headless else 7 * 24 * 3600)
         target = devtools_page_target(port)
         ws = create_connection(target["webSocketDebuggerUrl"], timeout=30)
         cdp_call(ws, "Page.enable")
         cdp_call(ws, "Runtime.enable")
         cdp_call(ws, "Page.bringToFront")
+        if headless:
+            HEADLESS_WS.add(id(ws))
         return proc, ws
     except Exception:
         stop_browser(proc)
@@ -1157,10 +1178,15 @@ def wait_for_browser_download(
                     continue
                 if not password and google_password_prompt_visible(ws):
                     if GUI_MODE:
+                        emit_gui_event("phase", phase="downloading", detail="Action needed: enter your Google password")
                         password = gui_prompt(
                             "password",
-                            "Google Password Required",
-                            "Google is asking to re-authenticate before downloading your Takeout archive. Your password is used once and never stored.",
+                            "Action needed: your Google password",
+                            "Google asks for your password before it lets anyone download a Takeout archive.\n"
+                            "1. Type your Google account password below (or fill it from Latch).\n"
+                            "2. Click Continue.\n"
+                            "Autotakeout enters it on Google's page for you, keeps it only in memory for this run "
+                            "(for the other archives), and never stores it.",
                             secret=True,
                         )
                     else:
@@ -1173,6 +1199,10 @@ def wait_for_browser_download(
                         password_submitted = True
                         waiting_for_auth = True
                         continue
+                if not waiting_for_auth and id(ws) in HEADLESS_WS:
+                    # Nobody can act in a headless browser: hand over to a
+                    # visible window for the user, then retry this archive.
+                    raise GoogleSignInNeeded(current_url)
                 if not waiting_for_auth:
                     print("Google is asking for interactive verification before downloading.")
                     print("Finish the Google verification in the browser; the script will continue automatically.")
@@ -1317,6 +1347,7 @@ def browser_download(
     connect()
     try:
         for index, url in enumerate(links, 1):
+            signins = 0
             done = archive_download_complete(raw, url)
             if done:
                 filename = done.get("filename") or ""
@@ -1325,7 +1356,9 @@ def browser_download(
                 if path and path.exists() and on_complete:
                     on_complete(path)
                 continue
-            for attempt in range(1, BROWSER_DOWNLOAD_RETRIES + 1):
+            attempt = 0
+            while attempt < BROWSER_DOWNLOAD_RETRIES:
+                attempt += 1
                 ws = state["ws"]
                 cdp_pending(ws).clear()
                 suffix = f" attempt {attempt}/{BROWSER_DOWNLOAD_RETRIES}" if attempt > 1 else ""
@@ -1336,6 +1369,18 @@ def browser_download(
                     if filename and on_complete:
                         on_complete(raw / filename)
                     break
+                except GoogleSignInNeeded as e:
+                    signins += 1
+                    if signins > 3:
+                        raise RuntimeError("Google kept asking for a sign-in during the download") from e
+                    disconnect()
+                    for partial in raw.glob("*.crdownload"):
+                        partial.unlink(missing_ok=True)
+                    interactive_google_signin(
+                        profile, browser, e.url, "before the Takeout download can continue",
+                    )
+                    connect()
+                    attempt -= 1  # not the download's fault: retry it in full
                 except BrowserDownloadCanceled as e:
                     if attempt == BROWSER_DOWNLOAD_RETRIES:
                         raise RuntimeError(str(e)) from e
@@ -1387,6 +1432,7 @@ def export_cookies(profile: Path, browser: Path | None) -> Path:
         browser,
         "https://takeout.google.com/settings/takeout",
         remote_debugging_port=port,
+        headless=True,
     )
     try:
         wait_for_devtools(port)
@@ -1689,45 +1735,94 @@ def takeout_page_state(ws) -> dict:
     except Exception:
         return {}
 
-def wait_for_takeout_signed_in(ws) -> None:
-    """Wait until the Takeout page has loaded signed in. When Google sends the
-    browser to a sign-in page instead, tell the user (window, tray,
-    notification) and keep waiting until they have signed in."""
-    asked_at = 0.0
+class GoogleSignInNeeded(RuntimeError):
+    """A headless step reached a Google page that needs the user."""
+
+    def __init__(self, url: str):
+        super().__init__("Google needs you to sign in or verify")
+        self.url = url
+
+def page_needs_google_signin(ws, load_timeout: float = 60) -> bool:
+    """Wait for the page to settle; True if Google put up a sign-in,
+    account chooser or verification page instead of what we opened."""
+    deadline = time.monotonic() + load_timeout
     stable = 0
-    load_deadline = time.monotonic() + 60
     while True:
         st = takeout_page_state(ws)
         url = str(st.get("url", ""))
-        if "accounts.google.com" in url:
-            stable = 0
-            if not asked_at:
-                print("Google wants you to sign in before Takeout can be used.")
-                print("Sign in in the browser window; Autotakeout continues automatically.")
-                emit_gui_event("phase", phase="browser", detail="Action needed: sign in to Google in the Brave window")
-                emit_gui_event(
-                    "attention",
-                    title="Action needed: sign in to Google",
-                    message="Google wants you to sign in before Autotakeout can create your Takeout export.\n"
-                    "1. Go to the Brave window Autotakeout just brought to the front.\n"
-                    "2. Sign in to your Google account there.\n"
-                    "Autotakeout continues by itself once you're signed in. Don't close Brave.",
-                )
-                raise_browser_window()
-                asked_at = time.monotonic()
-            elif time.monotonic() - asked_at > 300:
-                print("Still waiting for the Google sign-in in the browser window.")
-                asked_at = time.monotonic() - 1
-        elif "takeout.google.com" in url and st.get("ready") == "complete":
+        if "accounts.google.com" in url and st.get("ready") == "complete":
             stable += 1
             if stable >= 2:
-                if asked_at:
-                    print("Signed in to Google; continuing.")
-                    emit_gui_event("prompt_resolved")
-                return
-        elif not asked_at and time.monotonic() > load_deadline:
-            raise RuntimeError(f"Takeout page did not load (at {url or 'no page'})")
-        time.sleep(2)
+                return True
+        elif url.startswith("http") and st.get("ready") == "complete":
+            stable += 1
+            if stable >= 2:
+                return False
+        else:
+            stable = 0
+        if time.monotonic() > deadline:
+            raise RuntimeError(f"The Google page didn't load in time (at {redact(url) if url else 'no page'})")
+        time.sleep(1.5)
+
+def interactive_google_signin(profile: Path, browser: Path | None, url: str, why: str) -> None:
+    """Google wants the user (sign in, pick the account, verify it's them):
+    tell them, open a normal Brave window on that page in front of them, and
+    wait until Google lets the page through. Waits as long as it takes (the
+    screen may be asleep; the alert is there when they're back)."""
+    print(f"Google needs you to sign in {why}.")
+    print("Sign in in the Brave window Autotakeout opens; Autotakeout continues by itself afterwards.")
+    emit_gui_event("phase", phase="browser", detail="Action needed: sign in to Google in the Brave window")
+    emit_gui_event(
+        "attention",
+        title="Action needed: sign in to Google",
+        message=f"Google wants you to sign in {why}.\n"
+        "1. Go to the Brave window Autotakeout brought to the front.\n"
+        "2. Sign in to your Google account there (or pick your account, or confirm it's you).\n"
+        "Autotakeout continues by itself once you're signed in and closes that window. Don't close it yourself.",
+    )
+    proc, ws = open_browser_with_devtools(profile, browser, url, headless=False)
+    try:
+        raise_browser_window(profile)
+        reminded = time.monotonic()
+        stable = 0
+        while True:
+            st = takeout_page_state(ws)
+            page = str(st.get("url", ""))
+            if page.startswith("http") and "accounts.google.com" not in page and st.get("ready") == "complete":
+                stable += 1
+                if stable >= 2:
+                    break
+            else:
+                stable = 0
+            if time.monotonic() - reminded > 600:
+                print("Still waiting for you to sign in to Google in the Brave window.")
+                raise_browser_window(profile)
+                reminded = time.monotonic()
+            time.sleep(2)
+    finally:
+        try:
+            ws.close()
+        finally:
+            stop_browser(proc)
+    print("Signed in to Google; continuing.")
+    emit_gui_event("prompt_resolved")
+
+def open_signed_in(profile: Path, browser: Path | None, url: str, why: str):
+    """Headless browser on url, signed in: when Google asks for the user
+    first, hand over to interactive_google_signin, then reopen headless."""
+    for _ in range(3):
+        proc, ws = open_browser_with_devtools(profile, browser, url)
+        try:
+            if not page_needs_google_signin(ws):
+                return proc, ws
+        except Exception:
+            ws.close()
+            stop_browser(proc)
+            raise
+        ws.close()
+        stop_browser(proc)
+        interactive_google_signin(profile, browser, url, why)
+    raise RuntimeError("Google still asks for a sign-in after signing in three times")
 
 def create_takeout_export(profile: Path, browser: Path | None, products: list[str]) -> None:
     print(
@@ -1736,9 +1831,11 @@ def create_takeout_export(profile: Path, browser: Path | None, products: list[st
     )
     emit_gui_event("phase", phase="browser", detail="Opening Google Takeout in the browser")
     try:
-        proc, ws = open_browser_with_devtools(profile, browser, "https://takeout.google.com/?pli=1")
+        proc, ws = open_signed_in(
+            profile, browser, "https://takeout.google.com/?pli=1",
+            "before Autotakeout can create your Takeout export",
+        )
         try:
-            wait_for_takeout_signed_in(ws)
             emit_gui_event(
                 "phase",
                 phase="creating_export",
@@ -1916,7 +2013,8 @@ def is_archive_download_url(url: str) -> bool:
     return "takeout.google.com" in low and "download" in low
 
 def resolve_archive_links_from_page(profile: Path, browser: Path | None, url: str) -> list[str]:
-    proc, ws = open_browser_with_devtools(profile, browser, url)
+    emit_gui_event("phase", phase="resolving", detail="Opening your Takeout archive page to find the download links")
+    proc, ws = open_signed_in(profile, browser, url, "before Autotakeout can download your Takeout archive")
     try:
         ws.settimeout(90)
         result = cdp_eval(ws, TAKEOUT_FIND_DOWNLOAD_LINKS_JS, await_promise=True)
