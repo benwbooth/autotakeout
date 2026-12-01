@@ -51,6 +51,13 @@ pub struct RunState {
     pub download_total: usize,
     pub download_received: u64,
     pub download_total_bytes: u64,
+    /// Archive being extracted, its number (1-based) of `extract_total`,
+    /// how many are finished, and that archive's percentage.
+    pub extract_filename: String,
+    pub extract_index: usize,
+    pub extract_done: usize,
+    pub extract_total: usize,
+    pub extract_percent: f64,
     pub attention_message: String,
     pub exit_status: String, // "" | "success" | "error" | "stopped"
     pub error_message: String,
@@ -943,6 +950,25 @@ impl Runner {
                 } else {
                     format!("Downloading {}", st.download_filename)
                 };
+                self.observer.on_run_changed(&st);
+            }
+            "extract_progress" => {
+                let mut st = self.state.lock();
+                st.extract_filename = v["filename"].as_str().unwrap_or("").into();
+                st.extract_index = v["index"].as_u64().unwrap_or(0) as usize;
+                st.extract_done = v["done"].as_u64().unwrap_or(0) as usize;
+                st.extract_total = v["total"].as_u64().unwrap_or(0) as usize;
+                st.extract_percent = v["percent"].as_f64().unwrap_or(0.0);
+                if st.phase == "extracting" {
+                    st.phase_detail = if st.extract_done >= st.extract_total && st.extract_total > 0 {
+                        format!("Extracted {} archive(s)", st.extract_total)
+                    } else {
+                        format!(
+                            "Extracting {} ({}/{})",
+                            st.extract_filename, st.extract_index, st.extract_total
+                        )
+                    };
+                }
                 self.observer.on_run_changed(&st);
             }
             "attention" => {

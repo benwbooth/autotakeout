@@ -480,7 +480,35 @@ def record_extracted_archive(merged: Path, archive: Path, stats: dict) -> None:
     }
     write_private_json_if_changed(merged / MERGED_EXTRACTED_MARKER, data)
 
-def extract_archive(archive: Path, merged: Path) -> dict:
+# Unpacking (reading the compressed archive) is most of the work; merging the
+# unpacked files into the merged tree is the rest.
+EXTRACT_UNPACK_SHARE = 0.85
+
+def untar_with_progress(archive: Path, work: Path, progress=None) -> None:
+    # Feed the archive to tar ourselves so the bytes read give a percentage.
+    size = max(1, archive.stat().st_size)
+    proc = subprocess.Popen(["tar", "-xzf", "-", "-C", str(work)], stdin=subprocess.PIPE)
+    read = 0
+    try:
+        with archive.open("rb") as f:
+            while chunk := f.read(1 << 20):
+                try:
+                    proc.stdin.write(chunk)
+                except BrokenPipeError:
+                    break
+                read += len(chunk)
+                if progress:
+                    progress(EXTRACT_UNPACK_SHARE * min(1.0, read / size))
+    finally:
+        try:
+            proc.stdin.close()
+        except BrokenPipeError:
+            pass
+        code = proc.wait()
+    if code != 0:
+        raise subprocess.CalledProcessError(code, ["tar", "-xzf", str(archive)])
+
+def extract_archive(archive: Path, merged: Path, progress=None) -> dict:
     manifest = merged / "autotakeout-merge-manifest.jsonl"
     stats = {"archives": 0, "reports": 0, "moved": 0, "duplicates": 0, "collisions": 0}
     if archive_already_extracted(merged, archive):
@@ -500,8 +528,11 @@ def extract_archive(archive: Path, merged: Path) -> dict:
         work.mkdir(parents=True)
         print(f"extracting {archive}")
         try:
-            subprocess.run(["tar", "-xzf", str(archive), "-C", str(work)], check=True)
-            for src in sorted(p for p in work.rglob("*") if p.is_file()):
+            untar_with_progress(archive, work, progress)
+            files = sorted(p for p in work.rglob("*") if p.is_file())
+            for n, src in enumerate(files, 1):
+                if progress:
+                    progress(EXTRACT_UNPACK_SHARE + (1 - EXTRACT_UNPACK_SHARE) * n / len(files))
                 rel = src.relative_to(work)
                 dst = merged / rel
                 dst.parent.mkdir(parents=True, exist_ok=True)
@@ -662,10 +693,46 @@ def notify_completed_archives(raw: Path, on_complete) -> None:
     for archive in completed_archive_files(raw):
         on_complete(archive)
 
+class ExtractProgress:
+    # Reports "archive N of total" plus the current archive's percentage to
+    # the GUI, at most a few times a second.
+    def __init__(self, total: int = 0) -> None:
+        self.total = total
+        self.done = 0
+        self.last_emit = 0.0
+
+    def emit(self, name: str, fraction: float, *, state: str = "in_progress", force: bool = False) -> None:
+        now = time.monotonic()
+        if not force and now - self.last_emit < 0.5:
+            return
+        self.last_emit = now
+        total = max(self.total, self.done)
+        index = min(self.done + (0 if state == "completed" else 1), total) if total else 0
+        emit_gui_event(
+            "extract_progress",
+            filename=name,
+            index=index,
+            done=self.done,
+            total=total,
+            percent=round(max(0.0, min(1.0, fraction)) * 100, 1),
+            state=state,
+        )
+
+    def start(self, archive: Path) -> None:
+        self.emit(archive.name, 0.0, force=True)
+
+    def callback(self, archive: Path):
+        return lambda fraction: self.emit(archive.name, fraction)
+
+    def finish(self, archive: Path) -> None:
+        self.done += 1
+        self.emit(archive.name, 1.0, state="completed", force=True)
+
 class ExtractionPipeline:
-    def __init__(self, raw: Path, merged: Path) -> None:
+    def __init__(self, raw: Path, merged: Path, total: int = 0) -> None:
         self.raw = raw
         self.merged = merged
+        self.progress = ExtractProgress(total)
         self.queue = queue.Queue()
         self.lock = threading.Lock()
         self.enqueued: set[str] = set()
@@ -689,14 +756,26 @@ class ExtractionPipeline:
 
     def enqueue(self, archive: Path) -> None:
         archive = Path(archive)
-        if not archive.name.endswith((".tgz", ".tar.gz")) or not archive.exists():
+        if not archive.name.endswith((".tgz", ".tar.gz")):
             return
         key = str(archive.resolve())
         with self.lock:
             if key in self.enqueued:
                 return
+            if not archive.exists():
+                # Extracted (and removed) by an earlier run: it still counts
+                # toward "N of total".
+                if archive_already_extracted(self.merged, archive):
+                    self.enqueued.add(key)
+                    self.progress.finish(archive)
+                return
             self.enqueued.add(key)
         self.queue.put(archive)
+
+    def downloads_finished(self) -> None:
+        # Downloads are done; whatever is still queued is the Extract step.
+        if self.queue.unfinished_tasks:
+            emit_gui_event("phase", phase="extracting", detail="Extracting and merging the downloaded archives")
 
     def wait(self) -> None:
         self.queue.join()
@@ -726,9 +805,12 @@ class ExtractionPipeline:
             try:
                 if archive is None:
                     return
-                result = extract_archive(archive, self.merged)
+                with self.lock:
+                    self.progress.start(archive)
+                result = extract_archive(archive, self.merged, self.progress.callback(archive))
                 with self.lock:
                     self.results.append(result)
+                    self.progress.finish(archive)
             except BaseException as e:
                 with self.lock:
                     self.errors.append(e)
@@ -1353,7 +1435,7 @@ def browser_download(
                 filename = done.get("filename") or ""
                 print(f"already downloaded {filename or f'archive {index}/{len(links)}'}; skipping (no re-download)")
                 path = raw / filename if filename else None
-                if path and path.exists() and on_complete:
+                if path and on_complete:
                     on_complete(path)
                 continue
             attempt = 0
@@ -1524,7 +1606,13 @@ def extract_all(raw: Path, merged: Path) -> None:
     if not archives:
         raise SystemExit(f"No .tgz archives found in {raw}")
     merged.mkdir(parents=True, exist_ok=True)
-    results = [extract_archive(archive, merged) for archive in archives]
+    emit_gui_event("phase", phase="extracting", detail=f"Extracting {len(archives)} archive(s)")
+    progress = ExtractProgress(len(archives))
+    results = []
+    for archive in archives:
+        progress.start(archive)
+        results.append(extract_archive(archive, merged, progress.callback(archive)))
+        progress.finish(archive)
     shutil.rmtree(merged / ".extracting", ignore_errors=True)
     print(extraction_summary(results))
 
@@ -3564,7 +3652,7 @@ def guided(a: argparse.Namespace) -> None:
         print("5. Skipping extract.")
     else:
         print("5. Extracting and merging archives while downloads continue.")
-        with ExtractionPipeline(a.raw, a.merged) as extractor:
+        with ExtractionPipeline(a.raw, a.merged, total=len(archive_links)) as extractor:
             download(
                 archive_links,
                 a.raw,
@@ -3574,6 +3662,7 @@ def guided(a: argparse.Namespace) -> None:
                 a.google_password,
                 on_complete=extractor.enqueue,
             )
+            extractor.downloads_finished()
 
     if a.restic:
         emit_gui_event("phase", phase="backup", detail="Running restic backup and verification")
@@ -4076,7 +4165,7 @@ def main() -> None:
         archive_links = resolve_archive_download_links(found["links"], a.profile, a.browser)
         prepare_raw_directory(a.raw, archive_links, force=a.force)
         if not a.skip_extract:
-            with ExtractionPipeline(a.raw, a.merged) as extractor:
+            with ExtractionPipeline(a.raw, a.merged, total=len(archive_links)) as extractor:
                 download(
                     archive_links,
                     a.raw,
@@ -4086,6 +4175,7 @@ def main() -> None:
                     a.google_password,
                     on_complete=extractor.enqueue,
                 )
+                extractor.downloads_finished()
         else:
             download(archive_links, a.raw, a.profile, a.browser, a.downloader, a.google_password)
         if a.restic:

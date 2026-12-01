@@ -21,8 +21,9 @@ Item {
         if (p === "gmail") return 1
         if (p === "browser" || p === "creating_export") return 2
         if (p === "checking_email" || p === "waiting_email" || p === "resolving") return 3
-        if (p === "downloading" || p === "extracting") return 4
-        if (p === "backup" || p === "verifying" || p === "complete") return 5
+        if (p === "downloading") return 4
+        if (p === "extracting") return 5
+        if (p === "backup" || p === "verifying" || p === "complete") return 6
         return 0
     }
 
@@ -237,13 +238,13 @@ Item {
                         }
                     }
 
-                    // 6-stage horizontal stepper for Takeout runs
+                    // 7-stage horizontal stepper for Takeout runs
                     RowLayout {
                         visible: ov.win.runState.kind === "takeout"
                         Layout.fillWidth: true
                         spacing: 6
                         Repeater {
-                            model: ["B2 & Restic", "Gmail", "Browser", "Wait Email", "Download", "Backup"]
+                            model: ["B2 & Restic", "Gmail", "Browser", "Wait Email", "Download", "Extract", "Backup"]
                             Rectangle {
                                 required property var modelData
                                 required property int index
@@ -277,47 +278,79 @@ Item {
                         }
                     }
 
-                    // Download progress bar (when downloading archives)
+                    // Download progress: archives N/total, then the current file
                     ColumnLayout {
-                        visible: ov.win.runState.phase === "downloading" && ov.win.runState.download_filename
+                        readonly property var rs: ov.win.runState
+                        visible: rs.phase === "downloading" && !!rs.download_filename
                         Layout.fillWidth: true
-                        spacing: 5
-                        RowLayout {
+                        spacing: 8
+                        ProgressLine {
                             Layout.fillWidth: true
-                            GLabel {
-                                Layout.fillWidth: true
-                                font.pixelSize: Theme.small
-                                font.family: Theme.mono
-                                text: ov.win.runState.download_filename || ""
-                            }
-                            GLabel {
-                                font.pixelSize: Theme.small
-                                color: Theme.fgSecondary
-                                text: {
-                                    const rx = ov.win.runState.download_received || 0
-                                    const tot = ov.win.runState.download_total_bytes || 0
-                                    if (tot > 0) {
-                                        return Theme.fmtBytes(rx) + " / " + Theme.fmtBytes(tot) + " (" + Math.round((rx / tot) * 100) + "%)"
-                                    }
-                                    return Theme.fmtBytes(rx)
-                                }
+                            visible: (parent.rs.download_total || 0) > 0
+                            label: "Downloading archive " + (parent.rs.download_index || 0) + " of " + (parent.rs.download_total || 0)
+                            status: (parent.rs.download_index || 0) + "/" + (parent.rs.download_total || 0)
+                            fraction: {
+                                const tot = parent.rs.download_total || 0
+                                if (tot <= 0) return 0
+                                const bytes = parent.rs.download_total_bytes || 0
+                                const cur = bytes > 0 ? Math.min(1, (parent.rs.download_received || 0) / bytes) : 0
+                                return Math.min(1, ((parent.rs.download_index || 1) - 1 + cur) / tot)
                             }
                         }
-                        Rectangle {
+                        ProgressLine {
                             Layout.fillWidth: true
-                            height: 6; radius: 3
-                            color: Theme.separator
-                            Rectangle {
-                                height: parent.height; radius: 3
-                                color: Theme.accent
-                                width: {
-                                    const rx = ov.win.runState.download_received || 0
-                                    const tot = ov.win.runState.download_total_bytes || 0
-                                    if (tot <= 0) return parent.width * 0.25
-                                    return Math.max(8, parent.width * Math.min(1, rx / tot))
-                                }
-                                Behavior on width { enabled: !Theme.reduceMotion; NumberAnimation { duration: 180 } }
+                            mono: true
+                            label: parent.rs.download_filename || ""
+                            status: {
+                                const rx = parent.rs.download_received || 0
+                                const tot = parent.rs.download_total_bytes || 0
+                                if (tot > 0)
+                                    return Theme.fmtBytes(rx) + " / " + Theme.fmtBytes(tot) + " (" + Math.round((rx / tot) * 100) + "%)"
+                                return Theme.fmtBytes(rx)
                             }
+                            fraction: {
+                                const tot = parent.rs.download_total_bytes || 0
+                                return tot > 0 ? (parent.rs.download_received || 0) / tot : -1
+                            }
+                        }
+                    }
+
+                    // Extraction progress: runs alongside downloads, then as its own step
+                    ColumnLayout {
+                        readonly property var rs: ov.win.runState
+                        visible: rs.active && (rs.extract_total || 0) > 0
+                                 && (rs.phase === "downloading" || rs.phase === "extracting")
+                        Layout.fillWidth: true
+                        spacing: 8
+                        ProgressLine {
+                            Layout.fillWidth: true
+                            label: {
+                                const done = parent.rs.extract_done || 0
+                                const tot = parent.rs.extract_total || 0
+                                if (done >= tot) return "Extracted all " + tot + " archives"
+                                if ((parent.rs.extract_index || 0) > done)
+                                    return "Extracting archive " + parent.rs.extract_index + " of " + tot
+                                return "Extracted " + done + " of " + tot + " archives, waiting for downloads"
+                            }
+                            status: (parent.rs.extract_done || 0) + "/" + (parent.rs.extract_total || 0) + " ("
+                                    + Math.round(100 * fraction) + "%)"
+                            fraction: {
+                                const tot = parent.rs.extract_total || 0
+                                if (tot <= 0) return 0
+                                const done = parent.rs.extract_done || 0
+                                const cur = done < tot && (parent.rs.extract_index || 0) > done
+                                          ? (parent.rs.extract_percent || 0) / 100 : 0
+                                return Math.min(1, (done + cur) / tot)
+                            }
+                        }
+                        ProgressLine {
+                            Layout.fillWidth: true
+                            visible: (parent.rs.extract_done || 0) < (parent.rs.extract_total || 0)
+                                     && (parent.rs.extract_index || 0) > (parent.rs.extract_done || 0)
+                            mono: true
+                            label: parent.rs.extract_filename || ""
+                            status: Math.round(parent.rs.extract_percent || 0) + "%"
+                            fraction: (parent.rs.extract_percent || 0) / 100
                         }
                     }
 
