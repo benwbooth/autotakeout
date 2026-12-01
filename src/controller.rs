@@ -104,8 +104,15 @@ impl Core {
                 .unwrap_or_else(|| "Action Needed".into());
             (
                 TrayStatusKind::Attention,
-                format!("Action needed · {msg}"),
-                format!("Action needed: {msg}"),
+                {
+                    // Titles from the script already say "Action needed: ..."
+                    let what = msg.strip_prefix("Action needed:").map(str::trim).unwrap_or(&msg);
+                    format!("Action needed · {what}")
+                },
+                {
+                    let what = msg.strip_prefix("Action needed:").map(str::trim).unwrap_or(&msg);
+                    format!("Action needed: {what}")
+                },
             )
         } else if run.active && run.waiting_email {
             let rem_secs = (run.next_check_unix - Utc::now().timestamp()).max(0);
