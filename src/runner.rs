@@ -1063,9 +1063,13 @@ impl Runner {
         }
     }
 
+    /// The user quit Autotakeout: stop everything. A run stopped this way
+    /// is not resumed at the next start (only one cut short by a crash,
+    /// logout or update is).
     pub fn shutdown_all(&self) {
         let _ = self.stop_main();
         self.stop_mount();
+        let _ = std::fs::remove_file(active_run_path());
     }
 }
 

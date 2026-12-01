@@ -190,5 +190,8 @@ QString autotakeout_clipboard_text()
 
 void autotakeout_quit()
 {
-    QGuiApplication::quit();
+    // Not quit(): since Qt 6 that first sends every window a close event and
+    // gives up if one refuses, and the main window refuses closing (it hides
+    // to the tray instead), so Quit did nothing.
+    QCoreApplication::exit(0);
 }
