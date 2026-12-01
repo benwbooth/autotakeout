@@ -64,7 +64,7 @@ Item {
             }
             PushButton {
                 visible: !lv.win.runState.active
-                text: "Start Takeout Run"
+                text: lv.win.startLabel
                 primary: true
                 onClicked: lv.win.startTakeout({})
             }

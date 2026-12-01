@@ -56,6 +56,9 @@ pub struct RunState {
     pub error_message: String,
     pub mount_active: bool,
     pub mount_snapshot: String,
+    /// A Takeout run was stopped (or failed) before it finished: Start picks
+    /// it up where it left off, so the UI says "Resume Takeout Run".
+    pub resumable: bool,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -119,7 +122,7 @@ pub struct Runner {
 impl Runner {
     pub fn new(observer: Arc<dyn RunnerObserver>) -> Arc<Self> {
         Arc::new(Self {
-            state: Mutex::new(RunState::default()),
+            state: Mutex::new(RunState { resumable: paused_run_path().is_file(), ..RunState::default() }),
             log_lines: Mutex::new(Vec::new()),
             prompt: Mutex::new(None),
             prompt_seq: Mutex::new(0),
@@ -183,8 +186,16 @@ impl Runner {
         self: &Arc<Self>,
         cfg: &TakeoutConfig,
         settings: &GuiSettings,
-        opts: TakeoutRunOptions,
+        mut opts: TakeoutRunOptions,
     ) -> Result<()> {
+        // Resuming a stopped run keeps the choices it was started with.
+        if !opts.new_export {
+            if let Some(p) = Self::paused_takeout() {
+                opts.force_clean_raw |= p.force_clean_raw;
+                opts.skip_extract |= p.skip_extract;
+                opts.skip_restic |= p.skip_restic;
+            }
+        }
         let cairn_info = cairn::inspect(cfg, settings);
         let run_backup = !opts.skip_restic && settings.restic_enabled;
         let use_cairn_backup = run_backup && cairn_info.using_cairn;
@@ -266,6 +277,12 @@ impl Runner {
             active_run_path(),
             json!({ "kind": "takeout", "started_at": Utc::now().timestamp(), "options": resume }).to_string(),
         );
+        let _ = std::fs::remove_file(paused_run_path());
+        {
+            let mut st = self.state.lock();
+            st.resumable = false;
+            self.observer.on_run_changed(&st);
+        }
         Ok(())
     }
 
@@ -288,6 +305,15 @@ impl Runner {
         let requested = v["requested_at_unix"].as_f64()? as i64;
         let age = Utc::now().timestamp() - requested;
         (0..7 * 24 * 3600).contains(&age).then(TakeoutRunOptions::default)
+    }
+
+    /// The Takeout run the user stopped (or that failed) before finishing.
+    /// Not resumed by itself; Start continues it.
+    pub fn paused_takeout() -> Option<TakeoutRunOptions> {
+        std::fs::read_to_string(paused_run_path())
+            .ok()
+            .and_then(|raw| serde_json::from_str::<Value>(&raw).ok())
+            .and_then(|v| serde_json::from_value(v["options"].clone()).ok())
     }
 
     pub fn start_backup(
@@ -669,8 +695,18 @@ impl Runner {
         *self.active_proc.lock() = None;
         *self.prompt.lock() = None;
         self.observer.on_prompt_changed(None);
+        // A finished run is forgotten; a stopped or failed one becomes the
+        // paused run that Start resumes (not resumed by itself at launch).
+        // Quitting keeps active-run.json so the next launch carries on.
+        let mut resumable = None;
         if kind == "takeout" && !self.shutting_down.load(Ordering::SeqCst) {
-            let _ = std::fs::remove_file(active_run_path());
+            if matches!(res, Ok(false)) {
+                let _ = std::fs::remove_file(active_run_path());
+                let _ = std::fs::remove_file(paused_run_path());
+                resumable = Some(false);
+            } else if std::fs::rename(active_run_path(), paused_run_path()).is_ok() {
+                resumable = Some(true);
+            }
         }
 
         let (status, summary, phase, err_msg) = match res {
@@ -698,6 +734,9 @@ impl Runner {
             st.exit_status = status.into();
             st.error_message = err_msg;
             st.attention_message.clear();
+            if let Some(r) = resumable {
+                st.resumable = r;
+            }
             self.observer.on_run_changed(&st);
         }
 
@@ -1120,6 +1159,10 @@ fn send_sigint_then_sigterm(pid: u32) {
 
 fn active_run_path() -> std::path::PathBuf {
     config::state_dir().join("active-run.json")
+}
+
+fn paused_run_path() -> std::path::PathBuf {
+    config::state_dir().join("paused-run.json")
 }
 
 pub fn run_state_json(st: &RunState) -> String {

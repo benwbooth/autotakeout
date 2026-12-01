@@ -90,9 +90,9 @@ Item {
                 }
                 PushButton {
                     visible: !ov.win.runState.active
-                    text: "Start Takeout Run"
+                    text: ov.win.startLabel
                     primary: true
-                    tip: "Check Gmail, create/wait for Takeout export, download, merge, and back up to restic"
+                    tip: ov.win.runState.resumable ? "Continue the stopped Takeout run where it left off: archives already downloaded are kept" : "Check Gmail, create/wait for Takeout export, download, merge, and back up to restic"
                     onClicked: ov.win.startTakeout({})
                 }
                 PushButton {

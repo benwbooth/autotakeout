@@ -129,6 +129,13 @@ impl Core {
                 run.phase_detail.clone()
             };
             (TrayStatusKind::Active, detail.clone(), detail)
+        } else if run.resumable {
+            let why = if run.exit_status == "error" { "stopped by an error" } else { "stopped" };
+            (
+                TrayStatusKind::Error,
+                format!("Takeout run {why} · Resume to continue"),
+                format!("Your Takeout run was {why} before it finished. Resume Takeout Run continues where it left off."),
+            )
         } else if run.exit_status == "error" {
             (
                 TrayStatusKind::Error,
@@ -156,6 +163,7 @@ impl Core {
             status_line,
             tooltip,
             running: run.active,
+            resumable: run.resumable,
             waiting_email: run.active && run.waiting_email,
             reminder_due: rem.due,
             reminder_summary: rem.summary_text,

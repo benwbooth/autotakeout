@@ -183,12 +183,15 @@ ApplicationWindow {
     // Stopping cancels the run (it isn't resumed later), so ask first.
     // onConfirmed runs only after the user agrees (the prompt sheet closes
     // itself then, so Cancel leaves its question open).
+    // A stopped or failed Takeout run is kept and continued by Start.
+    readonly property string startLabel: runState.resumable ? "Resume Takeout Run" : "Start Takeout Run"
+
     function stopRun(onConfirmed) {
         const takeout = runState.kind === "takeout"
         confirmSheet(
             "Stop " + (runState.label || "this run") + "?",
             takeout
-                ? "Autotakeout stops now and won't continue by itself. Archives already downloaded are kept: Start Takeout Run later picks up from there."
+                ? "Autotakeout stops now and won't continue by itself. Archives already downloaded are kept: Resume Takeout Run picks up from there."
                 : "The running operation stops now.",
             "Stop Run",
             () => {
@@ -255,7 +258,7 @@ ApplicationWindow {
         {
             title: "Takeout",
             items: [
-                { id: "start", text: "Start Takeout Run", shortcut: "Ctrl+Shift+R", enabled: !win.runState.active, icon: "media-playback-start" },
+                { id: "start", text: win.startLabel, shortcut: "Ctrl+Shift+R", enabled: !win.runState.active, icon: "media-playback-start" },
                 { id: "customrun", text: "Custom Run…", enabled: !win.runState.active, icon: "configure" },
                 { id: "checknow", text: "Check Gmail Now", enabled: win.runState.waiting_email === true, icon: "view-refresh" },
                 { id: "stop", text: "Stop Current Run", enabled: win.runState.active === true, icon: "media-playback-stop" },

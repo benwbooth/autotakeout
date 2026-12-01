@@ -21,6 +21,7 @@ pub struct TrayState {
     pub status_line: String,
     pub tooltip: String,
     pub running: bool,
+    pub resumable: bool,
     pub waiting_email: bool,
     pub reminder_due: bool,
     pub reminder_summary: String,
@@ -282,7 +283,7 @@ mod linux_tray {
                 let cb = self.cb.clone();
                 m.push(
                     StandardItem {
-                        label: "Start Takeout Run".into(),
+                        label: if st.resumable { "Resume Takeout Run" } else { "Start Takeout Run" }.into(),
                         icon_name: "media-playback-start".into(),
                         activate: Box::new(move |_| {
                             cb.show_window();
