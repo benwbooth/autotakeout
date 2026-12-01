@@ -288,7 +288,7 @@ Item {
                             Layout.fillWidth: true
                             visible: (parent.rs.download_total || 0) > 0
                             label: "Downloading archive " + (parent.rs.download_index || 0) + " of " + (parent.rs.download_total || 0)
-                            status: (parent.rs.download_index || 0) + "/" + (parent.rs.download_total || 0)
+                            status: Math.round(100 * fraction) + "% overall"
                             fraction: {
                                 const tot = parent.rs.download_total || 0
                                 if (tot <= 0) return 0
@@ -332,8 +332,7 @@ Item {
                                     return "Extracting archive " + parent.rs.extract_index + " of " + tot
                                 return "Extracted " + done + " of " + tot + " archives, waiting for downloads"
                             }
-                            status: (parent.rs.extract_done || 0) + "/" + (parent.rs.extract_total || 0) + " ("
-                                    + Math.round(100 * fraction) + "%)"
+                            status: Math.round(100 * fraction) + "% overall"
                             fraction: {
                                 const tot = parent.rs.extract_total || 0
                                 if (tot <= 0) return 0
