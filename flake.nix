@@ -18,6 +18,15 @@
           (map (input: input.outPath) (builtins.attrValues (builtins.removeAttrs inputs [ "self" ])));
       qtFor = pkgs: with pkgs.qt6; [ qtbase qtdeclarative qtsvg qtwayland qtimageformats ];
       qtEnvFor = pkgs: pkgs.qt6.env "qt-autotakeout-${pkgs.qt6.qtbase.version}" ((builtins.tail (qtFor pkgs)) ++ [ pkgs.libGL ]);
+      # The script's libraries (pyproject.toml) from nixpkgs: the package runs
+      # autotakeout.py with this, so it needs no uv environment at runtime
+      # (uv building cffi there failed without ffi.h).
+      pythonFor = pkgs: pkgs.python3.withPackages (ps: with ps; [
+        beautifulsoup4
+        google-api-python-client
+        google-auth-oauthlib
+        websocket-client
+      ]);
       runtimeTools = pkgs:
         with pkgs;
         [
@@ -173,6 +182,7 @@
               wrapQtApp $out/bin/autotakeout \
                 --suffix PATH : ${pkgs.lib.makeBinPath (runtimeTools pkgs)} \
                 --set-default AUTOTAKEOUT_SCRIPT_DIR $out/share/autotakeout \
+                --set-default AUTOTAKEOUT_PYTHON ${pythonFor pkgs}/bin/python3 \
                 --set-default AUTOTAKEOUT_FONT_DIR ${pkgs.inter}/share/fonts/truetype \
                 --suffix XDG_DATA_DIRS : ${whitesurIcons}/share
             '';

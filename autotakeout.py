@@ -1903,7 +1903,7 @@ def prompt_yes_no(prompt: str, *, default: bool = False) -> bool:
     if GUI_MODE:
         answer = gui_prompt(
             "yes_no",
-            "Confirmation Required",
+            "Action needed: please choose",
             prompt,
             default="yes" if default else "no",
         ).strip().lower()
@@ -1980,7 +1980,17 @@ def prepare_raw_directory(raw: Path, archive_links: list[str], *, force: bool = 
             delete_old = True
             print("--force set; deleting old Takeout files without prompting")
         else:
-            delete_old = prompt_yes_no("Delete those old Takeout files before downloading this export?", default=False)
+            size = sum(path.stat().st_size for path in existing if path.exists())
+            free = shutil.disk_usage(raw).free
+            gib = lambda n: f"{n / 2**30:,.0f} GiB"
+            delete_old = prompt_yes_no(
+                f"Your raw folder ({raw}) still has {len(existing)} archive file(s), {gib(size)}, "
+                f"from your previous Takeout export ({label}).\n\n"
+                "Yes: delete them permanently before downloading the new export (frees "
+                f"{gib(size)}).\n"
+                f"No: keep them. The new export's files have different names, and there is {gib(free)} free.",
+                default=False,
+            )
         if delete_old:
             for path in existing:
                 path.unlink(missing_ok=True)
@@ -3420,6 +3430,36 @@ def write_pending_takeout_export(products: list[str]) -> None:
     )
     PENDING_EXPORT.chmod(0o600)
 
+GUIDED_RETRY_DELAYS = (5 * 60, 15 * 60, 60 * 60)
+
+def guided_with_retries(a: argparse.Namespace) -> None:
+    """A failed run picks itself up again instead of waiting for the user to
+    notice: retry after 5 min, 15 min and 1 h (each try re-checks Gmail and
+    skips archives already downloaded, so it continues where it stopped).
+    Stop Run (SIGINT) still ends it at any point."""
+    for attempt in range(len(GUIDED_RETRY_DELAYS) + 1):
+        try:
+            guided(a)
+            return
+        except (KeyboardInterrupt, SystemExit):
+            raise
+        except Exception as e:
+            if attempt >= len(GUIDED_RETRY_DELAYS):
+                print(f"Giving up after {attempt + 1} tries.")
+                raise
+            delay = GUIDED_RETRY_DELAYS[attempt]
+            at = time.strftime("%H:%M", time.localtime(time.time() + delay))
+            reason = str(e) or type(e).__name__
+            print(f"This try failed: {reason}")
+            print(f"Trying again at {at} ({attempt + 1}/{len(GUIDED_RETRY_DELAYS)} retries); Stop Run cancels.")
+            emit_gui_event(
+                "phase",
+                phase="retry_wait",
+                detail=f"Something went wrong ({reason}). Autotakeout tries again by itself at {at}.",
+            )
+            time.sleep(delay)
+            emit_gui_event("phase", phase="starting", detail="Trying again")
+
 def guided(a: argparse.Namespace) -> None:
     print(f"state: {STATE}")
     print(f"takeout products: {takeout_products_text(a.products)}")
@@ -4004,7 +4044,7 @@ def main() -> None:
 
     if a.cmd is None:
         resolve_preferences(a, credentials=True, browser=True, raw=True, merged=True, products=True, restic=a.restic)
-        guided(a)
+        guided_with_retries(a)
     elif a.cmd == "login":
         resolve_preferences(a, credentials=bool(a.credentials), browser=True)
         if a.credentials:

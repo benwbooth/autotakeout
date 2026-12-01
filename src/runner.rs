@@ -158,12 +158,21 @@ impl Runner {
     fn build_uv_command(extra_args: &[String]) -> Command {
         let script_dir = config::find_script_dir();
         let script = script_dir.join("autotakeout.py");
-        let mut cmd = Command::new("uv");
-        cmd.arg("run")
-            .arg("--project")
-            .arg(&script_dir)
-            .arg(&script)
-            .args(extra_args)
+        // The packaged app ships a Python with the script's libraries
+        // (AUTOTAKEOUT_PYTHON); a checkout runs it through uv instead.
+        let mut cmd = match std::env::var_os("AUTOTAKEOUT_PYTHON").filter(|p| !p.is_empty()) {
+            Some(python) => {
+                let mut c = Command::new(python);
+                c.arg(&script);
+                c
+            }
+            None => {
+                let mut c = Command::new("uv");
+                c.arg("run").arg("--project").arg(&script_dir).arg(&script);
+                c
+            }
+        };
+        cmd.args(extra_args)
             .current_dir(&script_dir)
             .env("AUTOTAKEOUT_GUI", "1")
             .env("PYTHONUNBUFFERED", "1");
