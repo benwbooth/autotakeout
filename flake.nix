@@ -39,7 +39,7 @@
           rclone
           uv
         ]
-        ++ pkgs.lib.optionals pkgs.stdenv.isLinux [
+        ++ pkgs.lib.optionals pkgs.stdenv.hostPlatform.isLinux [
           fuse3
         ];
     in
