@@ -3634,6 +3634,7 @@ def guided(a: argparse.Namespace) -> None:
     print_links(found, show=False)
     emit_gui_event(
         "email_ready",
+        message_id=found.get("id", ""),
         subject=found["headers"].get("subject", ""),
         link_count=len(found.get("links") or []),
     )

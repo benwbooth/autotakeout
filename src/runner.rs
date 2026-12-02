@@ -932,7 +932,12 @@ impl Runner {
                     st.link_count = count;
                     self.observer.on_run_changed(&st);
                 }
-                self.observer.on_email_ready(&subject, count);
+                // Every run (and every resume) finds the same email again;
+                // only announce an email the first time it is seen.
+                let message_id = v["message_id"].as_str().unwrap_or("");
+                if first_sighting_of_email(message_id) {
+                    self.observer.on_email_ready(&subject, count);
+                }
             }
             "download_progress" => {
                 let mut st = self.state.lock();
@@ -1185,6 +1190,25 @@ fn send_sigint_then_sigterm(pid: u32) {
 
 fn active_run_path() -> std::path::PathBuf {
     config::state_dir().join("active-run.json")
+}
+
+fn announced_email_path() -> std::path::PathBuf {
+    config::state_dir().join("announced-email-id")
+}
+
+/// True the first time a Takeout email id is seen (and remembers it). An
+/// empty id (older script) always counts as new.
+fn first_sighting_of_email(message_id: &str) -> bool {
+    if message_id.is_empty() {
+        return true;
+    }
+    let path = announced_email_path();
+    if std::fs::read_to_string(&path).map(|s| s.trim() == message_id).unwrap_or(false) {
+        return false;
+    }
+    let _ = std::fs::create_dir_all(config::state_dir());
+    let _ = std::fs::write(&path, message_id);
+    true
 }
 
 fn paused_run_path() -> std::path::PathBuf {
