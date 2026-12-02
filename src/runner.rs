@@ -121,6 +121,9 @@ pub struct Runner {
     prompt_seq: Mutex<u64>,
     /// The app is quitting: runs end, but a Takeout run is resumed at the next start.
     shutting_down: AtomicBool,
+    /// The run's process was killed by a signal nobody here sent (logout,
+    /// reboot, OOM): the run is resumed at the next start, like quitting.
+    interrupted: AtomicBool,
     active_proc: Mutex<Option<ActiveProc>>,
     mount_proc: Mutex<Option<ServiceProc>>,
     observer: Arc<dyn RunnerObserver>,
@@ -134,6 +137,7 @@ impl Runner {
             prompt: Mutex::new(None),
             prompt_seq: Mutex::new(0),
             shutting_down: AtomicBool::new(false),
+            interrupted: AtomicBool::new(false),
             active_proc: Mutex::new(None),
             mount_proc: Mutex::new(None),
             observer,
@@ -674,6 +678,9 @@ impl Runner {
             return Ok(true);
         }
         let ok = exit.as_ref().map(|s| s.success()).unwrap_or(false);
+        if !ok && exit.as_ref().map(killed_by_signal).unwrap_or(false) {
+            self.interrupted.store(true, Ordering::SeqCst);
+        }
         if !ok {
             let err_str = last_err.lock().clone();
             let msg = if !err_str.is_empty() {
@@ -706,7 +713,15 @@ impl Runner {
         // paused run that Start resumes (not resumed by itself at launch).
         // Quitting keeps active-run.json so the next launch carries on.
         let mut resumable = None;
-        if kind == "takeout" && !self.shutting_down.load(Ordering::SeqCst) {
+        let interrupted = self.interrupted.swap(false, Ordering::SeqCst);
+        if kind == "takeout" && interrupted && !self.shutting_down.load(Ordering::SeqCst) {
+            // Killed from outside (a reboot or logout usually takes the app
+            // down next): keep active-run.json so the next start resumes it,
+            // and offer Resume meanwhile in case the app itself lives on.
+            if std::fs::copy(active_run_path(), paused_run_path()).is_ok() {
+                resumable = Some(true);
+            }
+        } else if kind == "takeout" && !self.shutting_down.load(Ordering::SeqCst) {
             if matches!(res, Ok(false)) {
                 let _ = std::fs::remove_file(active_run_path());
                 let _ = std::fs::remove_file(paused_run_path());
@@ -855,6 +870,9 @@ impl Runner {
                 if cancelled {
                     this.finish_run(&kind_owned, &label_owned, started_at, counts_as_backup, Ok(true));
                     return;
+                }
+                if !ok && exit.as_ref().map(killed_by_signal).unwrap_or(false) {
+                    this.interrupted.store(true, Ordering::SeqCst);
                 }
                 if !ok {
                     let detail = if !last_stderr.trim().is_empty() {
@@ -1165,6 +1183,20 @@ impl Runner {
         let _ = self.stop_main();
         self.stop_mount();
     }
+}
+
+/// A run that ended from a signal (or Python's exit code for one) that
+/// Stop Run did not send: SIGTERM/SIGHUP at logout or shutdown, SIGKILL
+/// from the OOM killer.
+fn killed_by_signal(status: &std::process::ExitStatus) -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::ExitStatusExt;
+        if status.signal().is_some() {
+            return true;
+        }
+    }
+    matches!(status.code(), Some(129 | 130 | 137 | 143))
 }
 
 fn send_sigint_then_sigterm(pid: u32) {
