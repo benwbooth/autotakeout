@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Layouts
 import QtQuick.Window
+import QtCore as QC
 import GlobalMenu
 import Autotakeout
 
@@ -10,6 +11,38 @@ import Autotakeout
 // password prompt integration, and monthly systemd reminder management.
 ApplicationWindow {
     id: win
+
+    // The window's size, and whether it was maximized, come back at the next
+    // start (where it goes is arbor's: Wayland apps can't place themselves).
+    QC.Settings {
+        id: windowPlace
+        category: "window"
+        location: QC.StandardPaths.writableLocation(QC.StandardPaths.AppConfigLocation) + "/window.ini"
+        property int width: 0
+        property int height: 0
+        property bool maximized: false
+        property bool restored: false
+        property bool maximizeWhenShown: false
+        function note() {
+            if (!restored) return
+            if (win.visibility === Window.Maximized || win.visibility === Window.FullScreen) maximized = true
+            else if (win.visibility === Window.Windowed) { maximized = false; width = win.width; height = win.height }
+        }
+        Component.onCompleted: {
+            if (width >= win.minimumWidth && height >= win.minimumHeight) { win.width = width; win.height = height }
+            if (maximized) { if (win.visible) win.showMaximized(); else maximizeWhenShown = true }
+            restored = true
+        }
+    }
+    Connections {
+        target: win
+        function onWidthChanged() { windowPlace.note() }
+        function onHeightChanged() { windowPlace.note() }
+        function onVisibilityChanged() { windowPlace.note() }
+        function onVisibleChanged() {
+            if (win.visible && windowPlace.maximizeWhenShown) { windowPlace.maximizeWhenShown = false; win.showMaximized() }
+        }
+    }
     flags: Qt.Window | Qt.FramelessWindowHint
     visible: wanted
     property bool wanted: at.env("AUTOTAKEOUT_BACKGROUND") === ""
