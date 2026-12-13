@@ -1,0 +1,113 @@
+## Direct 1-to-1 port of autotakeout/qml/ReminderView.qml
+import ui
+import controller
+import ui_theme
+
+def _field_box val:String ph:String focused:bool w:i64 act:String th:ui_theme.AutotakeoutTheme -> ui.El
+  mut bdr = th.card_border
+  if focused
+    bdr = th.accent
+  ui.Card pad=4 spacing=0 width=w height=30 radius=8 bg=th.field_bg border=bdr action=act children=[
+    ui.TextField text=val placeholder=ph focused=focused width=(w - 10) action=act
+  ]
+
+def qml_reminder_view ctl:controller.AutotakeoutController scroll_y:i64 th:ui_theme.AutotakeoutTheme -> ui.El
+  hdr = ui.Row spacing=8 height=52 children=[
+    ui.Column spacing=2 flex=1 children=[
+      ui.Label "Monthly Reminder" size=22 bold=true height=26 fg=th.fg,
+      ui.Label "Uses a lightweight systemd --user timer (Persistent=true) so you're reminded even if your machine was asleep." size=12 height=18 fg=th.fg_muted
+    ],
+    ui.Button "Test Notification" width=136 height=28 pad=10 radius=14 action="rem:test_notif",
+    ui.Button "Sync Timer" width=102 height=28 pad=10 radius=14 action="rem:sync_timer"
+  ]
+
+  mut dot_c = ui.rgb 130 132 138
+  if ctl.reminder.due
+    dot_c = th.warn
+  elif ctl.reminder.enabled
+    dot_c = th.green
+
+  mut timer_sub = "systemd timer: not synced"
+  if ctl.reminder.timer_active
+    timer_sub = "systemd timer: active"
+  elif ctl.reminder.timer_installed
+    timer_sub = "systemd timer: installed"
+  if not ctl.reminder.next_timer_run.is_empty
+    timer_sub = "${timer_sub}  ·  Next check: ${ctl.reminder.next_timer_run}"
+
+  mut status_kids: Array[ui.El] = [
+    ui.Button "" width=10 height=10 radius=5 has_bg=true bg=dot_c action="",
+    ui.Column spacing=2 flex=1 children=[
+      ui.Label ctl.reminder.summary_text size=13 bold=true height=18 fg=th.fg,
+      ui.Label timer_sub size=12 height=16 fg=th.fg_muted
+    ]
+  ]
+  if ctl.reminder.snoozed
+    status_kids.push (ui.Button "Clear Snooze" width=108 height=28 pad=10 radius=14 action="rem:clear_snooze")
+  status_kids.push (ui.Button "Snooze 3 Days" width=116 height=28 pad=10 radius=14 action="rem:snooze:3")
+  status_kids.push (ui.Button "Snooze 1 Week" width=116 height=28 pad=10 radius=14 action="rem:snooze:7")
+
+  status_card = ui.Card pad=14 spacing=8 radius=12 bg=th.card_bg border=th.card_border children=[
+    ui.Row spacing=10 height=40 children=status_kids
+  ]
+
+  form_card = ui.Card pad=14 spacing=12 radius=12 bg=th.card_bg border=th.card_border children=[
+    ui.Row spacing=10 height=38 children=[
+      ui.Column spacing=2 flex=1 children=[
+        ui.Label "Enable Monthly Reminder" size=13 bold=true height=18 fg=th.fg,
+        ui.Label "Send a Hearth notification when your last Takeout backup is older than the interval below." size=12 height=16 fg=th.fg_muted
+      ],
+      ui.Switch "" checked=ctl.rem_enabled width=36 action="rem:toggle_enabled"
+    ],
+    ui.Divider,
+    ui.Row spacing=10 height=38 children=[
+      ui.Column spacing=2 flex=1 children=[
+        ui.Label "Remind Every (Days)" size=13 bold=true height=18 fg=th.fg,
+        ui.Label "Default is 30 days (once a month). Resets automatically after each completed backup." size=12 height=16 fg=th.fg_muted
+      ],
+      ui.Button "14d" width=48 height=28 pad=8 radius=14 primary=(ctl.rem_interval == "14") action="rem:interval:14",
+      ui.Button "30d" width=48 height=28 pad=8 radius=14 primary=(ctl.rem_interval == "30") action="rem:interval:30",
+      ui.Button "60d" width=48 height=28 pad=8 radius=14 primary=(ctl.rem_interval == "60") action="rem:interval:60",
+      ui.TextField text=ctl.rem_interval placeholder="30" focused=(ctl.focused_field == "rem_interval") width=64 action="focus:rem_interval"
+    ],
+    ui.Row spacing=10 height=38 children=[
+      ui.Column spacing=2 flex=1 children=[
+        ui.Label "Daily Check Time (24h HH:MM)" size=13 bold=true height=18 fg=th.fg,
+        ui.Label "Time of day when the systemd timer checks whether a monthly export is due." size=12 height=16 fg=th.fg_muted
+      ],
+      ui.TextField text=ctl.rem_time placeholder="10:00" focused=(ctl.focused_field == "rem_time") width=92 action="focus:rem_time"
+    ],
+    ui.Row spacing=10 height=38 children=[
+      ui.Column spacing=2 flex=1 children=[
+        ui.Label "Auto-sync systemd --user Timer" size=13 bold=true height=18 fg=th.fg,
+        ui.Label "Keep ~/.config/systemd/user/autotakeout-reminder.timer updated automatically." size=12 height=16 fg=th.fg_muted
+      ],
+      ui.Switch "" checked=ctl.rem_auto_sync width=36 action="rem:toggle_autosync"
+    ],
+    ui.Row spacing=8 height=32 children=[
+      ui.Spacer 1,
+      ui.Button "Save Reminder Settings" width=194 height=30 pad=14 radius=15 primary=true action="rem:save"
+    ]
+  ]
+
+  unit_hdr = ui.Row spacing=8 height=30 children=[
+    ui.Label "Systemd User Units" size=15 bold=true flex=1 height=22 fg=th.fg,
+    ui.Button "Inspect .timer" width=116 height=28 pad=10 radius=14 action="rem:inspect_timer",
+    ui.Button "Inspect .service" width=126 height=28 pad=10 radius=14 action="rem:inspect_service"
+  ]
+
+  mut items: Array[ui.El] = [
+    hdr,
+    status_card,
+    form_card,
+    unit_hdr
+  ]
+  if not ctl.unit_preview.is_empty
+    mut unit_lines: Array[ui.El] = [
+      ui.Label ctl.unit_preview_title size=12 bold=true height=18 fg=th.fg_muted
+    ]
+    for ln in ctl.unit_preview.split "\n"
+      unit_lines.push (ui.Label ln size=12 mono=true height=17 fg=th.fg)
+    items.push (ui.Card pad=12 spacing=3 radius=12 bg=th.term_bg border=th.card_border children=unit_lines)
+
+  ui.Scroll scroll_y=scroll_y pad=22 spacing=14 flex=1 children=items

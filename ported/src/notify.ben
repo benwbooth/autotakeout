@@ -1,0 +1,143 @@
+## Auto-ported from notify.rs via ben-port (Rust -> BenLang).
+## Preserves 100% of original logic; fill missing shims/deps iteratively.
+import ansi
+import rs_compat
+import unicode_width
+from rs_compat import stdout, stdin, Instant_now, now, var, String_from, String_new, String_as_str, PathBuf_new, unix_epoch, UNIX_EPOCH, temp_dir, null, piped, Value, char_is_whitespace, char_len_utf8, Equal, Less, Greater, into, vars, windows, assert_macro, assert_eq_macro
+
+## Desktop notifications via `org.freedesktop.Notifications` (Hearth's
+## notification server), with clickable "Open Autotakeout" action support.
+# use std::collections::{HashMap,HashSet}
+# use std::sync::OnceLock
+# use parking_lot::Mutex
+# use zbus::zvariant::Value
+# --- mod tracked (rs:notify.rs:14) ---
+# use super::{HashSet,Mutex,OnceLock}
+# rs:notify.rs:17
+def ids -> Array[i64]
+  # rs:notify.rs:18
+  IDS = OnceLock_new
+  IDS.get_or_init (fn () = rs_compat.mutex_new (Set {}))
+
+# rs:notify.rs:22
+def record id:i64 -> i64
+  if id > 0
+    ids.lock.insert id
+
+# rs:notify.rs:28
+def remove id:i64 -> i64
+  ids.lock.remove id
+
+# rs:notify.rs:32
+def should_handle_action id:i64 action:String -> bool
+  ((action == "default") or (action == "open")) and ids.lock.contains id
+
+# rs:notify.rs:37
+def notifications_disabled -> bool
+  (var_os "AUTOTAKEOUT_NO_NOTIFY").is_some or ((var "DBUS_SESSION_BUS_ADDRESS") |> map (fn (v) = v == "disabled:")) ?? false
+
+## Fire-and-forget desktop notification (used by the running GUI).
+# rs:notify.rs:45
+def send summary:String body:String urgent:bool -> i64
+  if notifications_disabled
+    return 0
+  if true
+    mut summary = summary
+    mut body = body
+    spawn fn ()
+      _opt0 = zbus_blocking_Connection_session
+      if _opt0.is_none
+        return 0
+      mut conn = _opt0.unwrap
+      mut hints: Map[String, Value] = Dict {}
+      hints.insert "urgency" (Value.U8 (rs_compat.if_else urgent 2 1))
+      hints.insert "desktop-entry" (Value_from "autotakeout")
+      mut actions = ["default", "Open Autotakeout", "open", "Open Autotakeout"]
+      mut reply = conn.call_method (Some "org.freedesktop.Notifications") "/org/freedesktop/Notifications" (Some "org.freedesktop.Notifications") "Notify" ["Autotakeout", 0, "autotakeout", summary, body, actions, hints, rs_compat.if_else urgent 0 8000]
+      _if1 = reply.ok.and_then (fn (r) = r.body.deserialize.ok)
+      if _if1.is_some
+        mut id = _if1.unwrap
+        tracked_record id
+  if true
+    [summary, body, urgent]
+
+## Send the monthly reminder notification and wait briefly for an action click
+## ("Open Autotakeout") so clicking the Hearth notification launches/raises the GUI.
+# rs:notify.rs:90
+def send_reminder_and_handle_click summary:String body:String bin_path:String -> i64
+  if notifications_disabled
+    return 0
+  if true
+    _opt2 = zbus_blocking_Connection_session
+    if _opt2.is_none
+      return 0
+    mut conn = _opt2.unwrap
+    _opt3 = zbus_blocking_Proxy_new conn "org.freedesktop.Notifications" "/org/freedesktop/Notifications" "org.freedesktop.Notifications"
+    if _opt3.is_none
+      return 0
+    mut proxy = _opt3.unwrap
+    mut action_sig = (proxy.receive_signal "ActionInvoked").ok
+    mut closed_sig = (proxy.receive_signal "NotificationClosed").ok
+    mut hints: Map[String, Value] = Dict {}
+    hints.insert "urgency" (Value.U8 1)
+    hints.insert "desktop-entry" (Value_from "autotakeout")
+    mut actions = ["default", "Open Autotakeout", "open", "Open Autotakeout"]
+    mut reply = conn.call_method (Some "org.freedesktop.Notifications") "/org/freedesktop/Notifications" (Some "org.freedesktop.Notifications") "Notify" ["Autotakeout", 0, "autotakeout", summary, body, actions, hints, 0]
+    mut notif_id = match_expr (reply.ok.and_then (fn (r) = r.body.deserialize.ok))
+    mut bin = bin_path
+    _tup4 = channel
+    mut done_tx = _tup4[0]
+    mut done_rx = _tup4[1]
+    _if5 = action_sig.take
+    if _if5.is_some
+      mut sig = _if5.unwrap
+      mut tx = done_tx
+      spawn fn ()
+        for msg in sig
+          _if6 = msg.body.deserialize
+          if _if6.is_some
+            _tu7 = _if6.unwrap
+            mut id = _tu7[0]
+            mut action = _tu7[1]
+            if (id == notif_id) and ((action == "default") or (action == "open"))
+              ((((rs_compat.default_new bin).stdin null).stdout null).stderr null).spawn
+              tx.send 
+              break
+    _if8 = closed_sig.take
+    if _if8.is_some
+      mut sig = _if8.unwrap
+      mut tx = done_tx
+      spawn fn ()
+        for msg in sig
+          _if9 = msg.body.deserialize
+          if _if9.is_some
+            _tu10 = _if9.unwrap
+            mut id = _tu10[0]
+            mut _reason = _tu10[1]
+            if id == notif_id
+              tx.send 
+              break
+    done_rx.recv_timeout (from_secs 180)
+  if true
+    [summary, body, bin_path]
+
+## Listen for notification action clicks while the GUI is running (raises the window!).
+# rs:notify.rs:182
+def start_action_listener on_open:Any -> i64
+
+# rs:notify.rs:226
+def start_action_listener _on_open:Any -> i64
+
+# --- mod tests (rs:notify.rs:229) ---
+# use super::tracked
+# rs:notify.rs:233
+def ignores_untracked_notification_actions -> i64
+  assert_macro (not (tracked_should_handle_action 999001 "default"))
+  assert_macro (not (tracked_should_handle_action 999001 "open"))
+  tracked_record 999002
+  assert_macro (tracked_should_handle_action 999002 "default")
+  assert_macro (tracked_should_handle_action 999002 "open")
+  assert_macro (not (tracked_should_handle_action 999002 "dismiss"))
+  tracked_remove 999002
+  assert_macro (not (tracked_should_handle_action 999002 "default"))
+

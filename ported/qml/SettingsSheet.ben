@@ -1,0 +1,189 @@
+## Auto-ported from SettingsSheet.qml via ben-port (QML -> BenUI).
+import ui
+
+# qml_import QtQuick
+# qml_import QtQuick . Controls . Basic
+# qml_import QtQuick . Layouts
+# qml:SettingsSheet.qml:6 (Sheet)
+ui.Sheet
+  id = sh
+  mut win: Any = None
+  mut saving: bool = false
+  title = "Autotakeout Settings"
+  width = Math.min(parent ? parent.width - 40 : 540, Math.round(500 * Theme.pt))
+  # qml:SettingsSheet.qml:14
+  def openSettings -> Any
+    { const s = sh.win.appSettings or { } const a = s.appearance or "auto" appSeg.current = a == = "dark" ? 1 : a == = "light" ? 2 : 0 closeTraySwitch.checked = s.close_to_tray != = false minTraySwitch.checked = s.minimize_to_tray == = true notifEmailSwitch.checked = s.notify_email_ready != = false notifAttnSwitch.checked = s.notify_attention != = false notifDoneSwitch.checked = s.notify_complete != = false notifErrSwitch.checked = s.notify_error != = false saving = false open() }
+  # qml:SettingsSheet.qml:28
+  def save -> Any
+    { saving = true const next = Object.assign({ }, sh.win.appSettings, { appearance : appSeg.current == = 1 ? "dark" : appSeg.current == = 2 ? "light" : "auto", close_to_tray : closeTraySwitch.checked, minimize_to_tray : minTraySwitch.checked, notify_email_ready : notifEmailSwitch.checked, notify_attention : notifAttnSwitch.checked, notify_complete : notifDoneSwitch.checked, notify_error : notifErrSwitch.checked }) sh.win.api("save_settings", { settings : next },() => { sh.saving = false sh.close() sh.win.toast.show("Settings saved") }, err => { sh.saving = false sh.win.toast.show(err,[], true) }) }
+  # qml:SettingsSheet.qml:49 (ColumnLayout)
+  ui.Column
+    width = parent.width
+    spacing = 12
+    # qml:SettingsSheet.qml:53 (RowLayout)
+    ui.Row
+      Layout.fillWidth = true
+      # qml:SettingsSheet.qml:55 (ColumnLayout)
+      ui.Column
+        Layout.fillWidth = true
+        spacing = 1
+        # qml:SettingsSheet.qml:57 (GLabel)
+        ui.GLabel
+          text = "Appearance"
+          font.weight = Font.DemiBold
+        # qml:SettingsSheet.qml:58 (GLabel)
+        ui.GLabel
+          font.pixelSize = Theme.small
+          color = Theme.fgSecondary
+          text = "Follow Hearth's light/dark theme and accent color, or pick one."
+      # qml:SettingsSheet.qml:60 (Segmented)
+      ui.Segmented
+        id = appSeg
+        model = [{ text : "Hearth", tip : "Match Hearth's current light/dark setting" }
+        ,:
+          text = "Dark", tip : "Always dark"
+        ,:
+          text = "Light", tip : "Always light"
+        onPicked = i => appSeg.current = i
+    # qml:SettingsSheet.qml:71 (Rectangle)
+    ui.Rect
+      Layout.fillWidth = true
+      height = 1
+      color = Theme.separator
+    # qml:SettingsSheet.qml:73 (RowLayout)
+    ui.Row
+      Layout.fillWidth = true
+      # qml:SettingsSheet.qml:75 (ColumnLayout)
+      ui.Column
+        Layout.fillWidth = true
+        spacing = 1
+        # qml:SettingsSheet.qml:77 (GLabel)
+        ui.GLabel
+          text = "Close Window to System Tray"
+          font.weight = Font.DemiBold
+        # qml:SettingsSheet.qml:78 (GLabel)
+        ui.GLabel
+          font.pixelSize = Theme.small
+          color = Theme.fgSecondary
+          text = "Keep Autotakeout running in the Hearth menu bar while waiting for Takeout emails."
+      # qml:SettingsSheet.qml:80 (GSwitch)
+      ui.GSwitch
+        id = closeTraySwitch
+    # qml:SettingsSheet.qml:82 (RowLayout)
+    ui.Row
+      Layout.fillWidth = true
+      # qml:SettingsSheet.qml:84 (ColumnLayout)
+      ui.Column
+        Layout.fillWidth = true
+        spacing = 1
+        # qml:SettingsSheet.qml:86 (GLabel)
+        ui.GLabel
+          text = "Minimize to System Tray"
+          font.weight = Font.DemiBold
+        # qml:SettingsSheet.qml:87 (GLabel)
+        ui.GLabel
+          font.pixelSize = Theme.small
+          color = Theme.fgSecondary
+          text = "Hide window to the tray when minimized."
+      # qml:SettingsSheet.qml:89 (GSwitch)
+      ui.GSwitch
+        id = minTraySwitch
+    # qml:SettingsSheet.qml:92 (Rectangle)
+    ui.Rect
+      Layout.fillWidth = true
+      height = 1
+      color = Theme.separator
+    # qml:SettingsSheet.qml:94 (RowLayout)
+    ui.Row
+      Layout.fillWidth = true
+      # qml:SettingsSheet.qml:96 (ColumnLayout)
+      ui.Column
+        Layout.fillWidth = true
+        spacing = 1
+        # qml:SettingsSheet.qml:98 (GLabel)
+        ui.GLabel
+          text = "Notify When Takeout Email Arrives"
+          font.weight = Font.DemiBold
+        # qml:SettingsSheet.qml:99 (GLabel)
+        ui.GLabel
+          font.pixelSize = Theme.small
+          color = Theme.fgSecondary
+          text = "Alert when Google sends your download links."
+      # qml:SettingsSheet.qml:101 (GSwitch)
+      ui.GSwitch
+        id = notifEmailSwitch
+    # qml:SettingsSheet.qml:103 (RowLayout)
+    ui.Row
+      Layout.fillWidth = true
+      # qml:SettingsSheet.qml:105 (ColumnLayout)
+      ui.Column
+        Layout.fillWidth = true
+        spacing = 1
+        # qml:SettingsSheet.qml:107 (GLabel)
+        ui.GLabel
+          text = "Notify When Action Is Needed"
+          font.weight = Font.DemiBold
+        # qml:SettingsSheet.qml:108 (GLabel)
+        ui.GLabel
+          font.pixelSize = Theme.small
+          color = Theme.fgSecondary
+          text = "Alert when Google asks for re-authentication or browser verification."
+      # qml:SettingsSheet.qml:110 (GSwitch)
+      ui.GSwitch
+        id = notifAttnSwitch
+    # qml:SettingsSheet.qml:112 (RowLayout)
+    ui.Row
+      Layout.fillWidth = true
+      # qml:SettingsSheet.qml:114 (ColumnLayout)
+      ui.Column
+        Layout.fillWidth = true
+        spacing = 1
+        # qml:SettingsSheet.qml:116 (GLabel)
+        ui.GLabel
+          text = "Notify on Backup Completion"
+          font.weight = Font.DemiBold
+        # qml:SettingsSheet.qml:117 (GLabel)
+        ui.GLabel
+          font.pixelSize = Theme.small
+          color = Theme.fgSecondary
+          text = "Show a summary when downloads, extraction, and restic verification finish."
+      # qml:SettingsSheet.qml:119 (GSwitch)
+      ui.GSwitch
+        id = notifDoneSwitch
+    # qml:SettingsSheet.qml:121 (RowLayout)
+    ui.Row
+      Layout.fillWidth = true
+      # qml:SettingsSheet.qml:123 (ColumnLayout)
+      ui.Column
+        Layout.fillWidth = true
+        spacing = 1
+        # qml:SettingsSheet.qml:125 (GLabel)
+        ui.GLabel
+          text = "Notify on Errors"
+          font.weight = Font.DemiBold
+        # qml:SettingsSheet.qml:126 (GLabel)
+        ui.GLabel
+          font.pixelSize = Theme.small
+          color = Theme.fgSecondary
+          text = "Send an urgent notification if a run fails."
+      # qml:SettingsSheet.qml:128 (GSwitch)
+      ui.GSwitch
+        id = notifErrSwitch
+    # qml:SettingsSheet.qml:131 (RowLayout)
+    ui.Row
+      Layout.fillWidth = true
+      spacing = 8
+      # qml:SettingsSheet.qml:133 (Item)
+      ui.Box
+        Layout.fillWidth = true
+      # qml:SettingsSheet.qml:134 (PushButton)
+      ui.PushButton
+        text = "Cancel"
+        onClicked = sh.close()
+      # qml:SettingsSheet.qml:135 (PushButton)
+      ui.PushButton
+        text = sh.saving ? "Saving…" : "Save Settings"
+        primary = true
+        enabled = !sh.saving
+        onClicked = sh.save()

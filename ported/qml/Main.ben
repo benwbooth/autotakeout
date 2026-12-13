@@ -1,0 +1,633 @@
+## Auto-ported from Main.qml via ben-port (QML -> BenUI).
+import ui
+
+# qml_import QtQuick
+# qml_import QtQuick . Controls . Basic
+# qml_import QtQuick . Layouts
+# qml_import QtQuick . Window
+# qml_import QtCore as QC
+# qml_import GlobalMenu
+# qml_import Autotakeout
+# qml:Main.qml:12 (ApplicationWindow)
+ui.Window
+  id = win
+  # qml:Main.qml:17 (QC.Settings)
+  ui.QC.Settings
+    id = windowPlace
+    category = "window"
+    location = QC.StandardPaths.writableLocation(QC.StandardPaths.AppConfigLocation) + "/window.ini"
+    mut width: i64 = 0
+    mut height: i64 = 0
+    mut maximized: bool = false
+    mut restored: bool = false
+    mut maximizeWhenShown: bool = false
+    # qml:Main.qml:26
+    def note -> Any
+      { if(!restored) return if(win.visibility == = Window.Maximized or win.visibility == = Window.FullScreen) maximized = true else if(win.visibility == = Window.Windowed) { maximized = false; width = win.width; height = win.height } }
+    Component.onCompleted = { if(width >= win.minimumWidth and height >= win.minimumHeight) { win.width = width; win.height = height } if(maximized) { if(win.visible) win.showMaximized(); else maximizeWhenShown = true } restored = true }
+  # qml:Main.qml:37 (Connections)
+  ui.Connections
+    target = win
+    # qml:Main.qml:39
+    def onWidthChanged -> Any
+      { windowPlace.note() }
+    # qml:Main.qml:40
+    def onHeightChanged -> Any
+      { windowPlace.note() }
+    # qml:Main.qml:41
+    def onVisibilityChanged -> Any
+      { windowPlace.note() }
+    # qml:Main.qml:42
+    def onVisibleChanged -> Any
+      { if(win.visible and windowPlace.maximizeWhenShown) { windowPlace.maximizeWhenShown = false; win.showMaximized() } }
+  flags = Qt.Window | Qt.FramelessWindowHint
+  visible = wanted
+  mut wanted: bool = at.env("AUTOTAKEOUT_BACKGROUND") == = ""
+  width = 1120
+  height = 740
+  minimumWidth = 780
+  minimumHeight = 520
+  title = "Autotakeout"
+  color = Theme.window
+  onVisibleChanged = at.setWindowVisible(visible)
+  onClosing = close => { const keepInTray =(appSettings.close_to_tray != = false or runState.active == = true) and at.env("AUTOTAKEOUT_SCREENSHOT") == = "" and at.env("AUTOTAKEOUT_TEST") == = "" if(keepInTray) { close.accepted = false wanted = false return } at.quitApp() }
+  onVisibilityChanged = v => { if(v == = Window.Minimized and appSettings.minimize_to_tray == = true and at.env("AUTOTAKEOUT_SCREENSHOT") == = "") { wanted = false } }
+  # qml:Main.qml:77
+  def bringToFront -> Any
+    { wanted = true if(win.visibility == = Window.Minimized) win.showNormal() win.raise() win.requestActivate() }
+  # qml:Main.qml:84
+  def hideToTray -> Any
+    { wanted = false }
+  # qml:Main.qml:88 (Autotakeout)
+  ui.Autotakeout
+    id = backend
+    onActivateRequested = json => { let r = { } try { r = JSON.parse(json) or { } } catch(e) { } if(r.background) return if(r.confirm_stop) { win.bringToFront() win.stopRun() return } if(r.toggle) { if(win.visible and win.active) win.hideToTray() else win.bringToFront() } else { win.bringToFront() } }
+    onToastEvent = (msg, isError) => { toast.show(msg,[], isError) }
+    onQuitRequested = { win.wanted = false backend.quitApp() }
+  at: Any = backend
+  toast: Any = toast
+  status: Any = { try { return JSON.parse(at.statusJson or "{}") } catch(e) { return { } } }
+  runState: Any = { try { return JSON.parse(at.runJson or "{}") } catch(e) { return { } } }
+  promptObj: Any = { try { return JSON.parse(at.promptJson or "{}") } catch(e) { return { } } }
+  snapshots: Any = { try { return JSON.parse(at.snapshotsJson or "[]") } catch(e) { return[] } }
+  cfg: Any = status.config or({ }
+  appSettings: Any = status.settings or({ }
+  envInfo: Any = status.env or({ }
+  history: Any = status.history or({ }
+  reminder: Any = status.reminder or({ }
+  cairnInfo: Any = status.cairn or({ }
+  usingCairn: bool = cairnInfo.using_cairn == = true
+  latchAvailable: bool = status.latch_available == = true
+  hasPrompt: bool = !!(promptObj and promptObj.kind)
+  mut page: String = "overview"
+  mut sidebarShown: bool = true
+  anySheet: bool = promptSheet.visible or runOptionsSheet.visible or b2Sheet.visible or pruneSheet.visible or settingsSheet.visible or confirm.visible
+  # qml:Main.qml:137 (Binding)
+  ui.Binding
+    target = Theme
+    mut mode: : = None
+    value = win.appSettings.appearance or "auto"
+  onPromptObjChanged = { if(promptObj and promptObj.kind) { win.bringToFront() promptSheet.openPrompt(promptObj) } else if(promptSheet.visible) { promptSheet.close() } }
+  Component.onCompleted = { try { Theme.hearth = JSON.parse(at.env("AUTOTAKEOUT_HEARTH") or "{}") or { } } catch(e) { } at.setIconTheme(Theme.dark) at.start() if(testing) testTimer.start() }
+  # qml:Main.qml:154 (Connections)
+  ui.Connections
+    target = Theme
+    # qml:Main.qml:154
+    def onDarkChanged -> Any
+      { at.setIconTheme(Theme.dark) }
+  # qml:Main.qml:156
+  def go p:Any -> Any
+    { page = p }
+  # qml:Main.qml:159
+  def api cmd:Any args:Any done:Any failed:Any -> Any
+    { Async.call(at, k => at.call(k, cmd, JSON.stringify(args or { })), r => { if(r and r.ok) { if(done) done(r.result) } else if(failed) failed(r ? r.error : "Autotakeout error") else toast.show(r ? r.error : "Autotakeout error",[], true) }) }
+  # qml:Main.qml:167
+  def pickFolder current:Any done:Any -> Any
+    { Async.call(at, k => at.chooseFolder(k, current or ""), r => { if(r and r.path) done(r.path) else if(r and r.error) toast.show(r.error,[], true) }) }
+  # qml:Main.qml:174
+  def pickFile current:Any title:Any done:Any -> Any
+    { Async.call(at, k => at.chooseFile(k, current or "", title or "Choose a File"), r => { if(r and r.path) done(r.path) else if(r and r.error) toast.show(r.error,[], true) }) }
+  # qml:Main.qml:182
+  def startTakeout opts:Any -> Any
+    { api("start_takeout", opts or { },() => { toast.show("Started Google Takeout run") }) }
+  # qml:Main.qml:187
+  def startBackup -> Any
+    { api("start_backup", { },() => { go("log") toast.show("Started restic backup") }) }
+  # qml:Main.qml:193
+  def startVerify full:Any -> Any
+    { api("start_verify", { full : !!full },() => { go("log") toast.show("Verifying restic backup…") }) }
+  # qml:Main.qml:199
+  def startExtract -> Any
+    { api("start_extract", { },() => { go("log") toast.show("Extracting raw Takeout archives…") }) }
+  # qml:Main.qml:205
+  def startLogin -> Any
+    { api("start_login", { },() => { toast.show("Opening Google login…") }) }
+  # qml:Main.qml:210
+  def startPrune keepLast:Any dryRun:Any -> Any
+    { api("start_prune", { keep_last : keepLast, dry_run : dryRun },() => { go("log") toast.show(dryRun ? "Running prune dry-run preview…" : "Pruning older restic snapshots…") }) }
+  startLabel: String = runState.resumable ? "Resume Takeout Run" : "Start Takeout Run"
+  # qml:Main.qml:222
+  def stopRun onConfirmed:Any -> Any
+    { const takeout = runState.kind == = "takeout" confirmSheet("Stop " +(runState.label or "this run") + "?", takeout ? "Autotakeout stops now and won't continue by itself. Archives already downloaded are kept: Resume Takeout Run picks up from there." : "The running operation stops now.", "Stop Run",() => { if(onConfirmed) onConfirmed() api("stop_run", { },() => toast.show("Stopping current run…")) }) }
+  # qml:Main.qml:235
+  def checkGmailNow -> Any
+    { api("check_gmail_now", { },() => toast.show("Checking Gmail now…")) }
+  # qml:Main.qml:238
+  def mountSnapshot snapId:Any -> Any
+    { api("mount_snapshot", { snapshot : snapId or "" },() => toast.show("Mounting restic snapshot…")) }
+  # qml:Main.qml:241
+  def unmountSnapshot -> Any
+    { api("unmount_snapshot", { },() => toast.show("Unmounting snapshot…")) }
+  # qml:Main.qml:244
+  def openCairn page:Any id:Any -> Any
+    { let p = page or "" let targetId = id or "" if(p == = "" and targetId == = "") { if(cairnInfo.effective_plan_id) { p = "plan"; targetId = cairnInfo.effective_plan_id } else if(cairnInfo.effective_repo_id) { p = "repo"; targetId = cairnInfo.effective_repo_id } } at.openCairn(p, targetId) }
+  # qml:Main.qml:256
+  def setupCairnPlan repoId:Any -> Any
+    { api("setup_cairn_plan", { repo_id : repoId or cairnInfo.effective_repo_id or "" }, r => { toast.show("Linked \"Google Takeout\" plan in Cairn (" +(r.repo_id or "") + ")") }) }
+  # qml:Main.qml:261
+  def syncReminderTimer -> Any
+    { api("sync_reminder_timer", { }, r => { const w =(r and r.warnings) ? r.warnings.length : 0 toast.show(r and r.enabled ?("Synced monthly reminder timer" +(w ? " (with warnings)" : "")) : "Disabled monthly reminder timer") }) }
+  # qml:Main.qml:267
+  def snoozeReminder days:Any -> Any
+    { api("snooze_reminder", { days : days },() => toast.show("Snoozed reminder for " + days + " day" +(days == = 1 ? "" : "s"))) }
+  # qml:Main.qml:270
+  def openLatch autotypeQuery:Any passwordOnly:Any -> Any
+    { at.openLatch(autotypeQuery or "", passwordOnly == = true) }
+  # qml:Main.qml:273
+  def openRunOptions -> Any
+    { runOptionsSheet.openSheet() }
+  # qml:Main.qml:274
+  def openB2Secrets -> Any
+    { b2Sheet.openSheet() }
+  # qml:Main.qml:275
+  def openPruneSheet -> Any
+    { pruneSheet.openSheet() }
+  # qml:Main.qml:276
+  def confirmSheet title:Any message:Any okText:Any run:Any -> Any
+    { confirm.ask(title, message, okText, run) }
+  menuModel: Any = [{ title : "Autotakeout", items :[{ id : "about", text : "About Autotakeout", icon : "help-about" }, { separator : true }, { id : "settings", text : "Settings…", shortcut : "Ctrl+,", icon : "configure|preferences-system" }, { separator : true }, { id : "hide", text : "Hide to Tray", shortcut : "Ctrl+W", icon : "window-minimize" }, { id : "quit", text : "Quit Autotakeout", shortcut : "Ctrl+Q", icon : "application-exit" }] }
+  ,:
+    title = "Takeout",
+    items = [{ id : "start", text : win.startLabel, shortcut : "Ctrl+Shift+R", enabled : !win.runState.active, icon : "media-playback-start" }
+    id = "customrun", text : "Custom Run…", enabled : !win.runState.active, icon : "configure"
+  ,:
+    id = "checknow", text : "Check Gmail Now", enabled : win.runState.waiting_email == = true, icon : "view-refresh"
+  ,:
+    id = "stop", text : "Stop Current Run", enabled : win.runState.active == = true, icon : "media-playback-stop"
+  ,:
+    separator = true
+  ,:
+    id = "backup", text : "Back Up Merged Output", enabled : !win.runState.active, icon : "document-save"
+  ,:
+    id = "verify", text : "Verify Restic Backup", enabled : !win.runState.active, icon : "security-high"
+  ,:
+    id = "login", text : "Log In to Google…", enabled : !win.runState.active, icon : "dialog-password"
+  ,:
+    separator = true
+  ,:
+    id = "cairn", text : "Open in Cairn", enabled : win.cairnInfo.available == = true, icon : "drive-harddisk|folder-cloud"
+  ,:
+    id = "latch", text : "Open Latch Password Manager", enabled : win.latchAvailable, icon : "dialog-password|object-locked"
+# qml:Main.qml:306 (,)
+ui.,
+  title = "View",
+  items = [{ id : "overview", text : "Overview", shortcut : "Ctrl+1", checkable : true, checked : win.page == = "overview", icon : "go-home" }
+  ,:
+    id = "log", text : "Live Output", shortcut : "Ctrl+2", checkable : true, checked : win.page == = "log", icon : "utilities-terminal"
+  ,:
+    id = "snapshots", text : "Snapshots", shortcut : "Ctrl+3", checkable : true, checked : win.page == = "snapshots", icon : "drive-harddisk"
+  ,:
+    id = "reminder", text : "Monthly Reminder", shortcut : "Ctrl+4", checkable : true, checked : win.page == = "reminder", icon : "clock"
+  ,:
+    id = "config", text : "Configuration", shortcut : "Ctrl+5", checkable : true, checked : win.page == = "config", icon : "configure"
+  ,:
+    separator = true
+  ,:
+    id = "refresh", text : "Refresh Status", shortcut : "F5", icon : "view-refresh"
+  ,:
+    id = "sidebar", text : "Show Sidebar", shortcut : "Ctrl+Alt+S", checkable : true, checked : win.sidebarShown, icon : "view-sidetree"
+# qml:Main.qml:320 (])
+ui.]
+# qml:Main.qml:322 (function)
+ui.function
+# qml:Main.qml:322 (menuAction)
+ui.menuAction
+# qml:Main.qml:322 (()
+ui.(
+# qml:Main.qml:322 (id)
+ui.id
+# qml:Main.qml:322 ())
+ui.)
+  ):
+    about = toast.show("Autotakeout — Google Takeout & restic backup GUI for Hearth")
+    settings = settingsSheet.openSettings()
+    hide = hideToTray()
+    quit = at.quitApp()
+    start = startTakeout({ }
+    customrun = openRunOptions()
+    checknow = checkGmailNow()
+    stop = stopRun()
+    backup = startBackup()
+    verify = startVerify(false)
+    login = startLogin()
+    cairn = openCairn("", "")
+    latch = openLatch("")
+    overview = go("overview")
+    log = go("log")
+    snapshots = go("snapshots")
+    reminder = go("reminder")
+    config = go("config")
+    refresh = at.refresh()
+    sidebar = sidebarShown = !sidebarShown
+# qml:Main.qml:347 (GlobalMenuBar)
+ui.GlobalMenuBar
+  id = globalMenu
+  window = win
+  model = win.menuModel
+  onTriggered = id => win.menuAction(id)
+# qml:Main.qml:354 (AppMenu)
+ui.AppMenu
+  id = appMenu
+  model = win.menuModel
+  appMenuAtEnd = true
+  dark = Theme.dark
+  accent = Theme.accent
+  iconUrl = name => Theme.iconUrl(name, Theme.fg)
+  onTriggered = id => win.menuAction(id)
+# qml:Main.qml:365 (Shortcut)
+ui.Shortcut
+  sequence = "Ctrl+1"
+  enabled = !win.anySheet
+  onActivated = win.go("overview")
+# qml:Main.qml:366 (Shortcut)
+ui.Shortcut
+  sequence = "Ctrl+2"
+  enabled = !win.anySheet
+  onActivated = win.go("log")
+# qml:Main.qml:367 (Shortcut)
+ui.Shortcut
+  sequence = "Ctrl+3"
+  enabled = !win.anySheet
+  onActivated = win.go("snapshots")
+# qml:Main.qml:368 (Shortcut)
+ui.Shortcut
+  sequence = "Ctrl+4"
+  enabled = !win.anySheet
+  onActivated = win.go("reminder")
+# qml:Main.qml:369 (Shortcut)
+ui.Shortcut
+  sequence = "Ctrl+5"
+  enabled = !win.anySheet
+  onActivated = win.go("config")
+# qml:Main.qml:370 (Shortcut)
+ui.Shortcut
+  sequence = "Ctrl+Shift+R"
+  enabled = !win.anySheet and !win.runState.active
+  onActivated = win.startTakeout({ }
+# qml:Main.qml:371 (Shortcut)
+ui.Shortcut
+  sequence = "F5"
+  enabled = !win.anySheet
+  onActivated = win.menuAction("refresh")
+# qml:Main.qml:372 (Shortcut)
+ui.Shortcut
+  sequence = "Ctrl+,"
+  enabled = !win.anySheet
+  onActivated = settingsSheet.openSettings()
+# qml:Main.qml:373 (Shortcut)
+ui.Shortcut
+  sequence = "Ctrl+Alt+S"
+  enabled = !win.anySheet
+  onActivated = win.sidebarShown = !win.sidebarShown
+# qml:Main.qml:374 (Shortcut)
+ui.Shortcut
+  sequence = "Ctrl+W"
+  enabled = !win.anySheet
+  onActivated = win.hideToTray()
+# qml:Main.qml:375 (Shortcut)
+ui.Shortcut
+  sequence = "Ctrl+Q"
+  onActivated = at.quitApp()
+# qml:Main.qml:378 (Item)
+ui.Box
+  id = root
+  anchors.fill = parent
+  transform:
+    # qml:Main.qml:381 (Translate)
+    ui.Translate
+      x = 0.001
+      y = 0.001
+  # qml:Main.qml:383 (Row)
+  ui.Row
+    anchors.fill = parent
+    # qml:Main.qml:387 (Rectangle)
+    ui.Rect
+      visible = win.sidebarShown
+      width = Math.round(230 * Theme.pt)
+      height = parent.height
+      color = Theme.sidebar
+      # qml:Main.qml:393 (Item)
+      ui.Box
+        id = sideTop
+        width = parent.width
+        height = Theme.toolbarHeight
+        # qml:Main.qml:397 (ChromeTitleArea)
+        ui.ChromeTitleArea
+          anchors.fill = parent
+          window = win
+          menuDark = Theme.dark
+          menuAccent = Theme.accent
+        # qml:Main.qml:398 (Row)
+        ui.Row
+          anchors.left = parent.left
+          anchors.leftMargin = 14
+          anchors.verticalCenter = parent.verticalCenter
+          spacing = 8
+          # qml:Main.qml:402 (GIcon)
+          ui.GIcon
+            name = "autotakeout|folder-cloud"
+            size = 20
+            anchors.verticalCenter = parent.verticalCenter
+          # qml:Main.qml:403 (GLabel)
+          ui.GLabel
+            text = "Autotakeout"
+            font.pixelSize = Theme.title
+            font.weight = Font.DemiBold
+            anchors.verticalCenter = parent.verticalCenter
+        # qml:Main.qml:405 (GButton)
+        ui.GButton
+          anchors.right = parent.right
+          anchors.rightMargin = 8
+          anchors.verticalCenter = parent.verticalCenter
+          iconName = "view-sidetree|sidebar-collapse"
+          tip = "Hide sidebar (Ctrl+Alt+S)"
+          onClicked = win.sidebarShown = false
+      # qml:Main.qml:413 (Sidebar)
+      ui.Sidebar
+        anchors.top = sideTop.bottom
+        anchors.bottom = parent.bottom
+        anchors.left = parent.left
+        anchors.right = parent.right
+        win = win
+      # qml:Main.qml:418 (Rectangle)
+      ui.Rect
+        anchors.right = parent.right
+        anchors.top = parent.top
+        anchors.bottom = parent.bottom
+        width = 1
+        color = Theme.separator
+    # qml:Main.qml:425 (Item)
+    ui.Box
+      width = parent.width -(win.sidebarShown ? Math.round(230 * Theme.pt) : 0)
+      height = parent.height
+      # qml:Main.qml:430 (Rectangle)
+      ui.Rect
+        id = toolbar
+        anchors.top = parent.top
+        anchors.left = parent.left
+        anchors.right = parent.right
+        height = Theme.toolbarHeight
+        color = Theme.toolbar
+        # qml:Main.qml:436 (ChromeTitleArea)
+        ui.ChromeTitleArea
+          anchors.fill = parent
+          window = win
+          menuDark = Theme.dark
+          menuAccent = Theme.accent
+        # qml:Main.qml:438 (RowLayout)
+        ui.Row
+          anchors.fill = parent
+          anchors.leftMargin = 14
+          anchors.rightMargin = 6
+          spacing = 8
+          # qml:Main.qml:443 (GButton)
+          ui.GButton
+            visible = !win.sidebarShown
+            iconName = "view-sidetree|sidebar-expand"
+            tip = "Show sidebar (Ctrl+Alt+S)"
+            onClicked = win.sidebarShown = true
+          # qml:Main.qml:449 (GLabel)
+          ui.GLabel
+            font.weight = Font.DemiBold
+            font.pixelSize = Theme.title
+            text = { if(win.page == = "overview") return "Overview" if(win.page == = "log") return "Live Output" if(win.page == = "snapshots") return "Snapshots" if(win.page == = "reminder") return "Monthly Reminder" if(win.page == = "config") return "Configuration" return "Autotakeout" }
+          # qml:Main.qml:463 (Rectangle)
+          ui.Rect
+            visible = win.runState.active == = true
+            height = 24
+            width = livePillRow.implicitWidth + 16
+            radius = 12
+            color = win.hasPrompt ? Qt.rgba(Theme.warn.r, Theme.warn.g, Theme.warn.b, 0.20) : Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.16)
+            # qml:Main.qml:469 (Row)
+            ui.Row
+              id = livePillRow
+              anchors.centerIn = parent
+              spacing = 6
+              # qml:Main.qml:471 (BusyDots)
+              ui.BusyDots
+                running = true
+                anchors.verticalCenter = parent.verticalCenter
+              # qml:Main.qml:472 (GLabel)
+              ui.GLabel
+                font.pixelSize = Theme.small
+                font.weight = Font.DemiBold
+                color = win.hasPrompt ? Theme.warn : Theme.accent
+                text = win.hasPrompt ? "Action needed" : win.runState.waiting_email ?
+                Waiting for email = (win.runState.phase or "Running")
+            # qml:Main.qml:480 (MouseArea)
+            ui.MouseArea
+              anchors.fill = parent
+              cursorShape = Qt.PointingHandCursor
+              onClicked = win.go("overview")
+          # qml:Main.qml:483 (Item)
+          ui.Box
+            Layout.fillWidth = true
+          # qml:Main.qml:485 (GButton)
+          ui.GButton
+            iconName = "view-refresh"
+            tip = "Refresh status (F5)"
+            onClicked = win.menuAction("refresh")
+          # qml:Main.qml:490 (GButton)
+          ui.GButton
+            iconName = "configure|preferences-system"
+            tip = "App Settings (Ctrl+,)"
+            onClicked = settingsSheet.openSettings()
+          # qml:Main.qml:495 (MacMenuButton)
+          ui.MacMenuButton
+            id = menuBtn
+            menu = appMenu
+            dark = Theme.dark
+            fg = Theme.fg
+            tip = "Menu"
+          # qml:Main.qml:502 (ChromeButtons)
+          ui.ChromeButtons
+            window = win
+            fg = Theme.fg
+            bg = Theme.toolbar
+        # qml:Main.qml:509 (Rectangle)
+        ui.Rect
+          anchors.bottom = parent.bottom
+          anchors.left = parent.left
+          anchors.right = parent.right
+          height = 1
+          color = Theme.separator
+      # qml:Main.qml:516 (Item)
+      ui.Box
+        anchors.top = toolbar.bottom
+        anchors.bottom = parent.bottom
+        anchors.left = parent.left
+        anchors.right = parent.right
+        # qml:Main.qml:520 (OverviewView)
+        ui.OverviewView
+          anchors.fill = parent
+          visible = win.page == = "overview"
+          win = win
+        # qml:Main.qml:521 (LogView)
+        ui.LogView
+          anchors.fill = parent
+          visible = win.page == = "log"
+          win = win
+        # qml:Main.qml:522 (SnapshotsView)
+        ui.SnapshotsView
+          anchors.fill = parent
+          visible = win.page == = "snapshots"
+          win = win
+        # qml:Main.qml:523 (ReminderView)
+        ui.ReminderView
+          anchors.fill = parent
+          visible = win.page == = "reminder"
+          win = win
+        # qml:Main.qml:524 (ConfigView)
+        ui.ConfigView
+          anchors.fill = parent
+          visible = win.page == = "config"
+          win = win
+  # qml:Main.qml:530 (Rectangle)
+  ui.Rect
+    anchors.fill = parent
+    color = "transparent"
+    border.color = Theme.glassEdge
+    border.width = 1
+  # qml:Main.qml:534 (ChromeResizeEdges)
+  ui.ChromeResizeEdges
+    anchors.fill = parent
+    window = win
+# qml:Main.qml:538 (PromptSheet)
+ui.PromptSheet
+  id = promptSheet
+  win = win
+# qml:Main.qml:539 (RunOptionsSheet)
+ui.RunOptionsSheet
+  id = runOptionsSheet
+  win = win
+# qml:Main.qml:540 (B2SecretsSheet)
+ui.B2SecretsSheet
+  id = b2Sheet
+  win = win
+# qml:Main.qml:541 (PruneSheet)
+ui.PruneSheet
+  id = pruneSheet
+  win = win
+# qml:Main.qml:542 (SettingsSheet)
+ui.SettingsSheet
+  id = settingsSheet
+  win = win
+# qml:Main.qml:543 (ConfirmSheet)
+ui.ConfirmSheet
+  id = confirm
+# qml:Main.qml:544 (Toast)
+ui.Toast
+  id = toast
+  anchors.horizontalCenter = parent.horizontalCenter
+  anchors.bottom = parent.bottom
+  anchors.bottomMargin = 20
+  z = 500
+# qml:Main.qml:553 (readonly)
+ui.readonly
+# qml:Main.qml:553 (property)
+ui.property
+# qml:Main.qml:553 (string)
+ui.string
+# qml:Main.qml:553 (shotPath)
+ui.shotPath
+# qml:Main.qml:553 (:)
+ui.:
+# qml:Main.qml:553 (at.env)
+ui.at.env
+# qml:Main.qml:553 (()
+ui.(
+# qml:Main.qml:553 (AUTOTAKEOUT_SCREENSHOT)
+ui.AUTOTAKEOUT_SCREENSHOT
+# qml:Main.qml:553 ())
+ui.)
+# qml:Main.qml:554 (readonly)
+ui.readonly
+# qml:Main.qml:554 (property)
+ui.property
+# qml:Main.qml:554 (string)
+ui.string
+# qml:Main.qml:554 (testSteps)
+ui.testSteps
+# qml:Main.qml:554 (:)
+ui.:
+# qml:Main.qml:554 (at.env)
+ui.at.env
+# qml:Main.qml:554 (()
+ui.(
+# qml:Main.qml:554 (AUTOTAKEOUT_TEST)
+ui.AUTOTAKEOUT_TEST
+# qml:Main.qml:554 ())
+ui.)
+# qml:Main.qml:555 (readonly)
+ui.readonly
+# qml:Main.qml:555 (property)
+ui.property
+# qml:Main.qml:555 (bool)
+ui.bool
+# qml:Main.qml:555 (testing)
+ui.testing
+# qml:Main.qml:555 (:)
+ui.:
+# qml:Main.qml:555 (shotPath)
+ui.shotPath
+# qml:Main.qml:555 (!=)
+ui.!=
+# qml:Main.qml:555 (=)
+ui.=
+# qml:Main.qml:555 ()
+ui.
+# qml:Main.qml:555 (||)
+ui.||
+# qml:Main.qml:555 (testSteps)
+ui.testSteps
+# qml:Main.qml:555 (!=)
+ui.!=
+# qml:Main.qml:555 (=)
+ui.=
+# qml:Main.qml:555 ()
+ui.
+# qml:Main.qml:556 (property)
+ui.property
+# qml:Main.qml:556 (var)
+ui.var
+# qml:Main.qml:556 (pendingSteps)
+ui.pendingSteps
+# qml:Main.qml:556 (:)
+ui.:
+# qml:Main.qml:556 ([)
+ui.[
+# qml:Main.qml:556 (])
+ui.]
+# qml:Main.qml:558 (Timer)
+ui.Timer
+  id = testTimer
+  interval = 600
+  onTriggered = { if(!win.status.config) { testTimer.restart(); return } pendingSteps = win.testSteps ? win.testSteps.split(";").map(s => s.trim()).filter(s => s.length > 0) :[] stepRunner.start() }
+# qml:Main.qml:567 (Timer)
+ui.Timer
+  id = stepRunner
+  interval = 260
+  repeat = true
+  onTriggered = { if(pendingSteps.length == = 0) { stepRunner.stop() if(win.shotPath != = "") { at.grabWindows(win.shotPath) at.quitApp() } return } const step = pendingSteps.shift() if(step.startsWith("page=")) { win.go(step.slice(5)) } else if(step == = "light") { Theme.mode = "light" } else if(step == = "dark") { Theme.mode = "dark" } else if(step == = "sheet=settings") { settingsSheet.openSettings() } else if(step == = "sheet=prompt_latch") { promptSheet.openPrompt({ kind : "password", title : "Google Password Required", message : "Google is asking to re-authenticate before downloading your Takeout archive. Your password is used once and never stored.", secret : true }) } else if(step == = "stop") { win.stopRun() } else if(step.startsWith("shot=")) { at.grabWindows(step.slice(5)) } }
+# qml:Main.qml:602 (})
+ui.}

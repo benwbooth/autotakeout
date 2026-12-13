@@ -1,0 +1,161 @@
+## Auto-ported from bridge.rs via ben-port (Rust -> BenLang).
+## Preserves 100% of original logic; fill missing shims/deps iteratively.
+import ansi
+import rs_compat
+import unicode_width
+from rs_compat import stdout, stdin, Instant_now, now, var, String_from, String_new, String_as_str, PathBuf_new, unix_epoch, UNIX_EPOCH, temp_dir, null, piped, Value, char_is_whitespace, char_len_utf8, Equal, Less, Greater, into, vars, windows, assert_macro, assert_eq_macro
+
+## Rust <-> QML bridge (`Autotakeout` QObject).
+## All subprocess, Gmail/Takeout, restic, systemd, D-Bus, and tray work runs
+## off the Qt UI thread.
+# @attr [cxx_qt ::bridge ]
+# --- mod ffi (rs:bridge.rs:6) ---
+# macro include!(...)
+# type QString = String
+# macro include!(...)
+# rs:bridge.rs:14
+def autotakeout_create_app -> i64
+  0
+
+# rs:bridge.rs:15
+def autotakeout_run url:String import_path:String -> i64
+  0
+
+# rs:bridge.rs:16
+def autotakeout_set_icon_theme dark:bool -> i64
+  0
+
+# rs:bridge.rs:17
+def autotakeout_grab_windows path:String -> i64
+  0
+
+# rs:bridge.rs:18
+def autotakeout_copy_text text:String -> i64
+  0
+
+# rs:bridge.rs:19
+def autotakeout_clipboard_text -> String
+  0
+
+# rs:bridge.rs:20
+def autotakeout_quit -> i64
+  0
+
+# @attr [qobject ]
+# type Autotakeout = AutotakeoutRust
+# --- impl Autotakeout (rs:bridge.rs:39) ---
+## Async response to `call`, `choose_folder`, or `choose_file`.
+# @attr [qsignal ]
+# rs:bridge.rs:45
+def async_reply self:Any key:String json:String -> i64
+  0
+
+## Tray icon, D-Bus launcher, or notification requested showing/toggling the window.
+# @attr [qsignal ]
+# rs:bridge.rs:48
+def activate_requested self:Any json:String -> i64
+  0
+
+## Toast feedback from background runner / tray actions.
+# @attr [qsignal ]
+# rs:bridge.rs:51
+def toast_event self:Any message:String is_error:bool -> i64
+  0
+
+## Clean quit requested from the tray menu.
+# @attr [qsignal ]
+# rs:bridge.rs:54
+def quit_requested self:Any -> i64
+  0
+
+# @attr [qinvokable ]
+# rs:bridge.rs:57
+def start self:Any -> i64
+  0
+
+# @attr [qinvokable ]
+# rs:bridge.rs:59
+def call self:Any key:String cmd:String args_json:String -> i64
+  0
+
+# @attr [qinvokable ]
+# rs:bridge.rs:61
+def refresh self:Any -> i64
+  0
+
+# @attr [qinvokable ]
+# rs:bridge.rs:63
+def respond_prompt self:Any answer:String -> i64
+  0
+
+# @attr [qinvokable ]
+# rs:bridge.rs:65
+def set_window_visible self:Any visible:bool -> i64
+  0
+
+# @attr [qinvokable ]
+# rs:bridge.rs:67
+def choose_folder self:Any key:String current:String -> i64
+  0
+
+# @attr [qinvokable ]
+# rs:bridge.rs:69
+def choose_file self:Any key:String current:String title:String -> i64
+  0
+
+# @attr [qinvokable ]
+# rs:bridge.rs:71
+def open_path self:Any path:String -> i64
+  0
+
+# @attr [qinvokable ]
+# rs:bridge.rs:73
+def show_in_files self:Any path:String -> i64
+  0
+
+# @attr [qinvokable ]
+# rs:bridge.rs:75
+def open_url self:Any url:String -> i64
+  0
+
+# @attr [qinvokable ]
+# rs:bridge.rs:77
+def open_latch self:Any autotype_query:String password_only:bool -> i64
+  0
+
+# @attr [qinvokable ]
+# rs:bridge.rs:79
+def open_cairn self:Any page:String id:String -> i64
+  0
+
+# @attr [qinvokable ]
+# rs:bridge.rs:81
+def copy_text self:Any text:String -> i64
+  0
+
+# @attr [qinvokable ]
+# rs:bridge.rs:83
+def clipboard_text self:Any -> String
+  0
+
+# @attr [qinvokable ]
+# rs:bridge.rs:85
+def env self:Any name:String -> String
+  0
+
+# @attr [qinvokable ]
+# rs:bridge.rs:87
+def set_icon_theme self:Any dark:bool -> i64
+  0
+
+# @attr [qinvokable ]
+# rs:bridge.rs:89
+def grab_windows self:Any path:String -> i64
+  0
+
+# @attr [qinvokable ]
+# rs:bridge.rs:91
+def quit_app self:Any -> i64
+  0
+
+# use crate::controller::AutotakeoutRust

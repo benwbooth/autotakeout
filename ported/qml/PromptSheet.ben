@@ -1,0 +1,173 @@
+## Auto-ported from PromptSheet.qml via ben-port (QML -> BenUI).
+import ui
+
+# qml_import QtQuick
+# qml_import QtQuick . Controls . Basic
+# qml_import QtQuick . Layouts
+# qml:PromptSheet.qml:8 (Sheet)
+ui.Sheet
+  id = sh
+  mut win: Any = None
+  mut promptData: Any = ({ }
+  mut revealSecret: bool = false
+  mut latchOpened: bool = false
+  mut initialClip: String = ""
+  mut clipReadyFromLatch: bool = false
+  kind: String = (promptData and promptData.kind) ? promptData.kind : ""
+  isGooglePassword: bool = kind == = "password" and((promptData.title or "").toLowerCase().indexOf("google") >= 0)
+  title = (promptData and promptData.title) ? promptData.title : "Input Required"
+  message = (promptData and promptData.message) ? promptData.message : ""
+  width = Math.min(parent ? parent.width - 40 : 540, Math.round(500 * Theme.pt))
+  closePolicy = Popup.NoAutoClose
+  # qml:PromptSheet.qml:25
+  def openPrompt data:Any -> Any
+    { promptData = data or { } revealSecret = false latchOpened = false clipReadyFromLatch = false inputField.text =(promptData.kind == = "text") ?(promptData.default or "") : "" open() if(promptData.kind == = "password" or promptData.kind == = "text") { Qt.callLater(() => inputField.forceActiveFocus()) } }
+  # qml:PromptSheet.qml:37
+  def submitValue val:Any -> Any
+    { clipPoll.stop() sh.win.at.respondPrompt(val) inputField.text = "" close() }
+  # qml:PromptSheet.qml:44
+  def openLatchForPassword -> Any
+    { initialClip = sh.win.at.clipboardText() latchOpened = true clipReadyFromLatch = false clipPoll.start() sh.win.openLatch("") }
+  # qml:PromptSheet.qml:55
+  def autotypeFromLatch -> Any
+    { inputField.text = "" inputField.forceActiveFocus() Qt.callLater(() => sh.win.openLatch("google", true)) }
+  # qml:PromptSheet.qml:61
+  def pasteFromClipboard andSubmit:Any -> Any
+    { const clip = sh.win.at.clipboardText() if(!clip or clip.length == = 0) { sh.win.toast.show("Clipboard is empty — copy your password in Latch first",[], true) return } if(andSubmit) { submitValue(clip) } else { inputField.text = clip inputField.forceActiveFocus() } }
+  # qml:PromptSheet.qml:75 (Timer)
+  ui.Timer
+    id = clipPoll
+    interval = 600
+    repeat = true
+    running = false
+    onTriggered = { if(!sh.visible) { stop(); return } const cur = sh.win.at.clipboardText() if(cur and cur.length > 0 and cur != = sh.initialClip) { sh.clipReadyFromLatch = true } }
+  # qml:PromptSheet.qml:89 (ColumnLayout)
+  ui.Column
+    width = parent.width
+    spacing = 12
+    # qml:PromptSheet.qml:94 (Rectangle)
+    ui.Rect
+      visible = sh.isGooglePassword and sh.win.latchAvailable == = true
+      Layout.fillWidth = true
+      implicitHeight = latchCol.implicitHeight + 22
+      radius = Theme.glassRadius
+      color = Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, Theme.dark ? 0.14 : 0.10)
+      border.color = Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.45)
+      # qml:PromptSheet.qml:102 (ColumnLayout)
+      ui.Column
+        id = latchCol
+        anchors.fill = parent
+        anchors.margins = 12
+        spacing = 8
+        # qml:PromptSheet.qml:108 (RowLayout)
+        ui.Row
+          Layout.fillWidth = true
+          spacing = 10
+          # qml:PromptSheet.qml:111 (GIcon)
+          ui.GIcon
+            name = Theme.glyph("system-lock-screen|security-high|changes-prevent")
+            size = 20
+            tint = Theme.accent
+          # qml:PromptSheet.qml:112 (ColumnLayout)
+          ui.Column
+            Layout.fillWidth = true
+            spacing = 1
+            # qml:PromptSheet.qml:114 (GLabel)
+            ui.GLabel
+              text = "Get Google Password from Latch"
+              font.weight = Font.DemiBold
+            # qml:PromptSheet.qml:115 (GLabel)
+            ui.GLabel
+              Layout.fillWidth = true
+              wrapMode = Text.WordWrap
+              elide = Text.ElideNone
+              font.pixelSize = Theme.small
+              color = Theme.fgSecondary
+              text = sh.clipReadyFromLatch ?
+              Password detected on clipboard from Latch — click Use Copied Password to continue. = sh.latchOpened ?
+              Unlock Latch and copy your Google password; this prompt will detect it automatically. = "Auto-Type Password unlocks Latch and types your Google password here for you. Or open Latch and copy it."
+        # qml:PromptSheet.qml:130 (RowLayout)
+        ui.Row
+          Layout.fillWidth = true
+          spacing = 8
+          # qml:PromptSheet.qml:133 (PushButton)
+          ui.PushButton
+            text = sh.clipReadyFromLatch ? "Use Copied Password" : "Open Latch"
+            primary = sh.clipReadyFromLatch
+            onClicked = sh.clipReadyFromLatch ? sh.pasteFromClipboard(true) : sh.openLatchForPassword()
+          # qml:PromptSheet.qml:138 (PushButton)
+          ui.PushButton
+            text = "Auto-Type Password"
+            primary = !sh.clipReadyFromLatch
+            tip = "Unlock Latch and type only your Google password into this prompt, then submit it"
+            onClicked = sh.autotypeFromLatch()
+          # qml:PromptSheet.qml:144 (PushButton)
+          ui.PushButton
+            visible = sh.latchOpened and !sh.clipReadyFromLatch
+            text = "Paste & Continue"
+            onClicked = sh.pasteFromClipboard(true)
+    # qml:PromptSheet.qml:154 (RowLayout)
+    ui.Row
+      visible = sh.kind == = "password" or sh.kind == = "text"
+      Layout.fillWidth = true
+      spacing = 6
+      # qml:PromptSheet.qml:158 (GField)
+      ui.GField
+        id = inputField
+        Layout.fillWidth = true
+        echoMode = (sh.kind == = "password" and !sh.revealSecret) ? TextInput.Password : TextInput.Normal
+        placeholderText = sh.kind == = "password" ? "Paste or enter password (never stored)" : "Enter value…"
+        Keys.onReturnPressed = if(text.length > 0) sh.submitValue(text)
+        Keys.onEnterPressed = if(text.length > 0) sh.submitValue(text)
+        Keys.onTabPressed = ev => { if(sh.kind == = "password") { text = ""; ev.accepted = true } else ev.accepted = false }
+      # qml:PromptSheet.qml:174 (GButton)
+      ui.GButton
+        visible = sh.kind == = "password"
+        iconName = sh.revealSecret ? "view-hidden|visibility-off" : "view-visible|visibility"
+        tip = sh.revealSecret ? "Hide password" : "Show password"
+        onClicked = sh.revealSecret = !sh.revealSecret
+      # qml:PromptSheet.qml:180 (GButton)
+      ui.GButton
+        visible = sh.kind == = "password"
+        iconName = "edit-paste"
+        tip = "Paste from clipboard"
+        onClicked = sh.pasteFromClipboard(false)
+    # qml:PromptSheet.qml:189 (RowLayout)
+    ui.Row
+      Layout.fillWidth = true
+      spacing = 8
+      # qml:PromptSheet.qml:192 (PushButton)
+      ui.PushButton
+        text = "Stop Run"
+        destructive = true
+        activeFocusOnTab = false
+        focusPolicy = Qt.NoFocus
+        tip = "Cancel this prompt and stop the running operation"
+        onClicked = sh.win.stopRun(() => { clipPoll.stop() inputField.text = "" sh.close() }
+      # qml:PromptSheet.qml:204 (Item)
+      ui.Box
+        Layout.fillWidth = true
+      # qml:PromptSheet.qml:205 (PushButton)
+      ui.PushButton
+        visible = sh.kind == = "yes_no"
+        text = "No"
+        onClicked = sh.submitValue("no")
+      # qml:PromptSheet.qml:210 (PushButton)
+      ui.PushButton
+        visible = sh.kind == = "yes_no"
+        text = "Yes"
+        primary = true
+        onClicked = sh.submitValue("yes")
+      # qml:PromptSheet.qml:216 (PushButton)
+      ui.PushButton
+        visible = sh.kind == = "enter"
+        text = "Continue"
+        primary = true
+        onClicked = sh.submitValue("")
+      # qml:PromptSheet.qml:222 (PushButton)
+      ui.PushButton
+        visible = sh.kind == = "password" or sh.kind == = "text"
+        text = "Submit"
+        primary = !(sh.isGooglePassword and sh.win.latchAvailable and inputField.text.length == = 0)
+        enabled = inputField.text.length > 0
+        onClicked = sh.submitValue(inputField.text)

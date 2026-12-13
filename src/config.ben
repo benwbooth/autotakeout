@@ -1,0 +1,874 @@
+## Direct 1-to-1 port of autotakeout/src/config.rs
+## Configuration, state inspection, run history, B2 secrets (0600), and path helpers.
+import env
+import ffi
+import fs
+import json
+import process
+import string
+
+struct RunEntry
+  kind: String
+  status: String
+  summary: String
+  ago: String
+  started_at: i64
+  ended_at: i64
+
+struct GuiSettings
+  appearance: String
+  close_to_tray: bool
+  minimize_to_tray: bool
+  notify_email_ready: bool
+  notify_attention: bool
+  notify_complete: bool
+  notify_error: bool
+  poll_seconds: i64
+  downloader: String
+  create_export: bool
+  restic_enabled: bool
+  verify_restic: bool
+  restic_check_subset: String
+  restic_full_check: bool
+  restic_sample_count: i64
+  reminder_enabled: bool
+  reminder_interval_days: i64
+  reminder_time: String
+  auto_sync_timer: bool
+  backup_backend: String
+  cairn_repo_id: String
+  cairn_plan_id: String
+
+struct AutotakeoutConfig
+  credentials: String
+  token: String
+  browser: String
+  profile: String
+  raw_dir: String
+  merged_dir: String
+  products: Array[String]
+  products_summary: String
+  product_count: i64
+  restic_repo: String
+  restic_password_file: String
+  b2_bucket: String
+  b2_prefix: String
+  gmail_ready: bool
+  credentials_ok: bool
+  gmail_token_ok: bool
+  browser_ready: bool
+  browser_ok: bool
+  browser_profile_ok: bool
+  latch_ready: bool
+  restic_configured: bool
+  b2_secrets_ok: bool
+  restic_password_ok: bool
+  raw_count: i64
+  raw_bytes: i64
+  merged_files: i64
+  merged_bytes: i64
+  merged_size_label: String
+  merged_sub_label: String
+  last_completed_at: i64
+  last_backup_ago: String
+  last_backup_date: String
+  runs: Array[RunEntry]
+  discovered_credentials: Array[String]
+  config_file: String
+  script_dir: String
+
+def home_dir -> String
+  env.get_env_or "HOME" "/tmp"
+
+def xdg_config_home -> String
+  xdg = env.get_env_or "XDG_CONFIG_HOME" ""
+  if not xdg.is_empty
+    return xdg
+  "${home_dir}/.config"
+
+def xdg_state_home -> String
+  xdg = env.get_env_or "XDG_STATE_HOME" ""
+  if not xdg.is_empty
+    return xdg
+  "${home_dir}/.local/state"
+
+def config_dir -> String
+  "${xdg_config_home}/autotakeout"
+
+def state_dir -> String
+  "${xdg_state_home}/autotakeout"
+
+def config_file -> String
+  "${config_dir}/config.json"
+
+def gui_settings_file -> String
+  "${config_dir}/gui.json"
+
+def history_file -> String
+  "${state_dir}/gui-history.json"
+
+def secrets_file -> String
+  "${state_dir}/secrets.json"
+
+def links_file -> String
+  "${state_dir}/links.json"
+
+def default_token_file -> String
+  "${state_dir}/gmail-token.json"
+
+def default_profile_dir -> String
+  "${state_dir}/browser-profile"
+
+def default_restic_password_file -> String
+  "${state_dir}/restic-password"
+
+def hearth_settings_file -> String
+  "${xdg_config_home}/hearth/settings.json"
+
+def systemd_user_dir -> String
+  ov = env.get_env_or "AUTOTAKEOUT_SYSTEMD_DIR" ""
+  if not ov.is_empty
+    return ov
+  "${xdg_config_home}/systemd/user"
+
+def expand_tilde raw:String -> String
+  s = raw.trim
+  if s == "~"
+    return home_dir
+  if s.starts_with "~/"
+    return "${home_dir}/${s[2:]}"
+  s
+
+def find_script_dir -> String
+  ov = env.get_env_or "AUTOTAKEOUT_SCRIPT_DIR" ""
+  if not ov.is_empty and fs_exists "${ov}/autotakeout.py"
+    return ov
+  cwd = (env.current_dir) ?? ""
+  if not cwd.is_empty and fs_exists "${cwd}/autotakeout.py"
+    return cwd
+  for ref_dir in ["/home/ben/src/autotakeout-ben", "/home/ben/src/autotakeout"]
+    if fs_exists "${ref_dir}/autotakeout.py"
+      return ref_dir
+  cwd
+
+def resolve_path base:String raw:String -> String
+  p = expand_tilde raw
+  if p.is_empty
+    return base
+  if p.starts_with "/"
+    return p
+  "${base}/${p}"
+
+def write_private_file path:String content:String -> Result[String, String]
+  pdir = fs.parent_dir path
+  if not pdir.is_empty
+    _ = fs.mkdir_p pdir
+  wr = fs.write_file path content 384
+  if wr.is_err
+    return Err "failed to write ${path}"
+  _ = fs.chmod path 384
+  Ok path
+
+def _find_json_value_start raw:String key:String -> i64
+  needle = "\"${key}\""
+  n = raw.length
+  nl = needle.length
+  mut i: i64 = 0
+  mut in_str = false
+  mut esc = false
+  while i + nl <= n
+    b = str_byte_at raw i
+    if esc
+      esc = false
+      i += 1
+      continue
+    if in_str
+      if b == 92
+        esc = true
+        i += 1
+        continue
+      if b == 34
+        in_str = false
+    else
+      if b == 34
+        mut matched = true
+        mut k: i64 = 0
+        while k < nl
+          if (str_byte_at raw (i + k)) != (str_byte_at needle k)
+            matched = false
+            break
+          k += 1
+        if matched
+          mut j = i + nl
+          while j < n
+            wb = str_byte_at raw j
+            if wb == 32 or wb == 9 or wb == 10 or wb == 13
+              j += 1
+            else
+              break
+          if j < n and (str_byte_at raw j) == 58
+            j += 1
+            while j < n
+              wb = str_byte_at raw j
+              if wb == 32 or wb == 9 or wb == 10 or wb == 13
+                j += 1
+              else
+                break
+            return j
+        in_str = true
+    i += 1
+  -1
+
+## Extracts balanced JSON object/array starting at `start` (returns substring).
+def json_balanced_at raw:String start:i64 -> String
+  n = raw.length
+  if start < 0 or start >= n
+    return ""
+  open_b = str_byte_at raw start
+  mut close_b: i64 = 125
+  if open_b == 91
+    close_b = 93
+  elif open_b != 123
+    return ""
+  mut depth: i64 = 0
+  mut in_str = false
+  mut esc = false
+  mut i = start
+  while i < n
+    b = str_byte_at raw i
+    if esc
+      esc = false
+    elif in_str
+      if b == 92
+        esc = true
+      elif b == 34
+        in_str = false
+    else
+      if b == 34
+        in_str = true
+      elif b == open_b
+        depth += 1
+      elif b == close_b
+        depth -= 1
+        if depth == 0
+          return raw[start:(i + 1)]
+    i += 1
+  ""
+
+def json_extract_object raw:String key:String -> String
+  pos = _find_json_value_start raw key
+  if pos < 0
+    return ""
+  if (str_byte_at raw pos) != 123
+    return ""
+  json_balanced_at raw pos
+
+## Extracts elements of a JSON array for `key` (either `{...}` objects or string items).
+def json_extract_array raw:String key:String -> Array[String]
+  mut out: Array[String] = []
+  pos = _find_json_value_start raw key
+  if pos < 0 or pos >= raw.length
+    return out
+  if (str_byte_at raw pos) != 91
+    return out
+  arr_raw = json_balanced_at raw pos
+  if arr_raw.is_empty
+    return out
+  n = arr_raw.length
+  mut i: i64 = 1
+  while i < n - 1
+    b = str_byte_at arr_raw i
+    if b == 32 or b == 9 or b == 10 or b == 13 or b == 44
+      i += 1
+      continue
+    if b == 123 or b == 91
+      sub = json_balanced_at arr_raw i
+      if sub.is_empty
+        break
+      out.push sub
+      i += sub.length
+    elif b == 34
+      i += 1
+      mut s = ""
+      mut esc = false
+      while i < n - 1
+        cb = str_byte_at arr_raw i
+        if esc
+          esc = false
+          if cb == 110
+            s += "\n"
+          elif cb == 114
+            s += "\r"
+          elif cb == 116
+            s += "\t"
+          else
+            s += str_from_byte cb
+        elif cb == 92
+          esc = true
+        elif cb == 34
+          i += 1
+          break
+        else
+          s += str_from_byte cb
+        i += 1
+      out.push s
+    else
+      mut j = i
+      while j < n - 1
+        cb = str_byte_at arr_raw j
+        if cb == 44 or cb == 93 or cb == 32 or cb == 10 or cb == 13
+          break
+        j += 1
+      tok = arr_raw[i:j]
+      if not tok.is_empty
+        out.push tok
+      i = j
+  out
+
+def json_str raw:String key:String fallback:String -> String
+  v = (json.get raw key) ?? "__MISSING__"
+  if v == "__MISSING__"
+    return fallback
+  v
+
+def json_bool raw:String key:String fallback:bool -> bool
+  v = (json.get raw key) ?? ""
+  t = v.trim
+  if t == "true"
+    return true
+  if t == "false"
+    return false
+  fallback
+
+def json_i64 raw:String key:String fallback:i64 -> i64
+  v = (json.get raw key) ?? ""
+  t = v.trim
+  if t.is_empty or t == "null"
+    return fallback
+  string.parse_i64 t fallback
+
+def file_size_bytes path:String -> i64
+  if not (fs_exists path)
+    return 0
+  mut sz: i64 = 0
+  unsafe
+    h = ffi.dlopen ""
+    fn_open = ffi.dlsym h "open"
+    fn_lseek = ffi.dlsym h "lseek"
+    fn_close = ffi.dlsym h "close"
+    if fn_open != 0 and fn_lseek != 0 and fn_close != 0
+      fd_raw = ffi.call3 fn_open (ffi.cstr path) 0 0
+      fd_u = fd_raw & 4294967295
+      mut fd = fd_u
+      if fd_u >= 2147483648
+        fd = fd_u - 4294967296
+      if fd >= 0
+        s = ffi.call3 fn_lseek fd 0 2
+        if s > 0
+          sz = s
+        _ = ffi.call1 fn_close fd
+  sz
+
+def file_mtime_unix path:String -> i64
+  if not (fs_exists path)
+    return 0
+  raw = (proc_exec "stat" ["-c", "%Y", path]) ?? ""
+  string.parse_i64 raw.trim 0
+
+def fmt_bytes b:i64 -> String
+  if b <= 0
+    return "0 B"
+  if b < 1024
+    return "${b} B"
+  mut num = b
+  mut unit = "KiB"
+  mut div: i64 = 1024
+  if b >= 1099511627776
+    div = 1099511627776
+    unit = "TiB"
+  elif b >= 1073741824
+    div = 1073741824
+    unit = "GiB"
+  elif b >= 1048576
+    div = 1048576
+    unit = "MiB"
+  tenths = (num * 10 + (div / 2)) / div
+  whole = tenths / 10
+  frac = tenths % 10
+  "${whole}.${frac} ${unit}"
+
+def fmt_int_commas n:i64 -> String
+  s = "${n}"
+  len = s.length
+  if len <= 3
+    return s
+  mut out = ""
+  mut i: i64 = 0
+  while i < len
+    rem = len - i
+    if i > 0 and (rem % 3) == 0
+      out += ","
+    out += s[i:(i + 1)]
+    i += 1
+  out
+
+def fmt_date_short ts:i64 -> String
+  if ts <= 0
+    return ""
+  raw = (proc_exec "date" ["-d", "@${ts}", "+%-m/%-d/%y %-I:%M %p"]) ?? ""
+  raw.trim
+
+def fmt_date_month ts:i64 -> String
+  if ts <= 0
+    return ""
+  raw = (proc_exec "date" ["-d", "@${ts}", "+%b %d, %Y"]) ?? ""
+  raw.trim
+
+def fmt_rel_time ts:i64 now_ts:i64 -> String
+  if ts <= 0
+    return ""
+  mut diff = now_ts - ts
+  if diff < 0
+    diff = 0
+  if diff < 60
+    return "just now"
+  if diff < 3600
+    return "${diff / 60}m ago"
+  if diff < 86400
+    return "${diff / 3600}h ago"
+  "${diff / 86400}d ago"
+
+def default_gui_settings -> GuiSettings
+  GuiSettings {
+    appearance: "auto",
+    close_to_tray: true,
+    minimize_to_tray: false,
+    notify_email_ready: true,
+    notify_attention: true,
+    notify_complete: true,
+    notify_error: true,
+    poll_seconds: 300,
+    downloader: "auto",
+    create_export: true,
+    restic_enabled: true,
+    verify_restic: true,
+    restic_check_subset: "1%",
+    restic_full_check: false,
+    restic_sample_count: 5,
+    reminder_enabled: true,
+    reminder_interval_days: 30,
+    reminder_time: "10:00",
+    auto_sync_timer: true,
+    backup_backend: "auto",
+    cairn_repo_id: "",
+    cairn_plan_id: ""
+  }
+
+def load_gui_settings -> GuiSettings
+  mut s = default_gui_settings
+  raw = (fs_read gui_settings_file) ?? ""
+  if raw.trim.is_empty
+    return s
+  s.appearance = json_str raw "appearance" s.appearance
+  s.close_to_tray = json_bool raw "close_to_tray" s.close_to_tray
+  s.minimize_to_tray = json_bool raw "minimize_to_tray" s.minimize_to_tray
+  s.notify_email_ready = json_bool raw "notify_email_ready" s.notify_email_ready
+  s.notify_attention = json_bool raw "notify_attention" s.notify_attention
+  s.notify_complete = json_bool raw "notify_complete" s.notify_complete
+  s.notify_error = json_bool raw "notify_error" s.notify_error
+  s.poll_seconds = json_i64 raw "poll_seconds" s.poll_seconds
+  s.downloader = json_str raw "downloader" s.downloader
+  s.create_export = json_bool raw "create_export" s.create_export
+  s.restic_enabled = json_bool raw "restic_enabled" s.restic_enabled
+  s.verify_restic = json_bool raw "verify_restic" s.verify_restic
+  s.restic_check_subset = json_str raw "restic_check_subset" s.restic_check_subset
+  s.restic_full_check = json_bool raw "restic_full_check" s.restic_full_check
+  s.restic_sample_count = json_i64 raw "restic_sample_count" s.restic_sample_count
+  s.reminder_enabled = json_bool raw "reminder_enabled" s.reminder_enabled
+  s.reminder_interval_days = json_i64 raw "reminder_interval_days" s.reminder_interval_days
+  s.reminder_time = json_str raw "reminder_time" s.reminder_time
+  s.auto_sync_timer = json_bool raw "auto_sync_timer" s.auto_sync_timer
+  s.backup_backend = json_str raw "backup_backend" s.backup_backend
+  s.cairn_repo_id = json_str raw "cairn_repo_id" s.cairn_repo_id
+  s.cairn_plan_id = json_str raw "cairn_plan_id" s.cairn_plan_id
+  s
+
+def save_gui_settings s:GuiSettings -> Result[String, String]
+  mut poll = s.poll_seconds
+  if poll < 30
+    poll = 30
+  elif poll > 3600
+    poll = 3600
+  mut iv = s.reminder_interval_days
+  if iv < 1
+    iv = 1
+  elif iv > 365
+    iv = 365
+  mut samp = s.restic_sample_count
+  if samp < 0
+    samp = 0
+  elif samp > 100
+    samp = 100
+  mut app = s.appearance
+  if app != "auto" and app != "dark" and app != "light"
+    app = "auto"
+  mut dl = s.downloader
+  if dl != "auto" and dl != "browser" and dl != "aria2c" and dl != "curl"
+    dl = "auto"
+  mut bk = s.backup_backend
+  if bk != "auto" and bk != "cairn" and bk != "direct"
+    bk = "auto"
+  fields = [
+    "  ${json.kv "appearance" app}",
+    "  ${json.kv_bool "close_to_tray" s.close_to_tray}",
+    "  ${json.kv_bool "minimize_to_tray" s.minimize_to_tray}",
+    "  ${json.kv_bool "notify_email_ready" s.notify_email_ready}",
+    "  ${json.kv_bool "notify_attention" s.notify_attention}",
+    "  ${json.kv_bool "notify_complete" s.notify_complete}",
+    "  ${json.kv_bool "notify_error" s.notify_error}",
+    "  ${json.kv_int "poll_seconds" poll}",
+    "  ${json.kv "downloader" dl}",
+    "  ${json.kv_bool "create_export" s.create_export}",
+    "  ${json.kv_bool "restic_enabled" s.restic_enabled}",
+    "  ${json.kv_bool "verify_restic" s.verify_restic}",
+    "  ${json.kv "restic_check_subset" s.restic_check_subset}",
+    "  ${json.kv_bool "restic_full_check" s.restic_full_check}",
+    "  ${json.kv_int "restic_sample_count" samp}",
+    "  ${json.kv_bool "reminder_enabled" s.reminder_enabled}",
+    "  ${json.kv_int "reminder_interval_days" iv}",
+    "  ${json.kv "reminder_time" s.reminder_time}",
+    "  ${json.kv_bool "auto_sync_timer" s.auto_sync_timer}",
+    "  ${json.kv "backup_backend" bk}",
+    "  ${json.kv "cairn_repo_id" s.cairn_repo_id}",
+    "  ${json.kv "cairn_plan_id" s.cairn_plan_id}"
+  ]
+  body = "{\n${fields.join ",\n"}\n}\n"
+  write_private_file gui_settings_file body
+
+def save_takeout_config cfg:AutotakeoutConfig -> Result[String, String]
+  mut fields: Array[String] = []
+  if not cfg.b2_bucket.trim.is_empty
+    fields.push "  ${json.kv "b2_bucket" cfg.b2_bucket.trim}"
+  mut b2p = cfg.b2_prefix.trim
+  if b2p.is_empty
+    b2p = "autotakeout-restic"
+  fields.push "  ${json.kv "b2_prefix" b2p}"
+  if not cfg.browser.trim.is_empty
+    fields.push "  ${json.kv "browser" cfg.browser.trim}"
+  if not cfg.credentials.trim.is_empty
+    fields.push "  ${json.kv "credentials" cfg.credentials.trim}"
+  if not cfg.merged_dir.trim.is_empty
+    fields.push "  ${json.kv "merged" cfg.merged_dir.trim}"
+  if not cfg.products.is_empty
+    mut p_quoted: Array[String] = []
+    for p in cfg.products
+      p_quoted.push (json.quote p)
+    fields.push "  \"products\": [\n    ${p_quoted.join ",\n    "}\n  ]"
+    fields.push "  ${json.kv_int "products_version" 2}"
+  if not cfg.profile.trim.is_empty
+    fields.push "  ${json.kv "profile" cfg.profile.trim}"
+  if not cfg.raw_dir.trim.is_empty
+    fields.push "  ${json.kv "raw" cfg.raw_dir.trim}"
+  if not cfg.restic_password_file.trim.is_empty
+    fields.push "  ${json.kv "restic_password_file" cfg.restic_password_file.trim}"
+  if not cfg.restic_repo.trim.is_empty
+    fields.push "  ${json.kv "restic_repo" cfg.restic_repo.trim}"
+  if not cfg.token.trim.is_empty
+    fields.push "  ${json.kv "token" cfg.token.trim}"
+  body = "{\n${fields.join ",\n"}\n}\n"
+  write_private_file config_file body
+
+def save_b2_credentials key_id:String key:String -> Result[String, String]
+  kid = key_id.trim
+  k = key.trim
+  if kid.is_empty or k.is_empty
+    return Err "Both Backblaze B2 Key ID and Application Key are required."
+  inner = json.obj [json.kv "key_id" kid, json.kv "key" k]
+  body = "{\n  \"backblaze_b2\": ${inner}\n}\n"
+  write_private_file secrets_file body
+
+def has_b2_secrets -> bool
+  id1 = env.get_env_or "B2_ACCOUNT_ID" ""
+  k1 = env.get_env_or "B2_ACCOUNT_KEY" ""
+  if not id1.is_empty and not k1.is_empty
+    return true
+  id2 = env.get_env_or "B2_APPLICATION_KEY_ID" ""
+  k2 = env.get_env_or "B2_APPLICATION_KEY" ""
+  if not id2.is_empty and not k2.is_empty
+    return true
+  raw = (fs_read secrets_file) ?? ""
+  if raw.is_empty
+    return false
+  b2_obj = json_extract_object raw "backblaze_b2"
+  if b2_obj.is_empty
+    return false
+  kid = json_str b2_obj "key_id" ""
+  kv = json_str b2_obj "key" ""
+  (not kid.is_empty) and (not kv.is_empty)
+
+def detect_browser -> String
+  names = ["brave", "brave-browser", "google-chrome", "google-chrome-stable", "chromium", "chromium-browser"]
+  for nm in names
+    p = process.which nm
+    if not p.is_empty
+      return p
+  ""
+
+def discover_credentials -> Array[String]
+  mut found: Array[String] = []
+  dirs = [config_dir, "${home_dir}/Downloads"]
+  for d in dirs
+    if fs_exists d
+      entries = fs.list_dir d
+      for name in entries
+        if name.starts_with "client_secret" and name.ends_with ".json"
+          found.push "${d}/${name}"
+  found
+
+def read_snoozed_until -> i64
+  raw = (fs_read history_file) ?? ""
+  if raw.is_empty
+    return 0
+  json_i64 raw "snoozed_until" 0
+
+def read_last_reminded_at -> i64
+  raw = (fs_read history_file) ?? ""
+  if raw.is_empty
+    return 0
+  json_i64 raw "last_reminded_at" 0
+
+def _update_history_fields kind:String started_at:i64 status:String summary:String counts_as_backup:bool set_snooze:bool new_snooze:i64 set_reminded:bool new_reminded:i64 -> Result[String, String]
+  now_ts = time_unix_secs
+  raw = (fs_read history_file) ?? ""
+  mut last_comp = json_i64 raw "last_completed_at" 0
+  mut last_run = json_i64 raw "last_run_at" 0
+  mut last_stat = json_str raw "last_run_status" ""
+  mut last_sum = json_str raw "last_run_summary" ""
+  mut last_rem = json_i64 raw "last_reminded_at" 0
+  mut snoozed = json_i64 raw "snoozed_until" 0
+  mut raw_entries = json_extract_array raw "entries"
+
+  if set_snooze
+    snoozed = new_snooze
+  if set_reminded
+    last_rem = new_reminded
+
+  mut entry_objs: Array[String] = []
+  if not kind.is_empty
+    last_run = now_ts
+    last_stat = status
+    last_sum = summary
+    if status == "success" and counts_as_backup
+      last_comp = now_ts
+      snoozed = 0
+    new_obj = json.obj [
+      json.kv "kind" kind,
+      json.kv_int "started_at" started_at,
+      json.kv_int "ended_at" now_ts,
+      json.kv "status" status,
+      json.kv "summary" summary
+    ]
+    entry_objs.push new_obj
+  for e in raw_entries
+    if entry_objs.length >= 50
+      break
+    entry_objs.push e
+
+  mut parts: Array[String] = []
+  if last_comp > 0
+    parts.push "  ${json.kv_int "last_completed_at" last_comp}"
+  else
+    parts.push "  \"last_completed_at\": null"
+  if last_run > 0
+    parts.push "  ${json.kv_int "last_run_at" last_run}"
+  else
+    parts.push "  \"last_run_at\": null"
+  parts.push "  ${json.kv "last_run_status" last_stat}"
+  parts.push "  ${json.kv "last_run_summary" last_sum}"
+  if last_rem > 0
+    parts.push "  ${json.kv_int "last_reminded_at" last_rem}"
+  else
+    parts.push "  \"last_reminded_at\": null"
+  if snoozed > 0
+    parts.push "  ${json.kv_int "snoozed_until" snoozed}"
+  else
+    parts.push "  \"snoozed_until\": null"
+  parts.push "  \"entries\": [\n    ${entry_objs.join ",\n    "}\n  ]"
+  body = "{\n${parts.join ",\n"}\n}\n"
+  write_private_file history_file body
+
+def save_snooze_until target_ts:i64 -> Result[String, String]
+  _update_history_fields "" 0 "" "" false true target_ts false 0
+
+def save_last_reminded_at ts:i64 -> Result[String, String]
+  _update_history_fields "" 0 "" "" false false 0 true ts
+
+def record_run_history kind:String started_at:i64 status:String summary:String counts_as_backup:bool -> Result[String, String]
+  _update_history_fields kind started_at status summary counts_as_backup false 0 false 0
+
+def autotakeout_load_config -> AutotakeoutConfig
+  sdir = find_script_dir
+  cfile = config_file
+  raw_cfg = (fs_read cfile) ?? ""
+
+  creds = json_str raw_cfg "credentials" ""
+  mut token = json_str raw_cfg "token" ""
+  if token.is_empty
+    token = default_token_file
+  browser = json_str raw_cfg "browser" ""
+  mut profile = json_str raw_cfg "profile" ""
+  if profile.is_empty
+    profile = default_profile_dir
+  mut raw_dir = json_str raw_cfg "raw" "data/raw"
+  mut merged_dir = json_str raw_cfg "merged" "data/merged"
+  mut restic_repo = json_str raw_cfg "restic_repo" ""
+  mut restic_pw = json_str raw_cfg "restic_password_file" ""
+  if restic_pw.is_empty
+    restic_pw = default_restic_password_file
+  b2_bucket = json_str raw_cfg "b2_bucket" ""
+  b2_prefix = json_str raw_cfg "b2_prefix" "autotakeout-restic"
+
+  mut products = json_extract_array raw_cfg "products"
+  if products.is_empty
+    products = ["Google Photos", "Mail", "Drive"]
+  prod_summary = products.join ", "
+
+  cred_exp = expand_tilde creds
+  cred_ok = (not creds.trim.is_empty) and (fs_exists cred_exp)
+  tok_ok = fs_exists (expand_tilde token)
+  gmail_ok = cred_ok and tok_ok
+
+  detected_br = detect_browser
+  mut eff_browser = ""
+  if not browser.trim.is_empty and (fs_exists (expand_tilde browser))
+    eff_browser = browser
+  else
+    eff_browser = detected_br
+  br_ok = not eff_browser.is_empty
+
+  prof_exp = expand_tilde profile
+  prof_ok = (fs_exists "${prof_exp}/Default/Cookies") or (fs_exists "${prof_exp}/Default/Network/Cookies") or (fs_exists "${prof_exp}/Cookies")
+  br_ready = br_ok and prof_ok
+
+  latch_bin = process.which "latch"
+  latch_ok = (not latch_bin.is_empty) or (fs_exists "${home_dir}/.local/bin/latch") or (fs_exists "/home/ben/.local/state/devloop/latch/bin/latch")
+
+  pw_ok = fs_exists (expand_tilde restic_pw)
+  b2_ok = has_b2_secrets
+  restic_cfg = (not restic_repo.trim.is_empty) or (not b2_bucket.trim.is_empty)
+
+  raw_res = resolve_path sdir raw_dir
+  merged_res = resolve_path sdir merged_dir
+
+  mut raw_cnt: i64 = 0
+  mut raw_b: i64 = 0
+  if fs_exists raw_res
+    entries = fs.list_dir raw_res
+    for nm in entries
+      if (nm.ends_with ".tgz") or (nm.ends_with ".tar.gz")
+        raw_cnt += 1
+        raw_b += file_size_bytes "${raw_res}/${nm}"
+
+  mut m_files: i64 = 0
+  mut m_bytes: i64 = 0
+  val_raw = (fs_read "${merged_res}/.autotakeout-validation.json") ?? ""
+  if not val_raw.is_empty
+    roots = json_extract_array val_raw "roots"
+    for r in roots
+      m_files += json_i64 r "file_count" 0
+      m_bytes += json_i64 r "total_bytes" 0
+
+  mut m_label = "—"
+  mut m_sub = "No manifest yet"
+  if m_bytes > 0
+    m_label = fmt_bytes m_bytes
+    m_sub = "${fmt_int_commas m_files} files verified"
+  elif raw_cnt > 0
+    m_label = fmt_bytes raw_b
+    m_sub = "${raw_cnt} raw archive(s)"
+
+  now_ts = time_unix_secs
+  hist_raw = (fs_read history_file) ?? ""
+  mut last_comp = json_i64 hist_raw "last_completed_at" 0
+  cands = [
+    "${merged_res}/.autotakeout-validation.json",
+    "${merged_res}/.autotakeout-restore-marker.json",
+    "${merged_res}/.autotakeout-extracted.json",
+    links_file
+  ]
+  for cpath in cands
+    mt = file_mtime_unix cpath
+    if mt > last_comp
+      last_comp = mt
+
+  mut last_ago = "Never"
+  mut last_dt = "Run Takeout to begin"
+  if last_comp > 0
+    days = (now_ts - last_comp) / 86400
+    if days <= 0
+      last_ago = "Today"
+    else
+      last_ago = "${days}d ago"
+    last_dt = fmt_date_short last_comp
+
+  mut runs: Array[RunEntry] = []
+  raw_entries = json_extract_array hist_raw "entries"
+  for re in raw_entries
+    if runs.length >= 6
+      break
+    rk = json_str re "kind" "run"
+    rs = json_str re "status" "stopped"
+    rsum = json_str re "summary" ""
+    rst = json_i64 re "started_at" 0
+    ren = json_i64 re "ended_at" rst
+    mut kind_cap = rk
+    if not rk.is_empty
+      first = rk[0:1].to_upper
+      kind_cap = "${first}${rk[1:]}"
+    runs.push (RunEntry {
+      kind: kind_cap,
+      status: rs,
+      summary: rsum,
+      ago: fmt_rel_time ren now_ts,
+      started_at: rst,
+      ended_at: ren
+    })
+
+  AutotakeoutConfig {
+    credentials: creds,
+    token: token,
+    browser: eff_browser,
+    profile: profile,
+    raw_dir: raw_dir,
+    merged_dir: merged_dir,
+    products: products,
+    products_summary: prod_summary,
+    product_count: products.length,
+    restic_repo: restic_repo,
+    restic_password_file: restic_pw,
+    b2_bucket: b2_bucket,
+    b2_prefix: b2_prefix,
+    gmail_ready: gmail_ok,
+    credentials_ok: cred_ok,
+    gmail_token_ok: tok_ok,
+    browser_ready: br_ready,
+    browser_ok: br_ok,
+    browser_profile_ok: prof_ok,
+    latch_ready: latch_ok,
+    restic_configured: restic_cfg,
+    b2_secrets_ok: b2_ok,
+    restic_password_ok: pw_ok,
+    raw_count: raw_cnt,
+    raw_bytes: raw_b,
+    merged_files: m_files,
+    merged_bytes: m_bytes,
+    merged_size_label: m_label,
+    merged_sub_label: m_sub,
+    last_completed_at: last_comp,
+    last_backup_ago: last_ago,
+    last_backup_date: last_dt,
+    runs: runs,
+    discovered_credentials: discover_credentials,
+    config_file: cfile,
+    script_dir: sdir
+  }

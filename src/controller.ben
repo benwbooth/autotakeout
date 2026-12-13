@@ -1,0 +1,219 @@
+## Direct 1-to-1 port of autotakeout/src/controller.rs
+## Holds full application state, editable form buffers, modal sheet state, and async runner channel.
+import cairn
+import config
+import reminder
+import runner
+import string
+
+struct AutotakeoutController
+  cfg: config.AutotakeoutConfig
+  settings: config.GuiSettings
+  cairn: cairn.CairnStatus
+  reminder: reminder.ReminderState
+  runner: runner.RunnerState
+  prompt: runner.PromptRequest
+  run_opts: runner.TakeoutRunOptions
+  runner_ch: Channel[String]
+  runner_pending: AtomicI64
+  snapshots: Array[cairn.SnapshotItem]
+  snapshots_loading: bool
+  show_all_tags: bool
+  selected_snap_id: String
+  active_page: String
+  sidebar_open: bool
+  open_menu: String
+  active_sheet: String
+  focused_field: String
+  should_quit: bool
+  auto_scroll: bool
+  toast_msg: String
+  toast_error: bool
+
+  ## ReminderView form fields
+  rem_enabled: bool
+  rem_interval: String
+  rem_time: String
+  rem_auto_sync: bool
+  unit_preview_title: String
+  unit_preview: String
+
+  ## ConfigView form fields
+  prod_photos: bool
+  prod_mail: bool
+  prod_drive: bool
+  cfg_create_export: bool
+  cfg_poll: String
+  cfg_downloader: String
+  cfg_credentials: String
+  cfg_browser: String
+  cfg_profile: String
+  cfg_raw: String
+  cfg_merged: String
+  cfg_restic_enabled: bool
+  cfg_backend_cairn: bool
+  cfg_cairn_repo_id: String
+  cfg_b2_bucket: String
+  cfg_b2_prefix: String
+  cfg_restic_repo: String
+  cfg_restic_pw: String
+  cfg_verify_restic: bool
+  cfg_full_check: bool
+  cfg_subset: String
+  cfg_samples: String
+
+  ## Modal sheet fields
+  prompt_input: String
+  b2_key_id: String
+  b2_key: String
+  prune_keep: String
+  confirm_title: String
+  confirm_msg: String
+  confirm_ok_label: String
+  confirm_action: String
+  set_appearance: String
+  set_close_tray: bool
+  set_min_tray: bool
+  set_notif_email: bool
+  set_notif_attn: bool
+  set_notif_done: bool
+  set_notif_err: bool
+
+def sync_forms_from_state inout ctl:AutotakeoutController -> ()
+  ctl.rem_enabled = ctl.settings.reminder_enabled
+  ctl.rem_interval = "${ctl.settings.reminder_interval_days}"
+  ctl.rem_time = ctl.settings.reminder_time
+  ctl.rem_auto_sync = ctl.settings.auto_sync_timer
+
+  mut has_p = false
+  mut has_m = false
+  mut has_d = false
+  for p in ctl.cfg.products
+    if p == "Google Photos"
+      has_p = true
+    elif p == "Mail"
+      has_m = true
+    elif p == "Drive"
+      has_d = true
+  ctl.prod_photos = has_p
+  ctl.prod_mail = has_m
+  ctl.prod_drive = has_d
+
+  ctl.cfg_create_export = ctl.settings.create_export
+  ctl.cfg_poll = "${ctl.settings.poll_seconds}"
+  ctl.cfg_downloader = ctl.settings.downloader
+  ctl.cfg_credentials = ctl.cfg.credentials
+  ctl.cfg_browser = ctl.cfg.browser
+  ctl.cfg_profile = ctl.cfg.profile
+  ctl.cfg_raw = ctl.cfg.raw_dir
+  ctl.cfg_merged = ctl.cfg.merged_dir
+  ctl.cfg_restic_enabled = ctl.settings.restic_enabled
+  ctl.cfg_backend_cairn = (ctl.settings.backup_backend != "direct")
+  mut rid = ctl.settings.cairn_repo_id
+  if rid.is_empty
+    rid = ctl.cairn.effective_repo_id
+  ctl.cfg_cairn_repo_id = rid
+  ctl.cfg_b2_bucket = ctl.cfg.b2_bucket
+  ctl.cfg_b2_prefix = ctl.cfg.b2_prefix
+  ctl.cfg_restic_repo = ctl.cfg.restic_repo
+  ctl.cfg_restic_pw = ctl.cfg.restic_password_file
+  ctl.cfg_verify_restic = ctl.settings.verify_restic
+  ctl.cfg_full_check = ctl.settings.restic_full_check
+  ctl.cfg_subset = ctl.settings.restic_check_subset
+  ctl.cfg_samples = "${ctl.settings.restic_sample_count}"
+
+  ctl.set_appearance = ctl.settings.appearance
+  ctl.set_close_tray = ctl.settings.close_to_tray
+  ctl.set_min_tray = ctl.settings.minimize_to_tray
+  ctl.set_notif_email = ctl.settings.notify_email_ready
+  ctl.set_notif_attn = ctl.settings.notify_attention
+  ctl.set_notif_done = ctl.settings.notify_complete
+  ctl.set_notif_err = ctl.settings.notify_error
+
+def refresh_state inout ctl:AutotakeoutController -> ()
+  ctl.cfg = config.autotakeout_load_config
+  ctl.settings = config.load_gui_settings
+  ctl.cairn = cairn.cairn_detect_with ctl.cfg ctl.settings
+  ctl.reminder = reminder.reminder_load_with ctl.cfg ctl.settings
+  sync_forms_from_state ctl
+
+def autotakeout_controller_new -> AutotakeoutController
+  cfg = config.autotakeout_load_config
+  settings = config.load_gui_settings
+  cairn_st = cairn.cairn_detect_with cfg settings
+  rem_st = reminder.reminder_load_with cfg settings
+  ch: Channel[String] = channel ()
+  pending = atomic_new 0
+  mut ctl = AutotakeoutController {
+    cfg: cfg,
+    settings: settings,
+    cairn: cairn_st,
+    reminder: rem_st,
+    runner: runner.runner_new,
+    prompt: runner.prompt_empty,
+    run_opts: runner.default_run_options,
+    runner_ch: ch,
+    runner_pending: pending,
+    snapshots: [],
+    snapshots_loading: false,
+    show_all_tags: false,
+    selected_snap_id: "",
+    active_page: "overview",
+    sidebar_open: true,
+    open_menu: "",
+    active_sheet: "",
+    focused_field: "",
+    should_quit: false,
+    auto_scroll: true,
+    toast_msg: "",
+    toast_error: false,
+    rem_enabled: settings.reminder_enabled,
+    rem_interval: "${settings.reminder_interval_days}",
+    rem_time: settings.reminder_time,
+    rem_auto_sync: settings.auto_sync_timer,
+    unit_preview_title: "",
+    unit_preview: "",
+    prod_photos: true,
+    prod_mail: true,
+    prod_drive: true,
+    cfg_create_export: settings.create_export,
+    cfg_poll: "${settings.poll_seconds}",
+    cfg_downloader: settings.downloader,
+    cfg_credentials: cfg.credentials,
+    cfg_browser: cfg.browser,
+    cfg_profile: cfg.profile,
+    cfg_raw: cfg.raw_dir,
+    cfg_merged: cfg.merged_dir,
+    cfg_restic_enabled: settings.restic_enabled,
+    cfg_backend_cairn: true,
+    cfg_cairn_repo_id: cairn_st.effective_repo_id,
+    cfg_b2_bucket: cfg.b2_bucket,
+    cfg_b2_prefix: cfg.b2_prefix,
+    cfg_restic_repo: cfg.restic_repo,
+    cfg_restic_pw: cfg.restic_password_file,
+    cfg_verify_restic: settings.verify_restic,
+    cfg_full_check: settings.restic_full_check,
+    cfg_subset: settings.restic_check_subset,
+    cfg_samples: "${settings.restic_sample_count}",
+    prompt_input: "",
+    b2_key_id: "",
+    b2_key: "",
+    prune_keep: "1",
+    confirm_title: "",
+    confirm_msg: "",
+    confirm_ok_label: "Confirm",
+    confirm_action: "",
+    set_appearance: settings.appearance,
+    set_close_tray: settings.close_to_tray,
+    set_min_tray: settings.minimize_to_tray,
+    set_notif_email: settings.notify_email_ready,
+    set_notif_attn: settings.notify_attention,
+    set_notif_done: settings.notify_complete,
+    set_notif_err: settings.notify_error
+  }
+  sync_forms_from_state ctl
+  ctl
+
+def set_toast inout ctl:AutotakeoutController msg:String is_err:bool -> ()
+  ctl.toast_msg = msg
+  ctl.toast_error = is_err

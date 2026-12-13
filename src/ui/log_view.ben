@@ -1,0 +1,55 @@
+## Direct 1-to-1 port of autotakeout/qml/LogView.qml
+import ui
+import controller
+import ui_theme
+
+def qml_log_view ctl:controller.AutotakeoutController scroll_y:i64 th:ui_theme.AutotakeoutTheme -> ui.El
+  mut status_sub = "No active run"
+  if ctl.runner.running
+    status_sub = ctl.runner.phase_detail
+    if status_sub.is_empty
+      status_sub = ctl.runner.label
+  elif not ctl.runner.exit_status.is_empty
+    status_sub = "Last status: ${ctl.runner.exit_status}"
+
+  mut start_lbl = "Start Takeout Run"
+  if ctl.runner.resumable
+    start_lbl = "Resume Takeout Run"
+
+  has_log = not ctl.runner.last_log.is_empty
+  mut hdr_kids: Array[ui.El] = [
+    ui.Column spacing=2 flex=1 children=[
+      ui.Label "Live Output" size=22 bold=true height=26 fg=th.fg,
+      ui.Label status_sub size=12 height=16 fg=th.fg_muted
+    ],
+    ui.Checkbox "Auto-scroll" checked=ctl.auto_scroll action="log:toggle_autoscroll"
+  ]
+  if ctl.runner.waiting_email
+    hdr_kids.push (ui.Button "Check Gmail Now" width=132 height=28 pad=10 radius=14 primary=true action="action:check_gmail")
+  hdr_kids.push (ui.Button "Copy Log" width=86 height=28 pad=10 radius=14 enabled=has_log action="log:copy")
+  hdr_kids.push (ui.Button "Clear" width=66 height=28 pad=10 radius=14 enabled=has_log action="log:clear")
+  if ctl.runner.running
+    hdr_kids.push (ui.Button "Stop" width=72 height=28 pad=10 radius=14 has_bg=true bg=(ui.rgba 255 69 58 220) has_fg=true fg=(ui.rgb 255 255 255) action="action:stop_run")
+  else
+    hdr_kids.push (ui.Button start_lbl width=142 height=28 pad=12 radius=14 primary=true action="action:start_run")
+
+  hdr = ui.Row spacing=8 height=46 children=hdr_kids
+
+  mut log_lines_ui: Array[ui.El] = []
+  if ctl.runner.log_lines.is_empty
+    log_lines_ui.push (ui.WrapLabel ctl.runner.last_log size=12 fg=th.fg_muted)
+  else
+    for ln in ctl.runner.log_lines
+      mut lc = th.fg
+      if (ln.contains "ERROR") or (ln.contains "failed") or (ln.contains "Traceback")
+        lc = th.danger
+      elif (ln.contains "▶") or (ln.contains "■")
+        lc = th.accent
+      log_lines_ui.push (ui.Label ln size=12 mono=true height=18 fg=lc)
+
+  term_card = ui.Card pad=14 spacing=3 radius=12 bg=th.term_bg border=th.card_border children=log_lines_ui
+
+  ui.Scroll scroll_y=scroll_y pad=22 spacing=14 flex=1 children=[
+    hdr,
+    term_card
+  ]

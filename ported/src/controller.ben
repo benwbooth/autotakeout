@@ -1,0 +1,654 @@
+## Auto-ported from controller.rs via ben-port (Rust -> BenLang).
+## Preserves 100% of original logic; fill missing shims/deps iteratively.
+import ansi
+import rs_compat
+import unicode_width
+from rs_compat import stdout, stdin, Instant_now, now, var, String_from, String_new, String_as_str, PathBuf_new, unix_epoch, UNIX_EPOCH, temp_dir, null, piped, Value, char_is_whitespace, char_len_utf8, Equal, Less, Greater, into, vars, windows, assert_macro, assert_eq_macro
+import core
+
+## `Autotakeout` QObject controller: off-thread RPC dispatch, live process
+## runner + tray icon synchronization, desktop notifications, and monthly
+## reminder timer integration.
+# use crate::bridge::ffi
+# use crate::cairn
+# use crate::config::{self,GuiSettings,RunHistory,TakeoutConfig}
+# use crate::desktop
+# use crate::notify
+# use crate::reminder
+# use crate::runner::{self,PromptRequest,RunState,Runner,RunnerObserver,TakeoutRunOptions}
+# use crate::tray::{self,TrayCallbacks,TrayHandle,TrayState,TrayStatusKind}
+# use anyhow::{anyhow,bail,Result}
+# use chrono::Utc
+# use cxx_qt::{CxxQtType,Threading}
+# use cxx_qt_lib::QString
+# use parking_lot::Mutex
+# use serde_json::{json,Value}
+# use std::pin::Pin
+# use std::sync::atomic::{AtomicBool,Ordering}
+# use std::sync::Arc
+# use std::time::{Duration,SystemTime}
+# rs:controller.rs:24
+def qs s:String -> String
+  QString_from s
+
+# type Qt = CxxQtThread[Autotakeout]
+# rs:controller.rs:30
+struct Core
+  qt: Option[Qt]
+  pending_refresh: AtomicBool
+  pending_tray: AtomicBool
+  tray: Option[TrayHandle]
+  tray_state: TrayState
+  window_visible: AtomicBool
+  runner: Option[Runner]
+
+def Core_default -> Core
+  Core
+    qt: None
+    tray: None
+    runner: None
+
+# --- impl Core (rs:controller.rs:40) ---
+# rs:controller.rs:41
+def Core_new -> Core
+  mut core = Arc_new (Core
+    qt: (rs_compat.mutex_new None)
+    pending_refresh: (Arc_new (rs_compat.atomic_new false))
+    pending_tray: (rs_compat.atomic_new false)
+    tray: (rs_compat.mutex_new None)
+    tray_state: (rs_compat.mutex_new (TrayState
+    kind: TrayStatusKind.Idle
+    status_line: "Autotakeout · Idle"
+    tooltip: "Autotakeout"
+    window_visible: true))
+    window_visible: (rs_compat.atomic_new (var_os "AUTOTAKEOUT_BACKGROUND").is_none)
+    runner: (rs_compat.mutex_new None))
+  mut observer = Arc_new (CoreObserver { core: (Arc_clone core) })
+  core.runner.lock = Some (Runner_new observer)
+  core
+
+# rs:controller.rs:64
+def Core_runner self:Core -> Runner
+  self.runner.lock.expect "runner initialized"
+
+# rs:controller.rs:68
+def Core_queue_toast self:Core msg:String is_error:bool -> i64
+  _if0 = self.qt.lock
+  if _if0.is_some
+    mut qt = _if0.unwrap
+    mut m = msg
+    qt.queue (fn (s) = s.toast_event (qs m) is_error)
+
+# rs:controller.rs:75
+def Core_request_activate self:Core payload:Value -> i64
+  _if1 = self.qt.lock
+  if _if1.is_some
+    mut qt = _if1.unwrap
+    mut s = payload
+    qt.queue (fn (obj) = obj.activate_requested (qs s))
+
+# rs:controller.rs:82
+def Core_request_quit self:Core -> i64
+  self.runner.shutdown_all
+  _if2 = self.qt.lock
+  if _if2.is_some
+    mut qt = _if2.unwrap
+    qt.queue (fn (obj) = obj.quit_requested)
+  else
+    ffi_autotakeout_quit
+
+# rs:controller.rs:91
+def Core_recompute_tray self:Core -> i64
+  mut run = self.runner.snapshot_state
+  mut prompt = self.runner.snapshot_prompt
+  mut cfg = TakeoutConfig_load
+  mut settings = GuiSettings_load
+  mut hist = RunHistory_load
+  mut rem = reminder_compute_status cfg settings hist
+  mut win_vis = self.window_visible.load 0
+  _tup3 = rs_compat.if_else (prompt.is_some or not run.attention_message.is_empty) [TrayStatusKind.Attention, "Action needed · $what", "Action needed: $what"] (rs_compat.if_else (run.active and run.waiting_email) [TrayStatusKind.WaitingEmail, (rs_compat.if_else (run.next_check_unix > 0) "Waiting for Takeout email (next check in ${rem_secs / 60}m ${rem_secs % 60}s)" "Waiting for Takeout email from Google…"), (rs_compat.if_else (run.next_check_unix > 0) "Waiting for Takeout email (next check in ${rem_secs / 60}m ${rem_secs % 60}s)" "Waiting for Takeout email from Google…")] (rs_compat.if_else run.active [TrayStatusKind.Active, (rs_compat.if_else run.phase_detail.is_empty run.label run.phase_detail), (rs_compat.if_else run.phase_detail.is_empty run.label run.phase_detail)] (rs_compat.if_else run.resumable [TrayStatusKind.Error, "Takeout run $why · Resume to continue", "Your Takeout run was $why before it finished. Resume Takeout Run continues where it left off."] (rs_compat.if_else (run.exit_status == "error") [TrayStatusKind.Error, "Last run failed", "Last run failed: ${run.error_message}"] (rs_compat.if_else rem.due [TrayStatusKind.ReminderDue, "Monthly Takeout due · ${rem.summary_text}", "Monthly Takeout due (${rem.summary_text})"] [TrayStatusKind.Idle, (match_expr rem.days_since_last), (match_expr rem.days_since_last)])))))
+  mut kind = _tup3[0]
+  mut status_line = _tup3[1]
+  mut tooltip = _tup3[2]
+  self.tray_state.lock = TrayState
+    kind: kind
+    status_line: status_line
+    tooltip: tooltip
+    running: run.active
+    resumable: run.resumable
+    waiting_email: (run.active and run.waiting_email)
+    reminder_due: rem.due
+    reminder_summary: rem.summary_text
+    window_visible: win_vis
+  _if4 = self.tray.lock.as_ref
+  if _if4.is_some
+    mut t = _if4.unwrap
+    t.update
+
+# rs:controller.rs:181
+def Core_schedule_tray self:Core -> i64
+  if self.pending_tray.swap true 0
+    return 0
+  mut core = Arc_clone self
+  spawn fn ()
+    core.pending_tray.store false 0
+    core.recompute_tray
+
+# rs:controller.rs:192
+def Core_refresh_state self:Core delay_ms:i64 -> i64
+  if self.pending_refresh.swap true 0
+    return 0
+  mut core = Arc_clone self
+  spawn fn ()
+    if delay_ms > 0
+      sleep (rs_compat.Duration_from_millis delay_ms)
+    core.pending_refresh.store false 0
+    mut payload = build_status_json
+    mut text = payload
+    _if5 = core.qt.lock
+    if _if5.is_some
+      mut qt = _if5.unwrap
+      qt.queue fn (s_in)
+        mut s = s_in
+        if s.status_json != text
+          s.as_mut.set_status_json (qs text)
+    core.recompute_tray
+
+# rs:controller.rs:216
+struct CoreObserver
+  core: Core
+
+# --- impl CoreObserver (rs:controller.rs:220) ---
+# rs:controller.rs:221
+def CoreObserver_on_run_changed self:CoreObserver state:RunState -> i64
+  mut text = runner_run_state_json state
+  _if6 = self.core.qt.lock
+  if _if6.is_some
+    mut qt = _if6.unwrap
+    qt.queue fn (s_in)
+      mut s = s_in
+      s.as_mut.set_run_json (qs text)
+  self.core.schedule_tray
+
+# rs:controller.rs:231
+def CoreObserver_on_log_changed self:CoreObserver log:String -> i64
+  mut text = log
+  _if7 = self.core.qt.lock
+  if _if7.is_some
+    mut qt = _if7.unwrap
+    qt.queue fn (s_in)
+      mut s = s_in
+      s.as_mut.set_log_text (qs text)
+
+# rs:controller.rs:240
+def CoreObserver_on_prompt_changed self:CoreObserver prompt:Option[PromptRequest] -> i64
+  mut text = runner_prompt_json prompt
+  mut has_prompt = prompt.is_some
+  _if8 = self.core.qt.lock
+  if _if8.is_some
+    mut qt = _if8.unwrap
+    qt.queue fn (s_in)
+      mut s = s_in
+      s.as_mut.set_prompt_json (qs text)
+  if has_prompt
+    self.core.request_activate (json_macro true)
+  self.core.schedule_tray
+
+# rs:controller.rs:255
+def CoreObserver_on_email_ready self:CoreObserver subject:String link_count:i64 -> i64
+  mut settings = GuiSettings_load
+  if settings.notify_email_ready
+    mut body = rs_compat.if_else subject.is_empty "Found $link_count Takeout download link(s). Downloading and extracting now." ("$subject ($link_count link" + (rs_compat.if_else (link_count == 1) "" "s") + "). Downloading now.")
+    notify_send "Google Takeout Email Arrived" body false
+  self.core.queue_toast "Takeout email arrived — starting download" false
+
+# rs:controller.rs:268
+def CoreObserver_on_attention self:CoreObserver title:String message:String -> i64
+  mut settings = GuiSettings_load
+  if settings.notify_attention
+    notify_send title message true
+
+# rs:controller.rs:275
+def CoreObserver_on_run_finished self:CoreObserver kind:String started_at:i64 status:String summary:String counts_as_backup:bool -> i64
+  mut hist = RunHistory_load
+  hist.record_run kind started_at status summary counts_as_backup
+  hist.save
+  mut settings = GuiSettings_load
+  _m9 = status
+  match _m9
+    "success" ->
+      if settings.notify_complete
+        notify_send "Autotakeout Complete" summary false
+      self.core.queue_toast summary false
+    "error" ->
+      if settings.notify_error
+        notify_send "Autotakeout Failed" summary true
+      self.core.queue_toast summary true
+    "stopped" ->
+      self.core.queue_toast summary false
+    _ ->
+      0
+  self.core.refresh_state 100
+
+# rs:controller.rs:311
+struct AppTrayCallbacks
+  core: Core
+
+# --- impl AppTrayCallbacks (rs:controller.rs:315) ---
+# rs:controller.rs:316
+def AppTrayCallbacks_state self:AppTrayCallbacks -> TrayState
+  self.core.tray_state.lock
+
+# rs:controller.rs:319
+def AppTrayCallbacks_toggle_window self:AppTrayCallbacks -> i64
+  self.core.request_activate (json_macro true)
+
+# rs:controller.rs:322
+def AppTrayCallbacks_show_window self:AppTrayCallbacks -> i64
+  self.core.request_activate (json_macro true)
+
+# rs:controller.rs:325
+def AppTrayCallbacks_start_takeout self:AppTrayCallbacks -> i64
+  mut core = Arc_clone self.core
+  spawn fn ()
+    mut cfg = TakeoutConfig_load
+    mut settings = GuiSettings_load
+    match core.runner.start_takeout cfg settings TakeoutRunOptions_default
+      Err e ->
+        core.queue_toast "$e" true
+      _ -> 0
+
+# rs:controller.rs:335
+def AppTrayCallbacks_stop_run self:AppTrayCallbacks -> i64
+  self.core.request_activate (json_macro true)
+
+# rs:controller.rs:339
+def AppTrayCallbacks_check_gmail_now self:AppTrayCallbacks -> i64
+  _m10 = self.core.runner.check_gmail_now
+  match _m10
+    Ok ->
+      _mb11 = _m10.unwrap
+      self.core.queue_toast "Checking Gmail for Takeout email now…" false
+    Err ->
+      mut e = _m10.unwrap
+      self.core.queue_toast "$e" true
+
+# rs:controller.rs:345
+def AppTrayCallbacks_verify_backup self:AppTrayCallbacks -> i64
+  mut core = Arc_clone self.core
+  spawn fn ()
+    mut cfg = TakeoutConfig_load
+    mut settings = GuiSettings_load
+    match core.runner.start_verify cfg settings false
+      Err e ->
+        core.queue_toast "$e" true
+      _ -> 0
+
+# rs:controller.rs:355
+def AppTrayCallbacks_snooze_reminder self:AppTrayCallbacks days:i64 -> i64
+  mut core = Arc_clone self.core
+  spawn fn ()
+    _if12 = reminder_snooze days
+    if _if12.is_some
+      core.queue_toast "Snoozed monthly reminder for $days days" false
+      core.refresh_state 0
+
+# rs:controller.rs:364
+def AppTrayCallbacks_quit self:AppTrayCallbacks -> i64
+  self.core.request_quit
+
+# rs:controller.rs:369
+struct AutotakeoutRust
+  status_json: String
+  run_json: String
+  log_text: String
+  prompt_json: String
+  snapshots_json: String
+  started: bool
+  core: Core
+
+def AutotakeoutRust_default -> AutotakeoutRust
+  AutotakeoutRust
+    status_json: ""
+    run_json: ""
+    log_text: ""
+    prompt_json: ""
+    snapshots_json: ""
+    started: false
+
+# --- impl AutotakeoutRust (rs:controller.rs:379) ---
+# rs:controller.rs:380
+def AutotakeoutRust_default -> AutotakeoutRust
+  AutotakeoutRust
+    status_json: (qs "{}")
+    run_json: (qs "{}")
+    log_text: (qs "")
+    prompt_json: (qs "{}")
+    snapshots_json: (qs "[]")
+    started: false
+    core: Core_new
+
+# rs:controller.rs:393
+def file_mtime p:Path -> Option[SystemTime]
+  (metadata p).ok.and_then (fn (m) = m.modified.ok)
+
+# rs:controller.rs:397
+def build_status_json -> Value
+  mut cfg = TakeoutConfig_load
+  mut settings = GuiSettings_load
+  mut hist = RunHistory_load
+  mut env = config_inspect_environment cfg hist
+  mut rem = reminder_compute_status cfg settings hist
+  mut cairn_info = cairn_inspect cfg settings
+  json_macro ,
+
+# --- impl Autotakeout (rs:controller.rs:415) ---
+# rs:controller.rs:416
+def Autotakeout_answer self:Autotakeout key:String f:Any -> i64
+
+# rs:controller.rs:425
+def start inout self:Any -> i64
+  if self.rust.started
+    return 0
+  self.as_mut.rust_mut.started = true
+  mut qt = self.qt_thread
+  mut core = Arc_clone self.rust.core
+  core.qt.lock = Some qt
+  crate_single_attach qt
+  mut initial = runner_run_state_json core.runner.snapshot_state
+  self.as_mut.set_run_json (qs initial)
+  mut tray_cb = Arc_new (AppTrayCallbacks { core: (Arc_clone core) })
+  core.tray.lock = Some (tray_start tray_cb)
+  mut open_core = Arc_clone core
+  notify_start_action_listener (fn () = open_core.request_activate (json_macro true))
+  mut init_core = Arc_clone core
+  spawn fn ()
+    mut settings = GuiSettings_load
+    if (settings.reminder_enabled and settings.auto_sync_timer) and not reminder_timer_file_path.is_file
+      reminder_sync_timer settings
+    init_core.refresh_state 0
+    _if13 = Runner_interrupted_takeout
+    if _if13.is_some
+      mut opts = _if13.unwrap
+      mut runner = init_core.runner
+      if not runner.snapshot_state.active
+        mut cfg = TakeoutConfig_load
+        mut settings = GuiSettings_load
+        _m14 = runner.start_takeout cfg settings opts
+        match _m14
+          Ok ->
+            _mb15 = _m14.unwrap
+            init_core.queue_toast "Resumed your Takeout run where it left off" false
+          Err ->
+            mut e = _m14.unwrap
+            init_core.queue_toast "Couldn't resume the interrupted Takeout run: $e" true
+  mut watch_core = Arc_clone core
+  ((rs_compat.default_new.name "autotakeout-watch").spawn fn ()
+    mut last_cfg = file_mtime config_config_file
+    mut last_gui = file_mtime config_gui_settings_file
+    mut last_pend = file_mtime config_pending_export_file
+    mut last_cairn = file_mtime cairn_cairn_config_path
+    mut tick = 0
+    while true
+      sleep (rs_compat.Duration_from_secs 2)
+      tick += 1
+      mut cfg_m = file_mtime config_config_file
+      mut gui_m = file_mtime config_gui_settings_file
+      mut pend_m = file_mtime config_pending_export_file
+      mut cairn_m = file_mtime cairn_cairn_config_path
+      if (((cfg_m != last_cfg) or (gui_m != last_gui)) or (pend_m != last_pend)) or (cairn_m != last_cairn)
+        last_cfg = cfg_m
+        last_gui = gui_m
+        last_pend = pend_m
+        last_cairn = cairn_m
+        watch_core.refresh_state 100
+      elif watch_core.runner.snapshot_state.waiting_email and ((tick % 5) == 0)
+        watch_core.recompute_tray).ok
+
+# rs:controller.rs:522
+def refresh self:Any -> i64
+  self.rust.core.refresh_state 0
+
+# rs:controller.rs:526
+def respond_prompt self:Any answer:String -> i64
+  mut ans = answer
+  mut core = Arc_clone self.rust.core
+  spawn fn ()
+    match core.runner.respond_prompt ans
+      Err e ->
+        core.queue_toast "$e" true
+      _ -> 0
+
+# rs:controller.rs:536
+def set_window_visible self:Any visible:bool -> i64
+  self.rust.core.window_visible.store visible 0
+  self.rust.core.schedule_tray
+
+# rs:controller.rs:541
+def call self:Any key:String cmd:String args_json:String -> i64
+  mut cmd = cmd
+  mut args = (serde_json_from_str args_json) ?? json_macro 0
+  mut core = Arc_clone self.rust.core
+  self.answer key (fn () = match_expr (dispatch cmd args core))
+
+# rs:controller.rs:551
+def choose_folder self:Any key:String current:String -> i64
+  mut cur = current
+  self.answer key (fn () = match_expr (desktop_choose_path cur true "Choose a Folder"))
+
+# rs:controller.rs:560
+def choose_file self:Any key:String current:String title:String -> i64
+  mut cur = current
+  mut ttl = title
+  mut ttl = rs_compat.if_else ttl.trim.is_empty "Choose a File" ttl
+  self.answer key (fn () = match_expr (desktop_choose_path cur false ttl))
+
+# rs:controller.rs:575
+def open_path self:Any path:String -> i64
+  mut p = path
+  spawn (fn () = desktop_open_file p)
+
+# rs:controller.rs:580
+def show_in_files self:Any path:String -> i64
+  mut p = path
+  spawn (fn () = desktop_show_in_file_manager p)
+
+# rs:controller.rs:585
+def open_url self:Any url:String -> i64
+  mut u = url
+  spawn (fn () = desktop_open_file u)
+
+# rs:controller.rs:590
+def open_latch self:Any autotype_query:String password_only:bool -> i64
+  mut q = autotype_query
+  mut core = Arc_clone self.rust.core
+  spawn fn ()
+    mut opt = rs_compat.if_else q.trim.is_empty None (Some q)
+    match desktop_open_latch opt password_only
+      Err e ->
+        core.queue_toast "$e" true
+      _ -> 0
+
+# rs:controller.rs:601
+def open_cairn self:Any page:String id:String -> i64
+  mut p = page
+  mut i = id
+  mut core = Arc_clone self.rust.core
+  spawn fn ()
+    mut page_opt = rs_compat.if_else p.trim.is_empty None (Some p)
+    mut id_opt = rs_compat.if_else i.trim.is_empty None (Some i)
+    match cairn_open_cairn page_opt id_opt
+      Err e ->
+        core.queue_toast "$e" true
+      _ -> 0
+
+# rs:controller.rs:614
+def copy_text self:Any text:String -> i64
+  ffi_autotakeout_copy_text text
+
+# rs:controller.rs:618
+def clipboard_text self:Any -> String
+  ffi_autotakeout_clipboard_text
+
+# rs:controller.rs:622
+def env self:Any name:String -> String
+  qs (var name).unwrap_or_default
+
+# rs:controller.rs:626
+def set_icon_theme self:Any dark:bool -> i64
+  ffi_autotakeout_set_icon_theme dark
+
+# rs:controller.rs:630
+def grab_windows self:Any path:String -> i64
+  ffi_autotakeout_grab_windows path
+
+# rs:controller.rs:634
+def quit_app self:Any -> i64
+  self.rust.core.runner.shutdown_all
+  ffi_autotakeout_quit
+
+# rs:controller.rs:640
+def activate s:Autotakeout req:String -> i64
+  _if16 = ((serde_json_from_str req).ok.and_then (fn (v) = v["token"] |> map str_to_string)) |> filter (fn (t) = not t.is_empty)
+  if _if16.is_some
+    mut t = _if16.unwrap
+    set_var "XDG_ACTIVATION_TOKEN" t
+  s.activate_requested (qs req)
+
+# rs:controller.rs:654
+def dispatch cmd:String args:Value core:Core -> Result[Value]
+  _m17 = cmd
+  match _m17
+    "save_config" ->
+      mut cfg = (serde_json_from_value args["config"]).map_err (fn (e) = anyhow_macro "invalid config: {e}")?
+      cfg.save?
+      core.refresh_state 50
+      Ok (serde_json_to_value cfg?)
+    "save_settings" ->
+      mut settings = (serde_json_from_value args["settings"]).map_err (fn (e) = anyhow_macro "invalid settings: {e}")?
+      settings.save?
+      mut timer_sync = rs_compat.if_else settings.auto_sync_timer (reminder_sync_timer settings).ok None
+      core.refresh_state 50
+      Ok (json_macro timer_sync)
+    "save_b2_secrets" ->
+      mut key_id = args["key_id"] ?? ""
+      mut key = args["key"] ?? ""
+      config_save_b2_credentials key_id key?
+      core.refresh_state 50
+      Ok (json_macro true)
+    "start_takeout" ->
+      mut cfg = TakeoutConfig_load
+      mut settings = GuiSettings_load
+      mut opts = TakeoutRunOptions
+        new_export: (args["new_export"].as_bool ?? false)
+        force_login: (args["force_login"].as_bool ?? false)
+        force_clean_raw: (args["force_clean_raw"].as_bool ?? false)
+        skip_extract: (args["skip_extract"].as_bool ?? false)
+        skip_restic: (args["skip_restic"].as_bool ?? false)
+      core.runner.start_takeout cfg settings opts?
+      Ok (json_macro true)
+    "start_backup" ->
+      mut cfg = TakeoutConfig_load
+      mut settings = GuiSettings_load
+      core.runner.start_backup cfg settings?
+      Ok (json_macro true)
+    "start_verify" ->
+      mut cfg = TakeoutConfig_load
+      mut settings = GuiSettings_load
+      mut full = args["full"].as_bool ?? false
+      core.runner.start_verify cfg settings full?
+      Ok (json_macro true)
+    "start_login" ->
+      mut cfg = TakeoutConfig_load
+      core.runner.start_login cfg?
+      Ok (json_macro true)
+    "start_extract" ->
+      core.runner.start_extract?
+      Ok (json_macro true)
+    "start_prune" ->
+      mut cfg = TakeoutConfig_load
+      mut settings = GuiSettings_load
+      mut keep_last = args["keep_last"].as_u64 ?? 1
+      mut dry_run = args["dry_run"].as_bool ?? true
+      core.runner.start_prune cfg settings keep_last dry_run?
+      Ok (json_macro true)
+    "stop_run" ->
+      core.runner.stop_main?
+      Ok (json_macro true)
+    "check_gmail_now" ->
+      core.runner.check_gmail_now?
+      Ok (json_macro true)
+    "clear_log" ->
+      core.runner.clear_log
+      Ok (json_macro true)
+    "list_snapshots" ->
+      mut cfg = TakeoutConfig_load
+      mut settings = GuiSettings_load
+      mut show_all = args["all"].as_bool ?? false
+      mut snaps = core.runner.fetch_snapshots_json cfg settings show_all?
+      mut text = snaps
+      _if18 = core.qt.lock
+      if _if18.is_some
+        mut qt = _if18.unwrap
+        qt.queue fn (s_in)
+          mut s = s_in
+          s.as_mut.set_snapshots_json (qs text)
+      Ok snaps
+    "mount_snapshot" ->
+      mut snap = args["snapshot"]
+      core.runner.start_mount snap?
+      Ok (json_macro true)
+    "unmount_snapshot" ->
+      core.runner.stop_mount
+      Ok (json_macro true)
+    "setup_cairn_plan" ->
+      mut cfg = TakeoutConfig_load
+      mut settings = GuiSettings_load
+      mut cairn_info = cairn_inspect cfg settings
+      mut repo_id = ((args["repo_id"] |> filter (fn (s) = not s.trim.is_empty)) |> map str_to_string) ?? cairn_info.effective_repo_id
+      mut plan_id = cairn_ensure_takeout_plan repo_id cfg.resolved_merged_path?
+      settings.cairn_repo_id = repo_id
+      settings.cairn_plan_id = plan_id
+      settings.backup_backend = "cairn"
+      settings.save?
+      core.refresh_state 50
+      Ok (json_macro plan_id)
+    "open_cairn" ->
+      mut page = args["page"] |> filter (fn (s) = not s.trim.is_empty)
+      mut id = args["id"] |> filter (fn (s) = not s.trim.is_empty)
+      cairn_open_cairn page id?
+      Ok (json_macro true)
+    "sync_reminder_timer" ->
+      mut settings = GuiSettings_load
+      mut rep = reminder_sync_timer settings?
+      core.refresh_state 50
+      Ok rep
+    "snooze_reminder" ->
+      mut days = args["days"].as_i64 ?? 3
+      reminder_snooze days?
+      core.refresh_state 50
+      Ok (json_macro days)
+    "clear_snooze" ->
+      reminder_clear_snooze?
+      core.refresh_state 50
+      Ok (json_macro true)
+    "test_reminder_notification" ->
+      mut cfg = TakeoutConfig_load
+      mut settings = GuiSettings_load
+      mut hist = RunHistory_load
+      mut st = reminder_compute_status cfg settings hist
+      mut body = match_expr st.days_since_last
+      notify_send "Time for your monthly Google Takeout" body false
+      Ok (json_macro true)
+    "read_unit_file" ->
+      mut path = args["path"] ?? ""
+      mut content = (read_to_string path).unwrap_or_else (fn (_) = "(Unit file not generated yet — click Sync Timer)")
+      Ok (json_macro content)
+    "open_latch" ->
+      mut query = args["autotype_query"] |> filter (fn (s) = not s.trim.is_empty)
+      desktop_open_latch query (args["password_only"].as_bool == Some true)?
+      Ok (json_macro true)
+    _ ->
+      mut other = _m17
+      bail_macro "unknown command '{other}'"
+

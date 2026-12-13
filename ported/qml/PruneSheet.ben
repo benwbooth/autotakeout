@@ -1,0 +1,56 @@
+## Auto-ported from PruneSheet.qml via ben-port (QML -> BenUI).
+import ui
+
+# qml_import QtQuick
+# qml_import QtQuick . Controls . Basic
+# qml_import QtQuick . Layouts
+# qml:PruneSheet.qml:6 (Sheet)
+ui.Sheet
+  id = sh
+  mut win: Any = None
+  title = "Prune Old Snapshots"
+  message = "Keep the most recent N autotakeout snapshots and reclaim space from older snapshots in your restic repository."
+  width = Math.min(parent ? parent.width - 40 : 480, Math.round(440 * Theme.pt))
+  # qml:PruneSheet.qml:14
+  def openSheet -> Any
+    { keepField.text = "1" open() }
+  # qml:PruneSheet.qml:19 (ColumnLayout)
+  ui.Column
+    width = parent.width
+    spacing = 12
+    # qml:PruneSheet.qml:22 (RowLayout)
+    ui.Row
+      Layout.fillWidth = true
+      spacing = 10
+      # qml:PruneSheet.qml:24 (GLabel)
+      ui.GLabel
+        Layout.fillWidth = true
+        text = "Snapshots to keep (--keep-last):"
+        font.weight = Font.DemiBold
+      # qml:PruneSheet.qml:25 (GField)
+      ui.GField
+        id = keepField
+        width = 64
+        horizontalAlignment = Text.AlignHCenter
+        text = "1"
+    # qml:PruneSheet.qml:27 (RowLayout)
+    ui.Row
+      Layout.fillWidth = true
+      spacing = 8
+      # qml:PruneSheet.qml:29 (Item)
+      ui.Box
+        Layout.fillWidth = true
+      # qml:PruneSheet.qml:30 (PushButton)
+      ui.PushButton
+        text = "Cancel"
+        onClicked = sh.close()
+      # qml:PruneSheet.qml:31 (PushButton)
+      ui.PushButton
+        text = "Dry Run Preview"
+        tip = "See which snapshots would be removed without making any changes"
+        onClicked = { const k = Math.max(1, parseInt(keepField.text) or 1) sh.close() sh.win.startPrune(k, true) }
+      # qml:PruneSheet.qml:40 (PushButton)
+      ui.PushButton
+        text = "Prune Now"
+        destructive = true
+        onClicked = { const k = Math.max(1, parseInt(keepField.text) or 1) sh.close() sh.win.confirmSheet("Permanently Prune Old Snapshots?", "This keeps the latest " + k + " snapshot" +(k == = 1 ? "" : "s") + " and permanently deletes older snapshots and their unique data from the restic repository.", "Prune Permanently",() => sh.win.startPrune(k, false)) }

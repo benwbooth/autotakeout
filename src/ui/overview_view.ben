@@ -1,0 +1,270 @@
+## Direct 1-to-1 port of autotakeout/qml/OverviewView.qml
+import ui
+import controller
+import ui_theme
+
+def _kpi_card title:String value:String sub:String tone:String th:ui_theme.AutotakeoutTheme -> ui.El
+  mut v_fg = th.fg
+  if tone == "good"
+    v_fg = th.green
+  elif tone == "warn"
+    v_fg = th.warn
+  ui.Card pad=12 spacing=3 width=0 height=84 flex=1 radius=12 bg=th.card_bg border=th.card_border children=[
+    ui.Label title size=12 bold=false height=16 fg=th.fg_muted,
+    ui.Label value size=20 bold=true height=25 fg=v_fg,
+    ui.Label sub size=11 bold=false height=15 fg=th.fg_dim
+  ]
+
+def _readiness_row ok:bool warn:bool name:String detail:String th:ui_theme.AutotakeoutTheme -> ui.El
+  mut dot_c = ui.rgb 130 132 138
+  if ok
+    dot_c = th.green
+  elif warn
+    dot_c = th.warn
+  ui.Row spacing=10 pad=0 height=28 width=0 flex=0 action="nav:config" children=[
+    ui.Button "" width=8 height=8 radius=4 has_bg=true bg=dot_c action="",
+    ui.Label name size=12 bold=true width=165 height=20 fg=th.fg,
+    ui.Label detail size=12 bold=false width=0 height=20 flex=1 fg=th.fg_muted
+  ]
+
+def _phase_idx p:String -> i64
+  if p == "b2"
+    return 0
+  if p == "gmail"
+    return 1
+  if p == "browser" or p == "creating_export"
+    return 2
+  if p == "checking_email" or p == "waiting_email" or p == "resolving"
+    return 3
+  if p == "downloading"
+    return 4
+  if p == "extracting"
+    return 5
+  if p == "backup" or p == "verifying" or p == "complete"
+    return 6
+  0
+
+def _stepper_card ctl:controller.AutotakeoutController th:ui_theme.AutotakeoutTheme -> ui.El
+  stages = ["B2 & Restic", "Gmail", "Browser", "Wait Email", "Download", "Extract", "Backup"]
+  cur = _phase_idx ctl.runner.phase
+  mut pills: Array[ui.El] = []
+  mut idx: i64 = 0
+  while idx < stages.length
+    st_name = stages[idx]
+    mut bg = ui.rgb 50 52 56
+    mut fg = th.fg_muted
+    mut bold = false
+    if idx == cur
+      bg = ui.rgba 10 132 255 60
+      fg = th.fg
+      bold = true
+    elif idx < cur
+      bg = ui.rgba 48 209 88 40
+      fg = th.green
+    pills.push (ui.Button st_name width=0 height=26 pad=8 radius=13 size=11 bold=bold has_bg=true bg=bg has_fg=true fg=fg action="")
+    idx += 1
+
+  mut detail = ctl.runner.phase_detail
+  if detail.is_empty
+    detail = "Working…"
+  if ctl.runner.waiting_email
+    detail = "Waiting for Takeout email from Google…"
+
+  mut hdr_btns: Array[ui.El] = [
+    ui.Column spacing=2 pad=0 flex=1 children=[
+      ui.Label ctl.runner.label size=13 bold=true fg=th.fg height=18,
+      ui.Label detail size=12 fg=th.fg_muted height=16
+    ]
+  ]
+  if ctl.runner.waiting_email
+    hdr_btns.push (ui.Button "Check Gmail Now" width=134 height=28 pad=10 radius=14 primary=true action="action:check_gmail")
+  hdr_btns.push (ui.Button "Live Log" width=82 height=28 pad=10 radius=14 action="nav:log")
+
+  mut kids: Array[ui.El] = [
+    ui.Row spacing=10 height=38 children=hdr_btns,
+    ui.Row spacing=6 height=28 children=pills
+  ]
+  if ctl.runner.download_total > 0 and ctl.runner.phase == "downloading"
+    mut pct: i64 = 0
+    if ctl.runner.download_total_bytes > 0
+      pct = (ctl.runner.download_received * 100) / ctl.runner.download_total_bytes
+    kids.push (ui.Label "Downloading ${ctl.runner.download_filename} (${ctl.runner.download_index}/${ctl.runner.download_total})" size=11 mono=true fg=th.fg_muted height=16)
+    kids.push (ui.Progress pct height=6)
+  ui.Card pad=14 spacing=10 radius=12 bg=th.card_bg border=(ui.rgba 10 132 255 128) children=kids
+
+def qml_overview_view ctl:controller.AutotakeoutController scroll_y:i64 th:ui_theme.AutotakeoutTheme -> ui.El
+  mut target_lbl = ctl.cfg.restic_repo
+  if ctl.cairn.using_cairn
+    target_lbl = "Cairn · ${ctl.cairn.repo_name}"
+  elif target_lbl.is_empty
+    target_lbl = "No restic repo configured"
+  hero_sub = "${ctl.cfg.products_summary}  ·  ${target_lbl}"
+
+  mut start_lbl = "Start Takeout Run"
+  if ctl.runner.resumable
+    start_lbl = "Resume Takeout Run"
+
+  mut hero_right: Array[ui.El] = []
+  if ctl.runner.running
+    hero_right.push (ui.Button "Stop Run" width=98 height=30 pad=12 radius=15 has_bg=true bg=(ui.rgba 255 69 58 220) has_fg=true fg=(ui.rgb 255 255 255) action="action:stop_run")
+  else
+    hero_right.push (ui.Button "Custom Run…" width=116 height=30 pad=12 radius=15 has_bg=true bg=(ui.rgb 56 58 62) has_fg=true fg=th.fg action="action:custom_run")
+    hero_right.push (ui.Button start_lbl width=148 height=30 pad=14 radius=15 primary=true action="action:start_run")
+
+  mut hero_row_kids: Array[ui.El] = [
+    ui.Column spacing=2 pad=0 flex=1 children=[
+      ui.Label "Overview" size=22 bold=true height=26 fg=th.fg,
+      ui.Label hero_sub size=12 bold=false height=16 fg=th.fg_muted
+    ]
+  ]
+  for b in hero_right
+    hero_row_kids.push b
+  hero = ui.Row spacing=8 pad=0 height=48 children=hero_row_kids
+
+  mut items: Array[ui.El] = [hero]
+
+  if ctl.reminder.due and not ctl.runner.running
+    rem_banner = ui.Card pad=14 spacing=10 radius=12 bg=(ui.rgba 255 159 10 34) border=(ui.rgba 255 159 10 120) children=[
+      ui.Row spacing=10 height=38 children=[
+        ui.Icon "appointment-soon|clock" width=22 height=22 fg=th.warn,
+        ui.Column spacing=2 flex=1 children=[
+          ui.Label "Monthly Google Takeout Reminder" size=13 bold=true fg=th.fg height=18,
+          ui.Label ctl.reminder.summary_text size=12 fg=th.fg_muted height=16
+        ],
+        ui.Button "Snooze 3d" width=92 height=28 pad=10 radius=14 action="rem:snooze:3",
+        ui.Button "Run Now" width=92 height=28 pad=10 radius=14 primary=true action="action:start_run"
+      ]
+    ]
+    items.push rem_banner
+
+  if ctl.runner.running
+    items.push (_stepper_card ctl th)
+
+  ## 4 KPI cards
+  mut last_tone = "neutral"
+  if ctl.reminder.due
+    last_tone = "warn"
+  elif ctl.cfg.last_completed_at > 0
+    last_tone = "good"
+
+  mut rem_tone = "neutral"
+  if ctl.reminder.due
+    rem_tone = "warn"
+  elif ctl.reminder.enabled
+    rem_tone = "good"
+
+  kpi_row = ui.Row spacing=12 pad=0 height=84 children=[
+    _kpi_card "Last Backup" ctl.cfg.last_backup_ago ctl.cfg.last_backup_date last_tone th,
+    _kpi_card "Takeout Products" "${ctl.cfg.product_count}" ctl.cfg.products_summary "neutral" th,
+    _kpi_card "Merged Archive" ctl.cfg.merged_size_label ctl.cfg.merged_sub_label "neutral" th,
+    _kpi_card "Monthly Reminder" ctl.reminder.countdown ctl.reminder.next_date rem_tone th
+  ]
+  items.push kpi_row
+
+  ## Quick Actions (all 6 fit cleanly in 1 row at 1120px)
+  mut backup_lbl = "Backup Merged to Restic"
+  if ctl.cairn.using_cairn
+    backup_lbl = "Back Up via Cairn"
+  mut mount_lbl = "Mount Latest Snapshot"
+  if ctl.runner.mount_active
+    mount_lbl = "Unmount Snapshot"
+
+  qa_lbl = ui.Label "Quick Actions" size=15 bold=true height=22 fg=th.fg
+  qa_card = ui.Card pad=12 spacing=8 radius=12 bg=th.card_bg border=th.card_border children=[
+    ui.Row spacing=6 pad=0 height=30 children=[
+      ui.Button backup_lbl width=124 height=30 pad=10 radius=15 size=12 enabled=(not ctl.runner.running) has_bg=true bg=(ui.rgb 56 58 62) has_fg=true fg=th.fg action="action:backup",
+      ui.Button "Verify Backup" width=104 height=30 pad=10 radius=15 size=12 enabled=(not ctl.runner.running) has_bg=true bg=(ui.rgb 56 58 62) has_fg=true fg=th.fg action="action:verify",
+      ui.Button "Extract Raw Archives" width=144 height=30 pad=10 radius=15 size=12 enabled=(not ctl.runner.running) has_bg=true bg=(ui.rgb 56 58 62) has_fg=true fg=th.fg action="action:extract",
+      ui.Button "Log In to Google" width=118 height=30 pad=10 radius=15 size=12 enabled=(not ctl.runner.running) has_bg=true bg=(ui.rgb 56 58 62) has_fg=true fg=th.fg action="action:login",
+      ui.Button "Open in Cairn" width=102 height=30 pad=10 radius=15 size=12 enabled=ctl.cairn.available has_bg=true bg=(ui.rgb 56 58 62) has_fg=true fg=th.fg action="action:open_cairn",
+      ui.Button mount_lbl width=162 height=30 pad=10 radius=15 size=12 has_bg=true bg=(ui.rgb 56 58 62) has_fg=true fg=th.fg action="action:mount",
+      ui.Spacer 1
+    ]
+  ]
+  items.push qa_lbl
+  items.push qa_card
+
+  ## Setup Readiness
+  sr_hdr = ui.Row spacing=8 height=22 children=[
+    ui.Label "Setup Readiness" size=15 bold=true flex=1 height=22 fg=th.fg,
+    ui.Label "Configure..." size=13 bold=false width=84 height=20 align=2 fg=th.fg action="nav:config"
+  ]
+  mut gmail_detail = "Missing client_secret_*.json — select in Configuration"
+  if ctl.cfg.credentials_ok
+    if ctl.cfg.gmail_token_ok
+      gmail_detail = "Credentials & Gmail token ready"
+    else
+      gmail_detail = "Client JSON found — OAuth sign-in will run on next start"
+
+  mut br_detail = "Configure Brave/Chrome/Chromium executable"
+  if ctl.cfg.browser_ok
+    if ctl.cfg.browser_profile_ok
+      br_detail = "${ctl.cfg.browser} (logged in)"
+    else
+      br_detail = "${ctl.cfg.browser} (login required)"
+
+  mut backup_title = "Backblaze B2 & Restic"
+  mut backup_ok = ctl.cfg.restic_configured and ctl.cfg.b2_secrets_ok and ctl.cfg.restic_password_ok
+  mut backup_warn = ctl.cfg.restic_configured and (not backup_ok)
+  mut backup_detail = "Optional — link a Cairn repo or B2 bucket"
+  if ctl.cairn.using_cairn
+    backup_title = "Cairn Backup Manager"
+    backup_ok = true
+    backup_warn = false
+    backup_detail = "Repo: ${ctl.cairn.repo_name}  ·  Plan: ${ctl.cairn.plan_name}"
+  elif ctl.cfg.restic_configured
+    mut b2_note = " · B2 keys needed"
+    if ctl.cfg.b2_secrets_ok
+      b2_note = " · B2 keys stored"
+    backup_detail = "${ctl.cfg.restic_repo}${b2_note}"
+
+  mut latch_detail = "Not detected on PATH (manual password entry available)"
+  if ctl.cfg.latch_ready
+    latch_detail = "Detected — Google re-auth prompt can open Latch directly"
+
+  sr_card = ui.Card pad=12 spacing=6 radius=12 bg=th.card_bg border=th.card_border children=[
+    _readiness_row ctl.cfg.gmail_ready (ctl.cfg.credentials_ok and not ctl.cfg.gmail_token_ok) "Gmail API OAuth" gmail_detail th,
+    ui.Divider,
+    _readiness_row ctl.cfg.browser_ready (ctl.cfg.browser_ok and not ctl.cfg.browser_profile_ok) "Browser Profile" br_detail th,
+    ui.Divider,
+    _readiness_row backup_ok backup_warn backup_title backup_detail th,
+    ui.Divider,
+    _readiness_row ctl.cfg.latch_ready false "Latch Password Manager" latch_detail th
+  ]
+  items.push sr_hdr
+  items.push sr_card
+
+  ## Recent Runs
+  rr_hdr = ui.Row spacing=8 height=22 children=[
+    ui.Label "Recent Runs" size=15 bold=true flex=1 height=22 fg=th.fg,
+    ui.Label "Live Output" size=13 bold=false width=84 height=20 align=2 fg=th.fg action="nav:log"
+  ]
+  mut rr_kids: Array[ui.El] = []
+  if ctl.cfg.runs.is_empty
+    rr_kids.push (ui.Label "No GUI runs recorded yet." size=12 fg=th.fg_muted height=34 align=1)
+  else
+    mut ri: i64 = 0
+    for run in ctl.cfg.runs
+      if ri > 0
+        rr_kids.push ui.Divider
+      mut dot_c = ui.rgb 130 132 138
+      mut sum_c = ui.rgb 220 222 228
+      if not th.dark
+        sum_c = th.fg
+      if run.status == "success"
+        dot_c = th.green
+      elif run.status == "error"
+        dot_c = th.danger
+        sum_c = th.danger
+      rr_kids.push (ui.Row spacing=10 height=26 children=[
+        ui.Button "" width=8 height=8 radius=4 has_bg=true bg=dot_c action="",
+        ui.Label run.kind size=12 bold=true width=64 height=20 fg=th.fg,
+        ui.Label run.summary size=12 bold=false flex=1 height=20 fg=sum_c,
+        ui.Label run.ago size=12 bold=false width=60 height=20 align=2 fg=th.fg_muted
+      ])
+      ri += 1
+  rr_card = ui.Card pad=12 spacing=6 radius=12 bg=th.card_bg border=th.card_border children=rr_kids
+  items.push rr_hdr
+  items.push rr_card
+
+  ui.Scroll scroll_y=scroll_y pad=22 spacing=14 flex=1 children=items

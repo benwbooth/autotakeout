@@ -1,0 +1,28 @@
+## Direct 1-to-1 port of autotakeout/qml/PruneSheet.qml
+import ui
+import controller
+import ui_theme
+
+def qml_prune_sheet ctl:controller.AutotakeoutController th:ui_theme.AutotakeoutTheme -> ui.El
+  mut bdr = th.card_border
+  if ctl.focused_field == "prune_keep"
+    bdr = th.accent
+
+  ui.Card pad=20 spacing=12 width=460 height=210 radius=14 bg=th.glass_bg border=th.glass_border children=[
+    ui.Row spacing=8 height=26 children=[
+      ui.Label "Prune Old Snapshots" size=17 bold=true height=24 flex=1 fg=th.fg,
+      ui.Icon "window-close-symbolic|window-close" width=24 height=24 fg=th.fg_muted action="sheet:close"
+    ],
+    ui.WrapLabel "Keep the most recent N autotakeout snapshots and reclaim space from older snapshots in your restic repository." size=12 fg=th.fg_muted,
+    ui.Row spacing=10 height=32 children=[
+      ui.Label "Snapshots to keep (--keep-last):" size=13 bold=true flex=1 height=20 fg=th.fg,
+      ui.TextField text=ctl.prune_keep placeholder="1" focused=(ctl.focused_field == "prune_keep") width=68 action="focus:prune_keep"
+    ],
+    ui.Spacer 1,
+    ui.Row spacing=8 height=30 children=[
+      ui.Spacer 1,
+      ui.Button "Cancel" width=82 height=28 pad=10 radius=14 action="sheet:close",
+      ui.Button "Dry Run Preview" width=130 height=28 pad=10 radius=14 action="snap:prune_dry",
+      ui.Button "Prune Now" width=102 height=28 pad=10 radius=14 has_bg=true bg=(ui.rgba 255 69 58 220) has_fg=true fg=(ui.rgb 255 255 255) action="snap:prune_now"
+    ]
+  ]

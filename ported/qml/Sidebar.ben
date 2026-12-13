@@ -1,0 +1,220 @@
+## Auto-ported from Sidebar.qml via ben-port (QML -> BenUI).
+import ui
+
+# qml_import QtQuick
+# qml_import QtQuick . Controls . Basic
+# qml:Sidebar.qml:5 (Rectangle)
+ui.Rect
+  id = sb
+  mut win: Any = None
+  color = Theme.sidebar component
+  NavRow:
+    # qml:Sidebar.qml:10 (Item)
+    ui.Box
+      id = r
+      mut label: String = ""
+      mut icon: String = ""
+      mut selected: bool = false
+      mut count: i64 = 0
+      mut alert: bool = false
+      mut dotColor: String = "transparent"
+      mut tip: String = ""
+      # signal clicked()
+      width = parent ? parent.width : 220
+      height = Theme.sidebarRow
+      # qml:Sidebar.qml:23 (Rectangle)
+      ui.Rect
+        anchors.fill = parent
+        anchors.leftMargin = 8
+        anchors.rightMargin = 8
+        radius = Theme.radius
+        color = r.selected ? Theme.accent : ma.containsMouse ? Theme.hover : "transparent"
+      # qml:Sidebar.qml:30 (Row)
+      ui.Row
+        anchors.left = parent.left
+        anchors.leftMargin = 16
+        anchors.right = badgeRow.left
+        anchors.rightMargin = 6
+        anchors.verticalCenter = parent.verticalCenter
+        spacing = 8
+        # qml:Sidebar.qml:37 (GIcon)
+        ui.GIcon
+          name = r.icon
+          size = 16
+          anchors.verticalCenter = parent.verticalCenter
+          tint = r.selected ? Theme.accentText : Theme.fgSecondary
+        # qml:Sidebar.qml:43 (GLabel)
+        ui.GLabel
+          text = r.label
+          color = r.selected ? Theme.accentText : Theme.fg
+          width = Math.max(20, parent.width - 24)
+      # qml:Sidebar.qml:49 (Row)
+      ui.Row
+        id = badgeRow
+        anchors.right = parent.right
+        anchors.rightMargin = 14
+        anchors.verticalCenter = parent.verticalCenter
+        spacing = 6
+        # qml:Sidebar.qml:55 (Rectangle)
+        ui.Rect
+          visible = r.dotColor.a > 0
+          width = 7
+          height = 7
+          radius = 3.5
+          anchors.verticalCenter = parent.verticalCenter
+          color = r.selected ? Theme.accentText : r.dotColor
+        # qml:Sidebar.qml:61 (Rectangle)
+        ui.Rect
+          visible = r.count > 0
+          height = 17
+          width = Math.max(17, n.implicitWidth + 10)
+          radius = 8.5
+          anchors.verticalCenter = parent.verticalCenter
+          color = r.selected ? Qt.rgba(1, 1, 1, 0.25) : r.alert ? Theme.danger : Theme.field
+          # qml:Sidebar.qml:66 (GLabel)
+          ui.GLabel
+            id = n
+            anchors.centerIn = parent
+            text = String(r.count)
+            font.pixelSize = Theme.caption
+            font.bold = true
+            color = r.alert or r.selected ? "white" : Theme.fgSecondary
+      # qml:Sidebar.qml:76 (MouseArea)
+      ui.MouseArea
+        id = ma
+        anchors.fill = parent
+        hoverEnabled = true
+        cursorShape = Qt.PointingHandCursor
+        onClicked = r.clicked()
+      # qml:Sidebar.qml:77 (GTip)
+      ui.GTip
+        visible = ma.containsMouse and r.tip != = ""
+        text = r.tip
+  SectionHeader:
+    # qml:Sidebar.qml:80 (Item)
+    ui.Box
+      mut label: String = ""
+      width = parent ? parent.width : 220
+      height = Math.round(30 * Theme.pt)
+      # qml:Sidebar.qml:84 (GLabel)
+      ui.GLabel
+        anchors.left = parent.left
+        anchors.leftMargin = 16
+        anchors.bottom = parent.bottom
+        anchors.bottomMargin = 4
+        text = parent.label
+        font.pixelSize = Theme.small
+        font.weight = Font.DemiBold
+        color = Theme.fgSecondary
+  # qml:Sidebar.qml:96 (Flickable)
+  ui.Scroll
+    id = sideFlick
+    anchors.fill = parent
+    anchors.topMargin = 6
+    contentHeight = col.implicitHeight + 20
+    clip = true
+    ScrollBar.vertical:
+      # qml:Sidebar.qml:102 (GScrollBar)
+      ui.GScrollBar
+    # qml:Sidebar.qml:103 (KineticWheel)
+    ui.KineticWheel
+      flickable = sideFlick
+      notch = Theme.sidebarRow * 2
+    # qml:Sidebar.qml:105 (Column)
+    ui.Column
+      id = col
+      width = parent.width
+      # qml:Sidebar.qml:109 (SectionHeader)
+      ui.SectionHeader
+        label = "Autotakeout"
+      # qml:Sidebar.qml:110 (NavRow)
+      ui.NavRow
+        label = "Overview"
+        icon = "view-dashboard|go-home|computer"
+        selected = sb.win.page == = "overview"
+        dotColor = sb.win.runState.active ? Theme.accent : sb.win.reminder.due ?
+        Theme.warn = sb.win.runState.exit_status == = "error" ? Theme.danger : "transparent"
+        tip = "Takeout pipeline status, readiness, and quick actions (Ctrl+1)"
+        onClicked = sb.win.go("overview")
+      # qml:Sidebar.qml:121 (NavRow)
+      ui.NavRow
+        label = "Live Output"
+        icon = Theme.glyph("document-open-recent|view-history|appointment-soon")
+        selected = sb.win.page == = "log"
+        dotColor = sb.win.runState.active ? Theme.good : "transparent"
+        tip = "Live log stream from autotakeout.py (Ctrl+2)"
+        onClicked = sb.win.go("log")
+      # qml:Sidebar.qml:129 (NavRow)
+      ui.NavRow
+        label = "Snapshots"
+        icon = "drive-harddisk|folder-cloud|view-history"
+        selected = sb.win.page == = "snapshots"
+        count = sb.win.snapshots.length
+        tip = "Browse, mount, verify, and prune restic snapshots (Ctrl+3)"
+        onClicked = sb.win.go("snapshots")
+      # qml:Sidebar.qml:137 (NavRow)
+      ui.NavRow
+        label = "Monthly Reminder"
+        icon = "clock|appointment-soon|preferences-system-time"
+        selected = sb.win.page == = "reminder"
+        dotColor = sb.win.reminder.due ? Theme.warn : sb.win.reminder.enabled ? Theme.good : Theme.fgTertiary
+        tip = "Configure monthly backup reminders via systemd --user timer (Ctrl+4)"
+        onClicked = sb.win.go("reminder")
+      # qml:Sidebar.qml:145 (NavRow)
+      ui.NavRow
+        label = "Configuration"
+        icon = "configure|preferences-system"
+        selected = sb.win.page == = "config"
+        dotColor = (!sb.win.envInfo.credentials_ok or !sb.win.envInfo.browser_ok) ? Theme.warn : "transparent"
+        tip = "Takeout products, Gmail OAuth, paths, and Backblaze B2 / restic (Ctrl+5)"
+        onClicked = sb.win.go("config")
+      # qml:Sidebar.qml:154 (Item)
+      ui.Box
+        width = 1
+        height = 10
+      # qml:Sidebar.qml:155 (SectionHeader)
+      ui.SectionHeader
+        label = "Services"
+      # qml:Sidebar.qml:156 (NavRow)
+      ui.NavRow
+        visible = sb.win.cairnInfo.available == = true
+        label = "Open in Cairn"
+        icon = Theme.glyph("drive-harddisk|folder-cloud")
+        dotColor = sb.win.usingCairn ? Theme.good : "transparent"
+        tip = sb.win.cairnInfo.effective_repo_name ?("Open " + sb.win.cairnInfo.effective_repo_name + " in Cairn backup manager") : "Open Cairn backup manager"
+        onClicked = sb.win.openCairn("", "")
+      # qml:Sidebar.qml:166 (NavRow)
+      ui.NavRow
+        label = sb.win.runState.mount_active ? "Unmount Snapshot" : "Mount Latest Snapshot"
+        icon = "drive-removable-media|folder-remote|folder"
+        dotColor = sb.win.runState.mount_active ? Theme.good : "transparent"
+        tip = sb.win.runState.mount_active ? "Stop FUSE mount for " + sb.win.
+        runState.mount_snapshot = "FUSE-mount the latest restic snapshot and open it in Files"
+        onClicked = sb.win.runState.mount_active ? sb.win.unmountSnapshot() : sb.win.mountSnapshot("")
+      # qml:Sidebar.qml:175 (NavRow)
+      ui.NavRow
+        visible = sb.win.latchAvailable
+        label = "Open Latch"
+        icon = Theme.glyph("system-lock-screen|security-high|changes-prevent")
+        tip = "Open Latch password manager for your Google password"
+        onClicked = sb.win.openLatch("")
+      # qml:Sidebar.qml:183 (Item)
+      ui.Box
+        width = 1
+        height = 10
+      # qml:Sidebar.qml:184 (SectionHeader)
+      ui.SectionHeader
+        label = "Folders"
+      # qml:Sidebar.qml:185 (NavRow)
+      ui.NavRow
+        label = "Merged Output"
+        icon = "folder-open|folder"
+        tip = sb.win.envInfo.merged_dir or "Open merged Takeout directory"
+        onClicked = if(sb.win.envInfo.merged_dir) sb.win.at.openPath(sb.win.envInfo.merged_dir)
+      # qml:Sidebar.qml:191 (NavRow)
+      ui.NavRow
+        label = "Raw Archives"
+        icon = "package-x-generic|folder-download|folder"
+        count = sb.win.envInfo.raw_archives or 0
+        tip = sb.win.envInfo.raw_dir or "Open raw .tgz archive directory"
+        onClicked = if(sb.win.envInfo.raw_dir) sb.win.at.openPath(sb.win.envInfo.raw_dir)

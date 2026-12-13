@@ -1,0 +1,107 @@
+## Direct 1-to-1 port of autotakeout/qml/SnapshotsView.qml
+import ui
+import controller
+import ui_theme
+
+def qml_snapshots_view ctl:controller.AutotakeoutController scroll_y:i64 th:ui_theme.AutotakeoutTheme -> ui.El
+  mut repo_sub = ctl.cfg.restic_repo
+  if ctl.cairn.using_cairn
+    repo_sub = "Cairn · ${ctl.cairn.repo_name} (${ctl.cairn.effective_repo_uri})"
+  elif repo_sub.is_empty
+    repo_sub = "Link a Cairn repository or restic repo in Configuration"
+
+  mut refresh_lbl = "Refresh"
+  if ctl.snapshots_loading
+    refresh_lbl = "Loading…"
+
+  hdr = ui.Row spacing=8 height=46 children=[
+    ui.Column spacing=2 flex=1 children=[
+      ui.Label "Restic Snapshots" size=22 bold=true height=26 fg=th.fg,
+      ui.Label repo_sub size=12 height=16 fg=th.fg_muted
+    ],
+    ui.Checkbox "All tags" checked=ctl.show_all_tags action="snap:toggle_all",
+    ui.Button refresh_lbl width=82 height=28 pad=10 radius=14 enabled=(not ctl.snapshots_loading) action="snap:refresh",
+    ui.Button "Prune Old…" width=112 height=28 pad=10 radius=14 enabled=(not ctl.runner.running) action="sheet:open:prune",
+    ui.Button "Verify Backup" width=116 height=28 pad=10 radius=14 primary=true enabled=(not ctl.runner.running) action="action:verify"
+  ]
+
+  mut mount_dot = ui.rgb 130 132 138
+  mut mount_sub = "Mount snapshot in Files"
+  mut mount_btn_lbl = "Mount"
+  mut mount_btn_bg = ui.rgb 56 58 62
+  if ctl.runner.mount_active
+    mount_dot = th.green
+    mount_sub = "Mounted: ${ctl.runner.mount_snap_id}"
+    mount_btn_lbl = "Unmount"
+    mount_btn_bg = ui.rgba 255 69 58 220
+
+  mount_card = ui.Card pad=14 spacing=8 flex=1 height=74 radius=12 bg=th.card_bg border=th.card_border children=[
+    ui.Row spacing=10 height=44 children=[
+      ui.Button "" width=9 height=9 radius=5 has_bg=true bg=mount_dot action="",
+      ui.Column spacing=2 flex=1 children=[
+        ui.Label "FUSE Snapshot Mount" size=13 bold=true height=18 fg=th.fg,
+        ui.Label mount_sub size=12 height=16 fg=th.fg_muted
+      ],
+      ui.Button mount_btn_lbl width=84 height=28 pad=10 radius=14 has_bg=true bg=mount_btn_bg has_fg=true fg=th.fg action="action:mount"
+    ]
+  ]
+
+  mut cairn_dot = ui.rgb 130 132 138
+  mut cairn_sub = "Browse snapshots & restore"
+  if ctl.cairn.using_cairn
+    cairn_dot = th.green
+    cairn_sub = "${ctl.cairn.repo_name} · ${ctl.cairn.plan_name}"
+
+  mut cairn_row_kids: Array[ui.El] = [
+    ui.Button "" width=9 height=9 radius=5 has_bg=true bg=cairn_dot action="",
+    ui.Column spacing=2 flex=1 children=[
+      ui.Label "Cairn Backup Manager" size=13 bold=true height=18 fg=th.fg,
+      ui.Label cairn_sub size=12 height=16 fg=th.fg_muted
+    ]
+  ]
+  if ctl.cairn.using_cairn and ctl.cairn.effective_plan_id.is_empty
+    cairn_row_kids.push (ui.Button "Link Plan" width=88 height=28 pad=10 radius=14 action="action:link_plan")
+  cairn_row_kids.push (ui.Button "Open Cairn" width=102 height=28 pad=10 radius=14 primary=true enabled=ctl.cairn.available action="action:open_cairn")
+
+  cairn_card = ui.Card pad=14 spacing=8 flex=1 height=74 radius=12 bg=th.card_bg border=th.card_border children=[
+    ui.Row spacing=10 height=44 children=cairn_row_kids
+  ]
+
+  services_row = ui.Row spacing=12 height=74 children=[mount_card, cairn_card]
+
+  mut list_kids: Array[ui.El] = []
+  if ctl.snapshots.is_empty
+    list_kids.push (ui.Label "No snapshots loaded yet." size=13 height=22 align=1 fg=th.fg_muted)
+    list_kids.push (ui.Row spacing=0 height=32 children=[
+      ui.Spacer 1,
+      ui.Button "Load Snapshots" width=136 height=28 pad=12 radius=14 action="snap:refresh",
+      ui.Spacer 1
+    ])
+  else
+    mut si: i64 = 0
+    for snap in ctl.snapshots
+      if si > 0
+        list_kids.push ui.Divider
+      selected = ctl.selected_snap_id == snap.short_id
+      mut row_bg = ui.rgba 0 0 0 0
+      mut has_rbg = false
+      if selected
+        row_bg = ui.rgba 10 132 255 40
+        has_rbg = true
+      list_kids.push (ui.Row spacing=12 pad=6 height=46 radius=8 has_bg=has_rbg bg=row_bg action="snap:select:${snap.short_id}" children=[
+        ui.Label snap.short_id size=13 bold=true mono=true width=76 height=20 fg=th.accent,
+        ui.Column spacing=2 flex=1 children=[
+          ui.Label "${snap.time} · ${snap.hostname}" size=13 bold=true height=18 fg=th.fg,
+          ui.Label "${snap.paths_str} [${snap.tags_str}]" size=11 height=16 fg=th.fg_muted
+        ],
+        ui.Button "Mount" width=76 height=28 pad=10 radius=14 enabled=(not ctl.runner.mount_active) action="snap:mount:${snap.short_id}"
+      ])
+      si += 1
+
+  snap_card = ui.Card pad=14 spacing=6 radius=12 bg=th.card_bg border=th.card_border children=list_kids
+
+  ui.Scroll scroll_y=scroll_y pad=22 spacing=14 flex=1 children=[
+    hdr,
+    services_row,
+    snap_card
+  ]

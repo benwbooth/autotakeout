@@ -1,0 +1,104 @@
+## Auto-ported from LogView.qml via ben-port (QML -> BenUI).
+import ui
+
+# qml_import QtQuick
+# qml_import QtQuick . Controls . Basic
+# qml_import QtQuick . Layouts
+# qml:LogView.qml:6 (Item)
+ui.Box
+  id = lv
+  mut win: Any = None
+  mut autoScroll: bool = true
+  # qml:LogView.qml:11 (ColumnLayout)
+  ui.Column
+    anchors.fill = parent
+    anchors.margins = 20
+    spacing = 12
+    # qml:LogView.qml:16 (RowLayout)
+    ui.Row
+      Layout.fillWidth = true
+      spacing = 8
+      # qml:LogView.qml:19 (ColumnLayout)
+      ui.Column
+        Layout.fillWidth = true
+        spacing = 2
+        # qml:LogView.qml:22 (GLabel)
+        ui.GLabel
+          text = "Live Output"
+          font.pixelSize = Theme.large
+          font.weight = Font.DemiBold
+        # qml:LogView.qml:27 (GLabel)
+        ui.GLabel
+          font.pixelSize = Theme.small
+          color = Theme.fgSecondary
+          text = lv.win.runState.active ?(lv.win.runState.phase_detail or lv.win.runState.label or "Running…") :(lv.win.runState.exit_status ?("Last status: " + lv.win.runState.exit_status) : "No active run")
+      # qml:LogView.qml:35 (GCheck)
+      ui.GCheck
+        text = "Auto-scroll"
+        checked = lv.autoScroll
+        onToggled = lv.autoScroll = checked
+      # qml:LogView.qml:40 (PushButton)
+      ui.PushButton
+        visible = lv.win.runState.waiting_email == = true
+        text = "Check Gmail Now"
+        primary = true
+        onClicked = lv.win.checkGmailNow()
+      # qml:LogView.qml:46 (PushButton)
+      ui.PushButton
+        text = "Copy Log"
+        enabled = lv.win.at.logText.length > 0
+        onClicked = { lv.win.at.copyText(lv.win.at.logText) lv.win.toast.show("Copied log to clipboard") }
+      # qml:LogView.qml:54 (PushButton)
+      ui.PushButton
+        text = "Clear"
+        enabled = lv.win.at.logText.length > 0
+        onClicked = lv.win.api("clear_log", { }
+        =>:
+      # qml:LogView.qml:59 (PushButton)
+      ui.PushButton
+        visible = lv.win.runState.active == = true
+        text = "Stop"
+        destructive = true
+        onClicked = lv.win.stopRun()
+      # qml:LogView.qml:65 (PushButton)
+      ui.PushButton
+        visible = !lv.win.runState.active
+        text = lv.win.startLabel
+        primary = true
+        onClicked = lv.win.startTakeout({ }
+    # qml:LogView.qml:73 (Rectangle)
+    ui.Rect
+      Layout.fillWidth = true
+      Layout.fillHeight = true
+      radius = Theme.glassRadius
+      color = Theme.dark ? "#151517" : "#f5f5f7"
+      border.color = Theme.separator
+      # qml:LogView.qml:80 (Flickable)
+      ui.Scroll
+        id = logFlick
+        anchors.fill = parent
+        anchors.margins = 12
+        contentWidth = width
+        contentHeight = logArea.implicitHeight + 16
+        clip = true
+        ScrollBar.vertical:
+          # qml:LogView.qml:87 (GScrollBar)
+          ui.GScrollBar
+        # qml:LogView.qml:88 (KineticWheel)
+        ui.KineticWheel
+          flickable = logFlick
+        # qml:LogView.qml:90 (TextEdit)
+        ui.TextEdit
+          id = logArea
+          width = logFlick.width - 10
+          readOnly = true
+          selectByMouse = true
+          wrapMode = TextEdit.WrapAnywhere
+          renderType = Text.NativeRendering
+          font.family = Theme.mono
+          font.pixelSize = Theme.small
+          color = Theme.fg
+          selectionColor = Theme.accent
+          selectedTextColor = Theme.accentText
+          text = lv.win.at.logText or "Ready. Click \"Start Takeout Run\" to begin watching Gmail and downloading your Google Takeout archives."
+          onTextChanged = { if(lv.autoScroll) { Qt.callLater(() => { logFlick.contentY = Math.max(0, logFlick.contentHeight - logFlick.height) }) } }

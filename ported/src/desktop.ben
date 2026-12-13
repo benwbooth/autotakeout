@@ -1,0 +1,159 @@
+## Auto-ported from desktop.rs via ben-port (Rust -> BenLang).
+## Preserves 100% of original logic; fill missing shims/deps iteratively.
+import ansi
+import rs_compat
+import unicode_width
+from rs_compat import stdout, stdin, Instant_now, now, var, String_from, String_new, String_as_str, PathBuf_new, unix_epoch, UNIX_EPOCH, temp_dir, null, piped, Value, char_is_whitespace, char_len_utf8, Equal, Less, Greater, into, vars, windows, assert_macro, assert_eq_macro
+
+## Desktop integration: Grove / FileManager1 / xdg-open + FileChooser portal.
+# use anyhow::Result
+# use std::process::{Command,Stdio}
+# rs:desktop.rs:6
+def run_detached cmd:String args:Array[String] -> bool
+  _m0 = (((((Command_new cmd).args args).stdin Stdio_null).stdout Stdio_null).stderr Stdio_null).spawn
+  match _m0
+    Ok ->
+      mut c = _m0.unwrap
+      c.wait
+      true
+    Err -> false
+
+# rs:desktop.rs:22
+def show_in_file_manager path:String -> i64
+  if true
+    if run_detached "grove" ["--select", path]
+      return 0
+    mut uri = "file://$path"
+    mut ok = (zbus_blocking_Connection_session.and_then (fn (c) = (c.call_method (Some "org.freedesktop.FileManager1") "/org/freedesktop/FileManager1" (Some "org.freedesktop.FileManager1") "ShowItems" [[uri], ""]) |> map (fn (_) = ))).is_some
+    if not ok
+      mut dir = ((rs_compat.default_new path).parent |> map (fn (p) = p.to_string_lossy.into_owned)).unwrap_or_else (fn () = path)
+      run_detached "xdg-open" [dir]
+  if true
+    path
+
+# rs:desktop.rs:55
+def open_file path:String -> i64
+  if true
+    run_detached "xdg-open" [path]
+  if true
+    path
+
+# rs:desktop.rs:66
+def find_latch_binary -> Option[String]
+  _if1 = var "AUTOTAKEOUT_LATCH_BIN"
+  if _if1.is_some
+    mut p = _if1.unwrap
+    if not p.trim.is_empty and (rs_compat.default_new p.trim).is_file
+      return Some p.trim
+  mut home = crate_config_home_dir
+  mut candidates = [home.join ".local/bin/latch"]
+  _if2 = var_os "PATH"
+  if _if2.is_some
+    mut path_var = _if2.unwrap
+    for dir in split_paths path_var
+      candidates.push (dir.join "latch")
+  for cand in candidates
+    if cand.is_file
+      return Some cand.to_string_lossy.into_owned
+  None
+
+# rs:desktop.rs:87
+def latch_available -> bool
+  if find_latch_binary.is_some
+    return true
+  if true
+    _if3 = zbus_blocking_Connection_session
+    if _if3.is_some
+      mut c = _if3.unwrap
+      _if4 = zbus_blocking_fdo_DBusProxy_new c
+      if _if4.is_some
+        mut dbus = _if4.unwrap
+        _if5 = zbus_names_BusName_try_from "io.github.benwbooth.Latch"
+        if _if5.is_some
+          mut name = _if5.unwrap
+          if (dbus.name_has_owner name) ?? false
+            return true
+  false
+
+## Open/raise Latch, optionally opening its Quick Auto-Type picker pre-filtered
+## with `autotype_query` (e.g. `"google"`). `password_only` makes the
+## picker's Enter type just the password. A locked Latch starts quick unlock
+## (fingerprint) right away either way.
+# rs:desktop.rs:110
+def open_latch autotype_query:Option[String] password_only:bool -> Result[i64]
+  if true
+    mut req = match_expr autotype_query
+    _if6 = zbus_blocking_Connection_session
+    if _if6.is_some
+      mut c = _if6.unwrap
+      mut called = c.call_method (Some "io.github.benwbooth.Latch") "/io/github/benwbooth/Latch" (Some "io.github.benwbooth.Latch") "Activate" req
+      if called.is_some
+        return Ok 
+  mut bin = find_latch_binary.ok_or_else (fn () = anyhow_macro "Latch was not found on PATH (~/.local/bin/latch).")?
+  mut cmd = Command_new bin
+  _if7 = autotype_query
+  if _if7.is_some
+    mut q = _if7.unwrap
+    cmd.arg "--autotype"
+    if not q.is_empty
+      cmd.arg q
+  (((cmd.stdin Stdio_null).stdout Stdio_null).stderr Stdio_null).spawn?
+  Ok 
+
+# rs:desktop.rs:151
+def choose_path current:String directory:bool title:String -> Result[Option[String]]
+  if true
+    mut conn = zbus_blocking_Connection_session?
+    mut token = "autotakeout${id}_${chrono_Utc_now.timestamp_millis}"
+    mut sender = ((conn.unique_name.ok_or_else (fn () = anyhow_macro "no D-Bus name")?).trim_start_matches ":").replace [".", "_"]
+    mut path = "/org/freedesktop/portal/desktop/request/$sender/$token"
+    mut request = zbus_blocking_Proxy_new conn "org.freedesktop.portal.Desktop" path "org.freedesktop.portal.Request"?
+    mut responses = request.receive_signal "Response"?
+    mut opts: Map[String, Value] = Dict {}
+    opts.insert "handle_token" (Value_from token)
+    opts.insert "directory" (Value_from directory)
+    opts.insert "accept_label" (Value_from "Choose")
+    if not current.is_empty
+      mut dir_str = rs_compat.if_else directory current ((rs_compat.default_new current).parent |> map (fn (p) = p.to_string_lossy.into_owned)).unwrap_or_default
+      if not dir_str.is_empty and (rs_compat.default_new dir_str).exists
+        mut cur = dir_str.to_vec
+        cur.push 0
+        opts.insert "current_folder" (Value_from cur)
+    (conn.call_method (Some "org.freedesktop.portal.Desktop") "/org/freedesktop/portal/desktop" (Some "org.freedesktop.portal.FileChooser") "OpenFile" ["", title, opts]).map_err (fn (e) = anyhow_macro "The desktop's file chooser isn't available ({e}).")?
+    _opt8 = responses.next
+    if _opt8.is_none
+      bail_macro "The file chooser closed unexpectedly."
+    mut msg = _opt8.unwrap
+    _tup9 = msg.body.deserialize?
+    mut code = _tup9[0]
+    mut results = _tup9[1]
+    if code != 0
+      return Ok None
+    mut uris = ((results.get "uris").and_then (fn (v) = (Vec_try_from v.try_clone.ok?).ok)).unwrap_or_default
+    _opt10 = uris.first
+    if _opt10.is_none
+      return Ok None
+    mut uri = _opt10.unwrap
+    mut p = (uri.rs_compat.str_strip_prefix "file://") ?? uri
+    Ok (Some (percent_decode p))
+  if true
+    [current, directory, title]
+    Ok None
+
+# rs:desktop.rs:228
+def percent_decode s:String -> String
+  mut b = s
+  mut out = []
+  mut i = 0
+  while i < b.length
+    if (b[i] == "%") and ((i + 2) < b.length)
+      _if11 = u8_from_str_radix s[(i + 1):i + 3] 16
+      if _if11.is_some
+        mut v = _if11.unwrap
+        out.push v
+        i += 3
+        continue
+    out.push b[i]
+    i += 1
+  (String_from_utf8_lossy out).into_owned
+

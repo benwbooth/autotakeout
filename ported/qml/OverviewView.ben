@@ -1,0 +1,591 @@
+## Auto-ported from OverviewView.qml via ben-port (QML -> BenUI).
+import ui
+
+# qml_import QtQuick
+# qml_import QtQuick . Controls . Basic
+# qml_import QtQuick . Layouts
+# qml:OverviewView.qml:7 (Item)
+ui.Box
+  id = ov
+  mut win: Any = None
+  mut nowSecs: i64 = Math.floor(Date.now() / 1000)
+  # qml:OverviewView.qml:12 (Timer)
+  ui.Timer
+    interval = 1000
+    running = ov.visible and ov.win.runState.waiting_email == = true
+    repeat = true
+    onTriggered = ov.nowSecs = Math.floor(Date.now() / 1000)
+  # qml:OverviewView.qml:19
+  def phaseIndex p:Any -> Any
+    { if(p == = "b2") return 0 if(p == = "gmail") return 1 if(p == = "browser" or p == = "creating_export") return 2 if(p == = "checking_email" or p == = "waiting_email" or p == = "resolving") return 3 if(p == = "downloading") return 4 if(p == = "extracting") return 5 if(p == = "backup" or p == = "verifying" or p == = "complete") return 6 return 0 }
+  # qml:OverviewView.qml:30
+  def fmtLastBackup -> Any
+    { if(!ov.win.envInfo.effective_last_completed_at) return "Never" const d = ov.win.reminder.days_since_last if(d == = 0) return "Today" if(d == = 1) return "1d ago" if(d != = null and d != = undefined) return d + "d ago" return Theme.fmtRelTime(ov.win.envInfo.effective_last_completed_at * 1000) }
+  # qml:OverviewView.qml:39
+  def fmtCountdown targetUnix:Any -> Any
+    { if(!targetUnix or targetUnix <= 0) return "" const rem = Math.max(0, targetUnix - ov.nowSecs) const m = Math.floor(rem / 60) const s = rem % 60 return m + "m " +(s < 10 ? "0" : "") + s + "s" }
+  # qml:OverviewView.qml:47 (Flickable)
+  ui.Scroll
+    id = flick
+    anchors.fill = parent
+    contentWidth = width
+    contentHeight = body.implicitHeight + 36
+    clip = true
+    ScrollBar.vertical:
+      # qml:OverviewView.qml:53 (GScrollBar)
+      ui.GScrollBar
+    # qml:OverviewView.qml:54 (KineticWheel)
+    ui.KineticWheel
+      flickable = flick
+    # qml:OverviewView.qml:56 (ColumnLayout)
+    ui.Column
+      id = body
+      x = 24
+      y = 18
+      width = Math.max(360, flick.width - 48)
+      spacing = 18
+      # qml:OverviewView.qml:63 (RowLayout)
+      ui.Row
+        Layout.fillWidth = true
+        spacing = 10
+        # qml:OverviewView.qml:66 (ColumnLayout)
+        ui.Column
+          Layout.fillWidth = true
+          spacing = 2
+          # qml:OverviewView.qml:69 (GLabel)
+          ui.GLabel
+            text = "Overview"
+            font.pixelSize = Theme.large
+            font.weight = Font.DemiBold
+          # qml:OverviewView.qml:74 (GLabel)
+          ui.GLabel
+            color = Theme.fgSecondary
+            font.pixelSize = Theme.small
+            text = { const prods =(ov.win.cfg.products or[]).join(", ") or "Google Photos, Mail, Drive" const target = ov.win.usingCairn ?("Cairn · " +(ov.win.cairnInfo.effective_repo_name or ov.win.cairnInfo.effective_repo_id)) :(ov.win.cfg.restic_repo or ov.win.cfg.b2_bucket or "No restic repo configured") return prods + "  ·  " + target }
+        # qml:OverviewView.qml:86 (PushButton)
+        ui.PushButton
+          visible = !ov.win.runState.active
+          text = "Custom Run…"
+          tip = "Start a Takeout run with custom flags (new export, force login, skip restic…)"
+          onClicked = ov.win.openRunOptions()
+        # qml:OverviewView.qml:92 (PushButton)
+        ui.PushButton
+          visible = !ov.win.runState.active
+          text = ov.win.startLabel
+          primary = true
+          tip = ov.win.runState.resumable ? "Continue the stopped Takeout run where it left off: archives already downloaded are kept" : "Check Gmail, create/wait for Takeout export, download, merge, and back up to restic"
+          onClicked = ov.win.startTakeout({ }
+        # qml:OverviewView.qml:99 (PushButton)
+        ui.PushButton
+          visible = ov.win.runState.active == = true
+          text = "Hide to Tray"
+          tip = "Keep Autotakeout running in the system tray while waiting for your email"
+          onClicked = ov.win.hideToTray()
+        # qml:OverviewView.qml:105 (PushButton)
+        ui.PushButton
+          visible = ov.win.runState.active == = true
+          text = "Stop Run"
+          destructive = true
+          tip = "Gracefully stop the running Autotakeout operation"
+          onClicked = ov.win.stopRun()
+      # qml:OverviewView.qml:115 (Rectangle)
+      ui.Rect
+        visible = ov.win.reminder.due == = true and !ov.win.runState.active
+        Layout.fillWidth = true
+        implicitHeight = remRow.implicitHeight + 24
+        radius = Theme.glassRadius
+        color = Qt.rgba(Theme.warn.r, Theme.warn.g, Theme.warn.b, Theme.dark ? 0.14 : 0.12)
+        border.color = Qt.rgba(Theme.warn.r, Theme.warn.g, Theme.warn.b, 0.45)
+        # qml:OverviewView.qml:123 (RowLayout)
+        ui.Row
+          id = remRow
+          anchors.fill = parent
+          anchors.margins = 14
+          spacing = 12
+          # qml:OverviewView.qml:128 (GIcon)
+          ui.GIcon
+            name = "appointment-soon|clock"
+            size = 22
+            tint = Theme.warn
+          # qml:OverviewView.qml:129 (ColumnLayout)
+          ui.Column
+            Layout.fillWidth = true
+            spacing = 2
+            # qml:OverviewView.qml:132 (GLabel)
+            ui.GLabel
+              text = "Monthly Google Takeout Reminder"
+              font.weight = Font.DemiBold
+            # qml:OverviewView.qml:136 (GLabel)
+            ui.GLabel
+              Layout.fillWidth = true
+              wrapMode = Text.WordWrap
+              elide = Text.ElideNone
+              font.pixelSize = Theme.small
+              color = Theme.fgSecondary
+              text = ov.win.reminder.days_since_last != = null and ov.win.reminder.days_since_last != = undefined ?("Your last completed Takeout backup was " + ov.win.reminder.days_since_last + " days ago. Ready to start a fresh export?") : "No completed Takeout backup has been recorded yet. Start a run to export and back up your Google data."
+          # qml:OverviewView.qml:147 (PushButton)
+          ui.PushButton
+            text = "Snooze 3d"
+            tip = "Remind me again in 3 days"
+            onClicked = ov.win.snoozeReminder(3)
+          # qml:OverviewView.qml:152 (PushButton)
+          ui.PushButton
+            text = "Run Now"
+            primary = true
+            onClicked = ov.win.startTakeout({ }
+      # qml:OverviewView.qml:161 (Rectangle)
+      ui.Rect
+        visible = ov.win.runState.active == = true
+        Layout.fillWidth = true
+        implicitHeight = liveCol.implicitHeight + 28
+        radius = Theme.glassRadius
+        color = Theme.field
+        border.color = ov.win.hasPrompt or !!ov.win.runState.attention_message ? Qt.rgba(Theme.warn.r, Theme.warn.g, Theme.warn.b, 0.65) : Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.5)
+        # qml:OverviewView.qml:171 (ColumnLayout)
+        ui.Column
+          id = liveCol
+          anchors.fill = parent
+          anchors.margins = 14
+          spacing = 12
+          # qml:OverviewView.qml:177 (RowLayout)
+          ui.Row
+            Layout.fillWidth = true
+            spacing = 10
+            # qml:OverviewView.qml:180 (BusyDots)
+            ui.BusyDots
+              running = true
+            # qml:OverviewView.qml:181 (ColumnLayout)
+            ui.Column
+              Layout.fillWidth = true
+              spacing = 1
+              # qml:OverviewView.qml:184 (GLabel)
+              ui.GLabel
+                font.weight = Font.DemiBold
+                text = ov.win.runState.label or "Running Autotakeout"
+              # qml:OverviewView.qml:188 (GLabel)
+              ui.GLabel
+                Layout.fillWidth = true
+                font.pixelSize = Theme.small
+                color = ov.win.hasPrompt ? Theme.warn : Theme.fgSecondary
+                text = { if(ov.win.hasPrompt) return "Waiting for your input: " +(ov.win.promptObj.title or "Action needed") if(ov.win.runState.waiting_email and ov.win.runState.next_check_unix > 0) { return "Waiting for Takeout email from Google  ·  Next Gmail check in " + ov.fmtCountdown(ov.win.runState.next_check_unix) } return ov.win.runState.phase_detail or "Working…" }
+            # qml:OverviewView.qml:201 (PushButton)
+            ui.PushButton
+              visible = ov.win.runState.waiting_email == = true
+              text = "Check Gmail Now"
+              primary = true
+              tip = "Poll Gmail immediately instead of waiting for the next interval"
+              onClicked = ov.win.checkGmailNow()
+            # qml:OverviewView.qml:208 (PushButton)
+            ui.PushButton
+              text = "Live Log"
+              onClicked = ov.win.go("log")
+          # qml:OverviewView.qml:216 (Rectangle)
+          ui.Rect
+            visible = !!ov.win.runState.attention_message
+            Layout.fillWidth = true
+            implicitHeight = attnCol.implicitHeight + 20
+            radius = Theme.radius
+            color = Qt.rgba(Theme.warn.r, Theme.warn.g, Theme.warn.b, 0.14)
+            border.color = Qt.rgba(Theme.warn.r, Theme.warn.g, Theme.warn.b, 0.7)
+            # qml:OverviewView.qml:223 (ColumnLayout)
+            ui.Column
+              id = attnCol
+              anchors.fill = parent
+              anchors.margins = 10
+              spacing = 4
+              # qml:OverviewView.qml:228 (GLabel)
+              ui.GLabel
+                text = "Action needed"
+                font.weight = Font.DemiBold
+                color = Theme.warn
+              # qml:OverviewView.qml:233 (GLabel)
+              ui.GLabel
+                Layout.fillWidth = true
+                wrapMode = Text.WordWrap
+                text = ov.win.runState.attention_message or ""
+          # qml:OverviewView.qml:242 (RowLayout)
+          ui.Row
+            visible = ov.win.runState.kind == = "takeout"
+            Layout.fillWidth = true
+            spacing = 6
+            # qml:OverviewView.qml:246 (Repeater)
+            ui.List
+              model = ["B2 & Restic", "Gmail", "Browser", "Wait Email", "Download", "Extract", "Backup"]
+              # qml:OverviewView.qml:248 (Rectangle)
+              ui.Rect
+                mut modelData: Any = None
+                mut index: i64 = None
+                curIdx: i64 = ov.phaseIndex(ov.win.runState.phase)
+                done: bool = index < curIdx
+                current: bool = index == = curIdx
+                Layout.fillWidth = true
+                height = 26
+                radius = 13
+                color = current ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.22) : done ? Qt.rgba(Theme.good.r, Theme.good.g, Theme.good.b, 0.14) : Theme.hover
+                border.width = current ? 1 : 0
+                border.color = Theme.accent
+                # qml:OverviewView.qml:262 (Row)
+                ui.Row
+                  anchors.centerIn = parent
+                  spacing = 5
+                  # qml:OverviewView.qml:265 (Rectangle)
+                  ui.Rect
+                    width = 6
+                    height = 6
+                    radius = 3
+                    anchors.verticalCenter = parent.verticalCenter
+                    color = done ? Theme.good : current ? Theme.accent : Theme.fgTertiary
+                  # qml:OverviewView.qml:270 (GLabel)
+                  ui.GLabel
+                    text = modelData
+                    font.pixelSize = Theme.caption
+                    font.weight = current ? Font.DemiBold : Font.Normal
+                    color = current ? Theme.fg : done ? Theme.good : Theme.fgSecondary
+          # qml:OverviewView.qml:282 (ColumnLayout)
+          ui.Column
+            rs: Any = ov.win.runState
+            visible = rs.phase == = "downloading" and !!rs.download_filename
+            Layout.fillWidth = true
+            spacing = 8
+            # qml:OverviewView.qml:287 (ProgressLine)
+            ui.ProgressLine
+              Layout.fillWidth = true
+              visible = (parent.rs.download_total or 0) > 0
+              label = "Downloading archive " +(parent.rs.download_index or 0) + " of " +(parent.rs.download_total or 0)
+              status = Math.max(0,(parent.rs.download_index or 1) - 1) + " of " +(parent.rs.download_total or 0) + " done · " + Math.round(100 * fraction) + "%"
+              fraction = { const tot = parent.rs.download_total or 0 if(tot <= 0) return 0 const bytes = parent.rs.download_total_bytes or 0 const cur = bytes > 0 ? Math.min(1,(parent.rs.download_received or 0) / bytes) : 0 return Math.min(1,((parent.rs.download_index or 1) - 1 + cur) / tot) }
+            # qml:OverviewView.qml:300 (ProgressLine)
+            ui.ProgressLine
+              Layout.fillWidth = true
+              mono = true
+              label = parent.rs.download_filename or ""
+              status = { const rx = parent.rs.download_received or 0 const tot = parent.rs.download_total_bytes or 0 if(tot > 0) return Theme.fmtBytes(rx) + " / " + Theme.fmtBytes(tot) + " (" + Math.round((rx / tot) * 100) + "%)" return Theme.fmtBytes(rx) }
+              fraction = { const tot = parent.rs.download_total_bytes or 0 return tot > 0 ?(parent.rs.download_received or 0) / tot : - 1 }
+          # qml:OverviewView.qml:319 (ColumnLayout)
+          ui.Column
+            rs: Any = ov.win.runState
+            visible = rs.active and(rs.extract_total or 0) > 0 and(rs.phase == = "downloading" or rs.phase == = "extracting")
+            Layout.fillWidth = true
+            spacing = 8
+            # qml:OverviewView.qml:325 (ProgressLine)
+            ui.ProgressLine
+              Layout.fillWidth = true
+              label = { const done = parent.rs.extract_done or 0 const tot = parent.rs.extract_total or 0 if(done >= tot) return "Extracted all " + tot + " archives" if((parent.rs.extract_index or 0) > done) return "Extracting archive " + parent.rs.extract_index + " of " + tot return "Extracted " + done + " of " + tot + " archives, waiting for downloads" }
+              status = (parent.rs.extract_done or 0) + " of " +(parent.rs.extract_total or 0) + " done · " + Math.round(100 * fraction) + "%"
+              fraction = { const tot = parent.rs.extract_total or 0 if(tot <= 0) return 0 const done = parent.rs.extract_done or 0 const cur = done < tot and(parent.rs.extract_index or 0) > done ?(parent.rs.extract_percent or 0) / 100 : 0 return Math.min(1,(done + cur) / tot) }
+            # qml:OverviewView.qml:345 (ProgressLine)
+            ui.ProgressLine
+              Layout.fillWidth = true
+              visible = (parent.rs.extract_done or 0) <(parent.rs.extract_total or 0) and(parent.rs.extract_index or 0) >(parent.rs.extract_done or 0)
+              mono = true
+              label = parent.rs.extract_filename or ""
+              status = Math.round(parent.rs.extract_percent or 0) + "%"
+              fraction = (parent.rs.extract_percent or 0) / 100
+          # qml:OverviewView.qml:357 (GLabel)
+          ui.GLabel
+            visible = ov.win.runState.waiting_email == = true
+            Layout.fillWidth = true
+            wrapMode = Text.WordWrap
+            elide = Text.ElideNone
+            font.pixelSize = Theme.small
+            color = Theme.fgSecondary
+            text = "Google Takeout archives can take minutes to hours. You can close this window to the Hearth system tray — Autotakeout will keep polling Gmail and notify you the moment your export is ready."
+      # qml:OverviewView.qml:370 (RowLayout)
+      ui.Row
+        Layout.fillWidth = true
+        spacing = 12
+        # qml:OverviewView.qml:373 (Repeater)
+        ui.List
+          model = [{ label : "Last Backup", value : ov.fmtLastBackup(), sub : ov.win.envInfo.effective_last_completed_at ? Theme.fmtDateTime(ov.win.envInfo.effective_last_completed_at * 1000) : "Run Takeout to begin", tone : ov.win.reminder.due ? "warn" : ov.win.envInfo.effective_last_completed_at ? "good" : "neutral" }
+          ,:
+            label = "Takeout Products",
+            value = String((ov.win.cfg.products or[]).length),
+            sub = (ov.win.cfg.products or[]).join(", ") or "None selected",
+            tone = "neutral"
+          ,:
+            label = "Merged Archive",
+            value = ov.win.envInfo.merged_bytes > 0 ? Theme.fmtBytes(ov.win.envInfo.merged_bytes) :(ov.win.envInfo.raw_archives > 0 ? Theme.fmtBytes(ov.win.envInfo.raw_bytes) : "—"),
+            sub = ov.win.envInfo.merged_files > 0 ?(ov.win.envInfo.merged_files.toLocaleString() + " files verified") :(ov.win.envInfo.raw_archives > 0 ?(ov.win.envInfo.raw_archives + " raw archive(s)") : "No manifest yet"),
+            tone = "neutral"
+          ,:
+            label = "Monthly Reminder",
+            value = !ov.win.reminder.enabled ? "Paused" : ov.win.reminder.due ?
+            Due Now = ov.win.reminder.snoozed ? "Snoozed" :("In " + ov.win.reminder.days_until_due + "d"),
+            sub = ov.win.reminder.timer_active ?("Timer active · " +(ov.win.reminder.next_due_date or "monthly")) :(ov.win.reminder.enabled ? "Click Reminder to sync timer" : "Disabled"),
+            tone = ov.win.reminder.due ? "warn" : ov.win.reminder.enabled ? "good" : "neutral"
+          # qml:OverviewView.qml:411 (Rectangle)
+          ui.Rect
+            mut modelData: Any = None
+            Layout.fillWidth = true
+            implicitHeight = 74
+            radius = Theme.glassRadius
+            color = Theme.field
+            border.color = Theme.separator
+            # qml:OverviewView.qml:418 (ColumnLayout)
+            ui.Column
+              anchors.fill = parent
+              anchors.margins = 12
+              spacing = 2
+              # qml:OverviewView.qml:422 (GLabel)
+              ui.GLabel
+                Layout.fillWidth = true
+                text = modelData.label
+                font.pixelSize = Theme.small
+                color = Theme.fgSecondary
+              # qml:OverviewView.qml:423 (GLabel)
+              ui.GLabel
+                Layout.fillWidth = true
+                text = modelData.value
+                font.pixelSize = Theme.title + 2
+                font.weight = Font.DemiBold
+                color = modelData.tone == = "good" ? Theme.good : modelData.tone == = "warn" ?
+                Theme.warn = Theme.fg
+              # qml:OverviewView.qml:432 (GLabel)
+              ui.GLabel
+                Layout.fillWidth = true
+                text = modelData.sub
+                font.pixelSize = Theme.caption
+                color = Theme.fgTertiary
+      # qml:OverviewView.qml:439 (ColumnLayout)
+      ui.Column
+        Layout.fillWidth = true
+        spacing = 8
+        # qml:OverviewView.qml:442 (GLabel)
+        ui.GLabel
+          text = "Quick Actions"
+          font.pixelSize = Theme.title
+          font.weight = Font.DemiBold
+        # qml:OverviewView.qml:443 (Rectangle)
+        ui.Rect
+          Layout.fillWidth = true
+          implicitHeight = qaFlow.implicitHeight + 24
+          radius = Theme.glassRadius
+          color = Theme.field
+          border.color = Theme.separator
+          # qml:OverviewView.qml:449 (Flow)
+          ui.Flow
+            id = qaFlow
+            anchors.fill = parent
+            anchors.margins = 12
+            spacing = 8
+            # qml:OverviewView.qml:454 (PushButton)
+            ui.PushButton
+              text = ov.win.usingCairn ? "Back Up via Cairn" : "Backup Merged to Restic"
+              enabled = !ov.win.runState.active
+              tip = ov.win.usingCairn ?
+              Run the linked Google Takeout backup plan in Cairn = "Back up and verify already-extracted files without touching Gmail or Takeout"
+              onClicked = ov.win.startBackup()
+            # qml:OverviewView.qml:462 (PushButton)
+            ui.PushButton
+              text = "Verify Backup"
+              enabled = !ov.win.runState.active
+              tip = ov.win.usingCairn ?
+              Run integrity check on the linked Cairn repository = "Verify restic manifest, sample hashes, and 1% data check"
+              onClicked = ov.win.startVerify(false)
+            # qml:OverviewView.qml:470 (PushButton)
+            ui.PushButton
+              text = "Extract Raw Archives"
+              enabled = !ov.win.runState.active
+              tip = "Extract downloaded .tgz files from raw into merged"
+              onClicked = ov.win.startExtract()
+            # qml:OverviewView.qml:476 (PushButton)
+            ui.PushButton
+              text = "Log In to Google"
+              enabled = !ov.win.runState.active
+              tip = "Refresh Gmail OAuth and browser Google login profile"
+              onClicked = ov.win.startLogin()
+            # qml:OverviewView.qml:482 (PushButton)
+            ui.PushButton
+              visible = ov.win.cairnInfo.available == = true
+              text = "Open in Cairn"
+              tip = "Open the linked Takeout repository & snapshots in Cairn"
+              onClicked = ov.win.openCairn("", "")
+            # qml:OverviewView.qml:488 (PushButton)
+            ui.PushButton
+              text = ov.win.runState.mount_active ? "Unmount Snapshot" : "Mount Latest Snapshot"
+              tip = "FUSE-mount the latest restic snapshot in your file manager"
+              onClicked = ov.win.runState.mount_active ? ov.win.unmountSnapshot() : ov.win.mountSnapshot("")
+      # qml:OverviewView.qml:498 (ColumnLayout)
+      ui.Column
+        Layout.fillWidth = true
+        spacing = 8
+        # qml:OverviewView.qml:501 (RowLayout)
+        ui.Row
+          Layout.fillWidth = true
+          # qml:OverviewView.qml:503 (GLabel)
+          ui.GLabel
+            Layout.fillWidth = true
+            text = "Setup Readiness"
+            font.pixelSize = Theme.title
+            font.weight = Font.DemiBold
+          # qml:OverviewView.qml:504 (GButton)
+          ui.GButton
+            text = "Configure…"
+            onClicked = ov.win.go("config")
+        # qml:OverviewView.qml:506 (Rectangle)
+        ui.Rect
+          Layout.fillWidth = true
+          implicitHeight = readyCol.implicitHeight + 8
+          radius = Theme.glassRadius
+          color = Theme.field
+          border.color = Theme.separator
+          # qml:OverviewView.qml:512 (Column)
+          ui.Column
+            id = readyCol
+            anchors.left = parent.left
+            anchors.right = parent.right
+            y = 4
+            # qml:OverviewView.qml:516 (Repeater)
+            ui.List
+              model = [{ ok : ov.win.envInfo.credentials_ok and ov.win.envInfo.gmail_token_ok, warn : ov.win.envInfo.credentials_ok and !ov.win.envInfo.gmail_token_ok, title : "Gmail API OAuth", detail : ov.win.envInfo.credentials_ok ?(ov.win.envInfo.gmail_token_ok ? "Credentials & Gmail token ready" : "Client JSON found — OAuth sign-in will run on next start") : "Missing client_secret_*.json — select in Configuration" }
+              ,:
+                ok = ov.win.envInfo.browser_ok and ov.win.envInfo.browser_profile_ok,
+                warn = ov.win.envInfo.browser_ok and !ov.win.envInfo.browser_profile_ok,
+                title = "Browser Profile",
+                detail = ov.win.envInfo.browser_ok ?((ov.win.envInfo.effective_browser or ov.win.cfg.browser) +(ov.win.envInfo.browser_profile_ok ? " (logged in)" : " (login required)")) : "Configure Brave/Chrome/Chromium executable"
+              ,:
+                ok = ov.win.usingCairn ?
+                true = (ov.win.envInfo.restic_configured and ov.win.envInfo.b2_secrets_ok and ov.win.envInfo.restic_password_ok),
+                warn = !ov.win.usingCairn and ov.win.envInfo.restic_configured and(!ov.win.envInfo.b2_secrets_ok or !ov.win.envInfo.restic_password_ok),
+                title = ov.win.usingCairn ? "Cairn Backup Manager" : "Backblaze B2 & Restic",
+                detail = ov.win.usingCairn ?("Repo: " +(ov.win.cairnInfo.effective_repo_name or ov.win.cairnInfo.effective_repo_id) +(ov.win.cairnInfo.effective_plan_name ?("  ·  Plan: " + ov.win.cairnInfo.effective_plan_name) : "  ·  Plan auto-created on first backup")) : ov.win.envInfo.restic_configured ?((ov.win.cfg.restic_repo or("b2:" + ov.win.cfg.b2_bucket)) +(ov.win.envInfo.b2_secrets_ok ? " · B2 keys stored" : " · B2 keys needed")) : "Optional — link a Cairn repo or B2 bucket"
+              ,:
+                ok = ov.win.latchAvailable == = true,
+                warn = false,
+                title = "Latch Password Manager",
+                detail = ov.win.latchAvailable ?
+                Detected — Google re-auth prompt can open Latch directly = "Not detected on PATH (manual password entry available)"
+              # qml:OverviewView.qml:558 (Item)
+              ui.Box
+                mut modelData: Any = None
+                mut index: i64 = None
+                width = parent.width
+                height = 42
+                # qml:OverviewView.qml:562 (Rectangle)
+                ui.Rect
+                  visible = index > 0
+                  x = 12
+                  width = parent.width - 24
+                  height = 1
+                  color = Theme.separator
+                # qml:OverviewView.qml:563 (Rectangle)
+                ui.Rect
+                  anchors.fill = parent
+                  anchors.margins = 3
+                  radius = Theme.radius
+                  color = rma.containsMouse ? Theme.hover : "transparent"
+                # qml:OverviewView.qml:564 (MouseArea)
+                ui.MouseArea
+                  id = rma
+                  anchors.fill = parent
+                  hoverEnabled = true
+                  cursorShape = Qt.PointingHandCursor
+                  onClicked = ov.win.go("config")
+                # qml:OverviewView.qml:569 (RowLayout)
+                ui.Row
+                  anchors.fill = parent
+                  anchors.leftMargin = 14
+                  anchors.rightMargin = 14
+                  spacing = 10
+                  # qml:OverviewView.qml:571 (Rectangle)
+                  ui.Rect
+                    width = 8
+                    height = 8
+                    radius = 4
+                    color = modelData.ok ? Theme.good : modelData.warn ? Theme.warn : Theme.fgTertiary
+                  # qml:OverviewView.qml:575 (GLabel)
+                  ui.GLabel
+                    width = 170
+                    font.weight = Font.DemiBold
+                    font.pixelSize = Theme.small
+                    text = modelData.title
+                  # qml:OverviewView.qml:581 (GLabel)
+                  ui.GLabel
+                    Layout.fillWidth = true
+                    font.pixelSize = Theme.small
+                    color = Theme.fgSecondary
+                    text = modelData.detail
+      # qml:OverviewView.qml:595 (ColumnLayout)
+      ui.Column
+        Layout.fillWidth = true
+        spacing = 8
+        # qml:OverviewView.qml:598 (RowLayout)
+        ui.Row
+          Layout.fillWidth = true
+          # qml:OverviewView.qml:600 (GLabel)
+          ui.GLabel
+            Layout.fillWidth = true
+            text = "Recent Runs"
+            font.pixelSize = Theme.title
+            font.weight = Font.DemiBold
+          # qml:OverviewView.qml:601 (GButton)
+          ui.GButton
+            text = "Live Output"
+            onClicked = ov.win.go("log")
+        # qml:OverviewView.qml:603 (Rectangle)
+        ui.Rect
+          Layout.fillWidth = true
+          implicitHeight = histCol.implicitHeight + 8
+          radius = Theme.glassRadius
+          color = Theme.field
+          border.color = Theme.separator
+          # qml:OverviewView.qml:609 (Column)
+          ui.Column
+            id = histCol
+            anchors.left = parent.left
+            anchors.right = parent.right
+            y = 4
+            # qml:OverviewView.qml:613 (GLabel)
+            ui.GLabel
+              visible = ((ov.win.history.entries) or[]).length == = 0
+              width = parent.width
+              height = 46
+              horizontalAlignment = Text.AlignHCenter
+              verticalAlignment = Text.AlignVCenter
+              color = Theme.fgSecondary
+              text = "No GUI runs recorded yet."
+            # qml:OverviewView.qml:620 (Repeater)
+            ui.List
+              model = ((ov.win.history.entries) or[]).slice(0, 6)
+              # qml:OverviewView.qml:622 (Item)
+              ui.Box
+                mut modelData: Any = None
+                mut index: i64 = None
+                width = parent.width
+                height = 40
+                # qml:OverviewView.qml:626 (Rectangle)
+                ui.Rect
+                  visible = index > 0
+                  x = 12
+                  width = parent.width - 24
+                  height = 1
+                  color = Theme.separator
+                # qml:OverviewView.qml:627 (RowLayout)
+                ui.Row
+                  anchors.fill = parent
+                  anchors.leftMargin = 14
+                  anchors.rightMargin = 14
+                  spacing = 10
+                  # qml:OverviewView.qml:629 (Rectangle)
+                  ui.Rect
+                    width = 8
+                    height = 8
+                    radius = 4
+                    color = Theme.statusColor(modelData.status)
+                  # qml:OverviewView.qml:630 (GLabel)
+                  ui.GLabel
+                    width = 82
+                    font.weight = Font.DemiBold
+                    font.pixelSize = Theme.small
+                    text = (modelData.kind or "run").charAt(0).toUpperCase() +(modelData.kind or "run").slice(1)
+                  # qml:OverviewView.qml:636 (GLabel)
+                  ui.GLabel
+                    Layout.fillWidth = true
+                    font.pixelSize = Theme.small
+                    color = modelData.status == = "error" ? Theme.danger : Theme.fg
+                    text = modelData.summary or ""
+                  # qml:OverviewView.qml:642 (GLabel)
+                  ui.GLabel
+                    font.pixelSize = Theme.small
+                    color = Theme.fgSecondary
+                    text = Theme.fmtRelTime((modelData.ended_at or modelData.started_at or 0) * 1000)

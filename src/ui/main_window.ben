@@ -1,0 +1,147 @@
+## Direct 1-to-1 port of autotakeout/qml/Main.qml
+import ui
+import controller
+import ui_theme
+import ui_sidebar
+import ui_overview_view
+import ui_sub_views
+import ui_run_options_sheet
+import ui_prompt_sheet
+import ui_b2_secrets_sheet
+import ui_prune_sheet
+import ui_settings_sheet
+
+def _confirm_sheet ctl:controller.AutotakeoutController th:ui_theme.AutotakeoutTheme -> ui.El
+  ui.Card pad=20 spacing=12 width=460 height=185 radius=14 bg=th.glass_bg border=th.glass_border children=[
+    ui.Label ctl.confirm_title size=16 bold=true height=24 fg=th.fg,
+    ui.WrapLabel ctl.confirm_msg size=12 fg=th.fg_muted,
+    ui.Spacer 1,
+    ui.Row spacing=8 height=30 children=[
+      ui.Spacer 1,
+      ui.Button "Cancel" width=84 height=28 pad=10 radius=14 action="sheet:close",
+      ui.Button ctl.confirm_ok_label width=132 height=28 pad=12 radius=14 has_bg=true bg=(ui.rgba 255 69 58 220) has_fg=true fg=(ui.rgb 255 255 255) action=ctl.confirm_action
+    ]
+  ]
+
+def _sheet_dims name:String -> Array[i64]
+  if name == "settings"
+    return [520, 480]
+  if name == "run_options"
+    return [460, 320]
+  if name == "prompt"
+    return [500, 320]
+  if name == "b2_secrets"
+    return [460, 270]
+  if name == "prune"
+    return [460, 210]
+  [460, 185]
+def _active_sheet_el ctl:controller.AutotakeoutController th:ui_theme.AutotakeoutTheme -> ui.El
+  if ctl.active_sheet == "run_options"
+    return ui_run_options_sheet.qml_run_options_sheet ctl th
+  if ctl.active_sheet == "prompt"
+    return ui_prompt_sheet.qml_prompt_sheet ctl th
+  if ctl.active_sheet == "b2_secrets"
+    return ui_b2_secrets_sheet.qml_b2_secrets_sheet ctl th
+  if ctl.active_sheet == "prune"
+    return ui_prune_sheet.qml_prune_sheet ctl th
+  if ctl.active_sheet == "settings"
+    return ui_settings_sheet.qml_settings_sheet ctl th
+  _confirm_sheet ctl th
+
+def _build_app_menu ctl:controller.AutotakeoutController win_w:i64 -> ui.El
+  mut sidebar_lbl = "Show Sidebar"
+  if ctl.sidebar_open
+    sidebar_lbl = "Hide Sidebar"
+  mut start_lbl = "Start Takeout Run"
+  if ctl.runner.resumable
+    start_lbl = "Resume Takeout Run"
+  ui.Menu (win_w - 265) 48 width=240 dismiss_action="menu:close" children=[
+    ui.MenuItem start_lbl action="action:start_run",
+    ui.MenuItem "Custom Run…" action="action:custom_run",
+    ui.MenuItem "Check Gmail Now" action="action:check_gmail",
+    ui.MenuItem "Stop Current Run" action="action:stop_run",
+    ui.MenuSeparator,
+    ui.MenuItem "Back Up via Cairn" action="action:backup",
+    ui.MenuItem "Verify Backup" action="action:verify",
+    ui.MenuItem "Open in Cairn" action="action:open_cairn",
+    ui.MenuItem "Open Latch" action="action:open_latch",
+    ui.MenuSeparator,
+    ui.MenuItem "Overview" checked=(ctl.active_page == "overview") action="nav:overview",
+    ui.MenuItem "Live Output" checked=(ctl.active_page == "log") action="nav:log",
+    ui.MenuItem "Snapshots" checked=(ctl.active_page == "snapshots") action="nav:snapshots",
+    ui.MenuItem "Monthly Reminder" checked=(ctl.active_page == "reminder") action="nav:reminder",
+    ui.MenuItem "Configuration" checked=(ctl.active_page == "config") action="nav:config",
+    ui.MenuSeparator,
+    ui.MenuItem sidebar_lbl checked=ctl.sidebar_open action="sidebar:toggle",
+    ui.MenuItem "Refresh Status" action="action:refresh",
+    ui.MenuItem "Settings…" action="sheet:open:settings",
+    ui.MenuItem "Quit Autotakeout" action="window:close"
+  ]
+
+def qml_autotakeout_window ctl:controller.AutotakeoutController win_w:i64 win_h:i64 scroll_y:i64 -> ui.UiTree
+  th = ui_theme.theme_for_appearance ctl.settings.appearance
+
+  mut page_title = "Overview"
+  if ctl.active_page == "log"
+    page_title = "Live Output"
+  elif ctl.active_page == "snapshots"
+    page_title = "Snapshots"
+  elif ctl.active_page == "reminder"
+    page_title = "Monthly Reminder"
+  elif ctl.active_page == "config"
+    page_title = "Configuration"
+
+  mut hdr_kids: Array[ui.El] = []
+  if not ctl.sidebar_open
+    hdr_kids.push (ui.Icon "sidebar" width=28 height=28 fg=th.fg_muted action="sidebar:toggle")
+  hdr_kids.push (ui.Label page_title size=15 bold=true flex=1 height=22 fg=th.fg action="window:drag")
+  hdr_kids.push (ui.Icon "refresh" width=28 height=28 fg=th.fg_muted action="action:refresh")
+  hdr_kids.push (ui.Icon "configure-symbolic|configure" width=26 height=26 fg=th.fg_muted action="sheet:open:settings")
+  hdr_kids.push (ui.Icon "menu" width=28 height=28 fg=th.fg_muted action="menu:toggle_app")
+  hdr_kids.push ui.ChromeButtons
+
+  hdr = ui.Row spacing=8 pad=10 height=46 has_bg=true bg=th.header_bg children=hdr_kids
+
+  mut body_el = ui.Spacer 1
+  if ctl.active_page == "overview"
+    body_el = ui_overview_view.qml_overview_view ctl scroll_y th
+  else
+    body_el = ui_sub_views.qml_sub_view ctl scroll_y th
+
+  main_col = ui.Column spacing=0 pad=0 flex=1 has_bg=true bg=th.bg children=[
+    hdr,
+    ui.Divider,
+    body_el
+  ]
+
+  mut row_kids: Array[ui.El] = []
+  if ctl.sidebar_open
+    row_kids.push (ui_sidebar.qml_autotakeout_sidebar ctl th)
+    row_kids.push ui.Divider
+  row_kids.push main_col
+
+  base_row = ui.Row spacing=0 pad=0 flex=1 has_bg=true bg=th.bg children=row_kids
+  mut root_col_kids: Array[ui.El] = [base_row]
+
+  if not ctl.active_sheet.is_empty
+    dims = _sheet_dims ctl.active_sheet
+    sx = (win_w - dims[0]) / 2
+    sy = (win_h - dims[1]) / 2
+    root_col_kids.push (ui.Popup sx sy width=dims[0] dismiss_action="sheet:close" children=[_active_sheet_el ctl th])
+  elif ctl.open_menu == "app"
+    root_col_kids.push (_build_app_menu ctl win_w)
+  elif not ctl.toast_msg.is_empty
+    mut t_bg = ui.rgba 46 48 54 235
+    mut t_bdr = th.glass_border
+    if ctl.toast_error
+      t_bg = ui.rgba 140 36 34 240
+      t_bdr = th.danger
+    toast_pop = ui.Popup (win_w / 2 - 190) (win_h - 54) width=380 dismiss_action="toast:dismiss" children=[
+      ui.Card pad=10 spacing=6 width=380 height=36 radius=18 bg=t_bg border=t_bdr action="toast:dismiss" children=[
+        ui.Label ctl.toast_msg size=12 bold=false height=16 align=1 fg=(ui.rgb 245 245 250) action="toast:dismiss"
+      ]
+    ]
+    root_col_kids.push toast_pop
+
+  root = ui.Column spacing=0 pad=0 flex=1 has_bg=true bg=th.bg children=root_col_kids
+  ui.build_themed root (ui_theme.to_ui_theme th) win_w win_h

@@ -1,0 +1,25 @@
+## Direct 1-to-1 port of autotakeout/qml/RunOptionsSheet.qml
+import ui
+import controller
+import ui_theme
+
+def qml_run_options_sheet ctl:controller.AutotakeoutController th:ui_theme.AutotakeoutTheme -> ui.El
+  ui.Card pad=20 spacing=12 width=460 height=320 radius=14 bg=th.glass_bg border=th.glass_border children=[
+    ui.Row spacing=8 height=26 children=[
+      ui.Label "Custom Takeout Run" size=17 bold=true height=24 flex=1 fg=th.fg,
+      ui.Icon "window-close-symbolic|window-close" width=24 height=24 fg=th.fg_muted action="sheet:close"
+    ],
+    ui.WrapLabel "Choose one-off options for this run. Saved defaults remain unchanged." size=12 fg=th.fg_muted,
+    ui.Divider,
+    ui.Checkbox "Force brand-new export (--new-export)" checked=ctl.run_opts.new_export action="runopt:new_export",
+    ui.Checkbox "Force browser Google login first (--force-login)" checked=ctl.run_opts.force_login action="runopt:force_login",
+    ui.Checkbox "Delete old raw archives without prompting (--force)" checked=ctl.run_opts.force_clean_raw action="runopt:force_clean_raw",
+    ui.Checkbox "Download only — skip extraction (--skip-extract)" checked=ctl.run_opts.skip_extract action="runopt:skip_extract",
+    ui.Checkbox "Skip restic backup after merge (--no-restic)" checked=ctl.run_opts.skip_restic action="runopt:skip_restic",
+    ui.Spacer 1,
+    ui.Row spacing=8 height=30 children=[
+      ui.Spacer 1,
+      ui.Button "Cancel" width=82 height=28 pad=10 radius=14 action="sheet:close",
+      ui.Button "Start Run" width=102 height=28 pad=12 radius=14 primary=true action="runopt:start"
+    ]
+  ]

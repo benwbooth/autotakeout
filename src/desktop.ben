@@ -1,0 +1,255 @@
+## Direct 1-to-1 port of autotakeout/src/{desktop,notify,single,tray}.rs
+## Desktop integration: Latch password manager, file/folder picker (portal/kdialog/zenity),
+## D-Bus notifications, StatusNotifierItem tray readiness, clipboard, and single-instance.
+import config
+import env
+import fs
+import json
+import net
+import process
+import string
+
+def autotakeout_app_title -> String
+  "Autotakeout"
+
+def _notifications_disabled -> bool
+  no_n = env.get_env_or "AUTOTAKEOUT_NO_NOTIFY" ""
+  if not no_n.is_empty
+    return true
+  dbus = env.get_env_or "DBUS_SESSION_BUS_ADDRESS" ""
+  dbus == "disabled:"
+
+def notify summary:String body:String urgent:bool -> ()
+  if _notifications_disabled
+    return ()
+  mut urg_byte = "byte 1"
+  mut timeout = "int32 8000"
+  if urgent
+    urg_byte = "byte 2"
+    timeout = "int32 0"
+  _ = spawn fn () -> ()
+    r = process.run_cmd "gdbus" [
+      "call", "--session",
+      "--dest", "org.freedesktop.Notifications",
+      "--object-path", "/org/freedesktop/Notifications",
+      "--method", "org.freedesktop.Notifications.Notify",
+      "Autotakeout", "0", "autotakeout", summary, body,
+      "['default', 'Open Autotakeout', 'open', 'Open Autotakeout']",
+      "{'urgency': <${urg_byte}>, 'desktop-entry': <'autotakeout'>}",
+      timeout
+    ]
+    if r.is_err
+      ns = process.which "notify-send"
+      if not ns.is_empty
+        mut u = "normal"
+        if urgent
+          u = "critical"
+        _ = process.run_cmd ns ["-a", "Autotakeout", "-u", u, summary, body]
+
+def send_reminder_notification summary:String body:String -> ()
+  if _notifications_disabled
+    return ()
+  r = process.run_cmd "gdbus" [
+    "call", "--session",
+    "--dest", "org.freedesktop.Notifications",
+    "--object-path", "/org/freedesktop/Notifications",
+    "--method", "org.freedesktop.Notifications.Notify",
+    "Autotakeout", "0", "autotakeout", summary, body,
+    "['default', 'Open Autotakeout', 'open', 'Open Autotakeout']",
+    "{'urgency': <byte 1>, 'desktop-entry': <'autotakeout'>}",
+    "0"
+  ]
+  if r.is_err
+    ns = process.which "notify-send"
+    if not ns.is_empty
+      _ = process.run_cmd ns ["-a", "Autotakeout", summary, body]
+
+def find_latch_binary -> String
+  ov = env.get_env_or "AUTOTAKEOUT_LATCH_BIN" ""
+  if not ov.trim.is_empty and fs_exists ov.trim
+    return ov.trim
+  home = config.home_dir
+  cands = [
+    "${home}/.local/bin/latch",
+    "${home}/.local/state/devloop/latch/bin/latch"
+  ]
+  for c in cands
+    if fs_exists c
+      return c
+  process.which "latch"
+
+def latch_available -> bool
+  if not find_latch_binary.is_empty
+    return true
+  r = process.run_cmd "gdbus" [
+    "call", "--session",
+    "--dest", "org.freedesktop.DBus",
+    "--object-path", "/org/freedesktop/DBus",
+    "--method", "org.freedesktop.DBus.NameHasOwner",
+    "io.github.benwbooth.Latch"
+  ]
+  if not r.is_err
+    out = r.unwrap_or ""
+    if out.contains "true"
+      return true
+  false
+
+def open_latch autotype_query:String password_only:bool -> Result[String, String]
+  mut payload = ""
+  if not autotype_query.is_empty
+    if password_only
+      payload = json.obj [json.kv_bool "autotype" true, json.kv "search" autotype_query, json.kv "mode" "pass"]
+    else
+      payload = json.obj [json.kv_bool "autotype" true, json.kv "search" autotype_query]
+  else
+    payload = json.obj [json.kv_bool "quickUnlock" true]
+
+  db = process.run_cmd "gdbus" [
+    "call", "--session",
+    "--dest", "io.github.benwbooth.Latch",
+    "--object-path", "/io/github/benwbooth/Latch",
+    "--method", "io.github.benwbooth.Latch.Activate",
+    payload
+  ]
+  if not db.is_err
+    return Ok "activated"
+
+  bin = find_latch_binary
+  if bin.is_empty
+    return Err "Latch was not found on PATH (~/.local/bin/latch)."
+  mut args: Array[String] = []
+  if not autotype_query.is_empty
+    args = ["--autotype", autotype_query]
+  _ = spawn fn () -> ()
+    _ = process.run_cmd bin args
+  Ok "launched"
+
+def open_path path:String -> ()
+  if path.trim.is_empty
+    return ()
+  _ = spawn fn () -> ()
+    gr = process.which "grove"
+    if not gr.is_empty
+      _ = process.run_cmd gr [path]
+    else
+      _ = process.run_cmd "xdg-open" [path]
+
+def show_in_file_manager path:String -> ()
+  if path.trim.is_empty
+    return ()
+  _ = spawn fn () -> ()
+    gr = process.which "grove"
+    mut done = false
+    if not gr.is_empty
+      r = process.run_cmd gr ["--select", path]
+      if not r.is_err
+        done = true
+    if not done
+      uri = "file://${path}"
+      db = process.run_cmd "gdbus" [
+        "call", "--session",
+        "--dest", "org.freedesktop.FileManager1",
+        "--object-path", "/org/freedesktop/FileManager1",
+        "--method", "org.freedesktop.FileManager1.ShowItems",
+        "['${uri}']", ""
+      ]
+      if db.is_err
+        pdir = fs.parent_dir path
+        mut target = pdir
+        if target.is_empty
+          target = path
+        _ = process.run_cmd "xdg-open" [target]
+
+def choose_path current:String directory:bool title:String -> String
+  mut start_dir = config.expand_tilde current
+  if start_dir.is_empty
+    start_dir = config.home_dir
+  kd = process.which "kdialog"
+  if not kd.is_empty
+    mut args: Array[String] = []
+    if directory
+      args = ["--title", title, "--getexistingdirectory", start_dir]
+    else
+      args = ["--title", title, "--getopenfilename", start_dir]
+    r = process.run_cmd kd args
+    if not r.is_err
+      p = (r.unwrap_or "").trim
+      if not p.is_empty
+        return p
+  zn = process.which "zenity"
+  if not zn.is_empty
+    mut args = ["--file-selection", "--title=${title}", "--filename=${start_dir}/"]
+    if directory
+      args.push "--directory"
+    r = process.run_cmd zn args
+    if not r.is_err
+      p = (r.unwrap_or "").trim
+      if not p.is_empty
+        return p
+  ""
+
+def copy_text text:String -> ()
+  if text.is_empty
+    return ()
+  wc = process.which "wl-copy"
+  if not wc.is_empty
+    _ = process.run_sh "printf '%s' ${json.quote text} | '${wc}'"
+    return ()
+  xc = process.which "xclip"
+  if not xc.is_empty
+    _ = process.run_sh "printf '%s' ${json.quote text} | '${xc}' -selection clipboard"
+
+def clipboard_text -> String
+  wp = process.which "wl-paste"
+  if not wp.is_empty
+    r = process.run_cmd wp ["--no-newline"]
+    if not r.is_err
+      return r.unwrap_or ""
+  xc = process.which "xclip"
+  if not xc.is_empty
+    r = process.run_cmd xc ["-o", "-selection", "clipboard"]
+    if not r.is_err
+      return r.unwrap_or ""
+  ""
+
+def tray_watcher_available -> bool
+  r = process.run_cmd "gdbus" [
+    "call", "--session",
+    "--dest", "org.kde.StatusNotifierWatcher",
+    "--object-path", "/StatusNotifierWatcher",
+    "--method", "org.freedesktop.DBus.Peer.Ping"
+  ]
+  not r.is_err
+
+def tray_status_line running:bool waiting_email:bool due:bool days_since:i64 -> String
+  if waiting_email
+    return "Waiting for Takeout email from Google…"
+  if running
+    return "Autotakeout · Running"
+  if due
+    return "Monthly Takeout due"
+  if days_since == 0
+    return "Up to date · Backed up today"
+  if days_since > 0
+    return "Up to date · Last backup ${days_since}d ago"
+  "Autotakeout · Ready"
+
+def _sock_path -> String
+  rt = env.get_env_or "XDG_RUNTIME_DIR" "/tmp"
+  "${rt}/autotakeout-ben.sock"
+
+def single_claim_or_forward background:bool -> bool
+  is_test = not (env.get_env_or "AUTOTAKEOUT_TEST" "").is_empty
+  is_shot = (not (env.get_env_or "AUTOTAKEOUT_SCREENSHOT" "").is_empty) or (not (env.get_env_or "BENUI_SCREENSHOT" "").is_empty)
+  if is_test or is_shot
+    return true
+  sp = _sock_path
+  fd = net.unix_connect sp 250
+  if fd >= 0
+    mut msg = "show\n"
+    if background
+      msg = "ping\n"
+    _ = net.unix_write fd msg
+    net.unix_close fd
+    return false
+  true

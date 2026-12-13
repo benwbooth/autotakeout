@@ -1,0 +1,574 @@
+## Auto-ported from ConfigView.qml via ben-port (QML -> BenUI).
+import ui
+
+# qml_import QtQuick
+# qml_import QtQuick . Controls . Basic
+# qml_import QtQuick . Layouts
+# qml:ConfigView.qml:6 (Item)
+ui.Box
+  id = cv
+  mut win: Any = None
+  mut saving: bool = false
+  # qml:ConfigView.qml:11
+  def syncFields -> Any
+    { const c = cv.win.cfg or { } const s = cv.win.appSettings or { } const prods = c.products or["Google Photos", "Mail", "Drive"] photosCheck.checked = prods.indexOf("Google Photos") >= 0 mailCheck.checked = prods.indexOf("Mail") >= 0 driveCheck.checked = prods.indexOf("Drive") >= 0 credField.text = c.credentials or "" browserField.text = c.browser or "" profileField.text = c.profile or "" rawField.text = c.raw or "data/raw" mergedField.text = c.merged or "data/merged" b2BucketField.text = c.b2_bucket or "" b2PrefixField.text = c.b2_prefix or "autotakeout-restic" resticRepoField.text = c.restic_repo or "" resticPwField.text = c.restic_password_file or "" resticSwitch.checked = s.restic_enabled != = false verifySwitch.checked = s.verify_restic != = false fullCheckSwitch.checked = s.restic_full_check == = true subsetField.text = s.restic_check_subset or "1%" sampleField.text = String(s.restic_sample_count != = undefined ? s.restic_sample_count : 5) const bk = s.backup_backend or "auto" backendSeg.current = bk == = "direct" ? 1 : 0 const repos =(cv.win.cairnInfo and cv.win.cairnInfo.repos) ? cv.win.cairnInfo.repos :[] const wantRepo = s.cairn_repo_id or(cv.win.cairnInfo ? cv.win.cairnInfo.effective_repo_id : "") or "" const rIdx = repos.findIndex(r => r.id == = wantRepo) cairnRepoCombo.currentIndex = rIdx >= 0 ? rIdx : 0 pollField.text = String(s.poll_seconds or 300) createExportSwitch.checked = s.create_export != = false const dlModes =["auto", "browser", "aria2c", "curl"] const idx = dlModes.indexOf(s.downloader or "auto") dlCombo.currentIndex = idx >= 0 ? idx : 0 }
+  onVisibleChanged = if(visible) syncFields()
+  # qml:ConfigView.qml:51 (Connections)
+  ui.Connections
+    target = cv.win
+    # qml:ConfigView.qml:53
+    def onStatusChanged -> Any
+      { if(cv.visible and !cv.saving) cv.syncFields() }
+  # qml:ConfigView.qml:56
+  def saveAll -> Any
+    { const products =[] if(photosCheck.checked) products.push("Google Photos") if(mailCheck.checked) products.push("Mail") if(driveCheck.checked) products.push("Drive") if(products.length == = 0) { cv.win.toast.show("Select at least one Google Takeout product",[], true) return } saving = true const cfgPayload = { credentials : credField.text.trim(), token :(cv.win.cfg or { }).token or "", browser : browserField.text.trim(), profile : profileField.text.trim(), raw : rawField.text.trim() or "data/raw", merged : mergedField.text.trim() or "data/merged", products : products, restic_repo : resticRepoField.text.trim(), restic_password_file : resticPwField.text.trim(), b2_bucket : b2BucketField.text.trim(), b2_prefix : b2PrefixField.text.trim() or "autotakeout-restic" } const dlModes =["auto", "browser", "aria2c", "curl"] const repos =(cv.win.cairnInfo and cv.win.cairnInfo.repos) ? cv.win.cairnInfo.repos :[] const pickedRepo =(repos[cairnRepoCombo.currentIndex] or { }).id or "" const settingsPayload = Object.assign({ }, cv.win.appSettings, { restic_enabled : resticSwitch.checked, verify_restic : verifySwitch.checked, restic_full_check : fullCheckSwitch.checked, restic_check_subset : subsetField.text.trim() or "1%", restic_sample_count : Math.max(0, parseInt(sampleField.text) or 5), backup_backend : backendSeg.current == = 1 ? "direct" : "cairn", cairn_repo_id : pickedRepo, poll_seconds : Math.max(30, parseInt(pollField.text) or 300), create_export : createExportSwitch.checked, downloader : dlModes[dlCombo.currentIndex] or "auto" }) cv.win.api("save_config", { config : cfgPayload },() => { cv.win.api("save_settings", { settings : settingsPayload },() => { cv.saving = false cv.win.toast.show("Configuration saved") }, err => { cv.saving = false cv.win.toast.show(err,[], true) }) }, err => { cv.saving = false cv.win.toast.show(err,[], true) }) }
+  # qml:ConfigView.qml:111 (Flickable)
+  ui.Scroll
+    id = flick
+    anchors.fill = parent
+    contentWidth = width
+    contentHeight = body.implicitHeight + 36
+    clip = true
+    ScrollBar.vertical:
+      # qml:ConfigView.qml:117 (GScrollBar)
+      ui.GScrollBar
+    # qml:ConfigView.qml:118 (KineticWheel)
+    ui.KineticWheel
+      flickable = flick
+    # qml:ConfigView.qml:120 (ColumnLayout)
+    ui.Column
+      id = body
+      x = 24
+      y = 18
+      width = Math.max(360, flick.width - 48)
+      spacing = 18
+      # qml:ConfigView.qml:127 (RowLayout)
+      ui.Row
+        Layout.fillWidth = true
+        spacing = 10
+        # qml:ConfigView.qml:130 (ColumnLayout)
+        ui.Column
+          Layout.fillWidth = true
+          spacing = 2
+          # qml:ConfigView.qml:133 (GLabel)
+          ui.GLabel
+            text = "Configuration"
+            font.pixelSize = Theme.large
+            font.weight = Font.DemiBold
+          # qml:ConfigView.qml:134 (GLabel)
+          ui.GLabel
+            font.pixelSize = Theme.small
+            color = Theme.fgSecondary
+            text = "Shared with autotakeout.py at " +(cv.win.envInfo.config_file or "~/.config/autotakeout/config.json")
+        # qml:ConfigView.qml:136 (PushButton)
+        ui.PushButton
+          text = "Reload"
+          onClicked = { cv.win.at.refresh(); cv.syncFields() }
+        # qml:ConfigView.qml:140 (PushButton)
+        ui.PushButton
+          text = cv.saving ? "Saving…" : "Save Changes"
+          primary = true
+          enabled = !cv.saving
+          onClicked = cv.saveAll()
+      # qml:ConfigView.qml:149 (Rectangle)
+      ui.Rect
+        Layout.fillWidth = true
+        implicitHeight = prodCol.implicitHeight + 24
+        radius = Theme.glassRadius
+        color = Theme.field
+        border.color = Theme.separator
+        # qml:ConfigView.qml:155 (ColumnLayout)
+        ui.Column
+          id = prodCol
+          anchors.fill = parent
+          anchors.margins = 14
+          spacing = 10
+          # qml:ConfigView.qml:158 (GLabel)
+          ui.GLabel
+            text = "Google Takeout Products"
+            font.weight = Font.DemiBold
+          # qml:ConfigView.qml:159 (RowLayout)
+          ui.Row
+            Layout.fillWidth = true
+            spacing = 24
+            # qml:ConfigView.qml:161 (GCheck)
+            ui.GCheck
+              id = photosCheck
+              text = "Google Photos"
+            # qml:ConfigView.qml:162 (GCheck)
+            ui.GCheck
+              id = mailCheck
+              text = "Gmail / Mail"
+            # qml:ConfigView.qml:163 (GCheck)
+            ui.GCheck
+              id = driveCheck
+              text = "Google Drive"
+            # qml:ConfigView.qml:164 (Item)
+            ui.Box
+              Layout.fillWidth = true
+          # qml:ConfigView.qml:166 (Rectangle)
+          ui.Rect
+            Layout.fillWidth = true
+            height = 1
+            color = Theme.separator
+          # qml:ConfigView.qml:167 (RowLayout)
+          ui.Row
+            Layout.fillWidth = true
+            spacing = 12
+            # qml:ConfigView.qml:169 (ColumnLayout)
+            ui.Column
+              Layout.fillWidth = true
+              spacing = 1
+              # qml:ConfigView.qml:171 (GLabel)
+              ui.GLabel
+                text = "Auto-create Takeout Export"
+                font.weight = Font.DemiBold
+              # qml:ConfigView.qml:172 (GLabel)
+              ui.GLabel
+                font.pixelSize = Theme.small
+                color = Theme.fgSecondary
+                text = "Automatically select products, choose .tgz + 50 GB, and create an export if none is ready."
+            # qml:ConfigView.qml:174 (GSwitch)
+            ui.GSwitch
+              id = createExportSwitch
+          # qml:ConfigView.qml:176 (RowLayout)
+          ui.Row
+            Layout.fillWidth = true
+            spacing = 12
+            # qml:ConfigView.qml:178 (ColumnLayout)
+            ui.Column
+              Layout.fillWidth = true
+              spacing = 2
+              # qml:ConfigView.qml:180 (GLabel)
+              ui.GLabel
+                text = "Gmail Poll Interval (seconds)"
+                font.pixelSize = Theme.small
+                color = Theme.fgSecondary
+              # qml:ConfigView.qml:181 (GField)
+              ui.GField
+                id = pollField
+                Layout.fillWidth = true
+                placeholderText = "300"
+            # qml:ConfigView.qml:183 (ColumnLayout)
+            ui.Column
+              Layout.fillWidth = true
+              spacing = 2
+              # qml:ConfigView.qml:185 (GLabel)
+              ui.GLabel
+                text = "Downloader Backend"
+                font.pixelSize = Theme.small
+                color = Theme.fgSecondary
+              # qml:ConfigView.qml:186 (GCombo)
+              ui.GCombo
+                id = dlCombo
+                Layout.fillWidth = true
+                model = ["auto", "browser", "aria2c", "curl"]
+      # qml:ConfigView.qml:193 (Rectangle)
+      ui.Rect
+        Layout.fillWidth = true
+        implicitHeight = authCol.implicitHeight + 24
+        radius = Theme.glassRadius
+        color = Theme.field
+        border.color = Theme.separator
+        # qml:ConfigView.qml:199 (ColumnLayout)
+        ui.Column
+          id = authCol
+          anchors.fill = parent
+          anchors.margins = 14
+          spacing = 10
+          # qml:ConfigView.qml:202 (RowLayout)
+          ui.Row
+            Layout.fillWidth = true
+            # qml:ConfigView.qml:204 (GLabel)
+            ui.GLabel
+              Layout.fillWidth = true
+              text = "Gmail OAuth & Browser"
+              font.weight = Font.DemiBold
+            # qml:ConfigView.qml:205 (PushButton)
+            ui.PushButton
+              text = "Log In to Google…"
+              enabled = !cv.win.runState.active
+              onClicked = cv.win.startLogin()
+          # qml:ConfigView.qml:211 (ColumnLayout)
+          ui.Column
+            Layout.fillWidth = true
+            spacing = 4
+            # qml:ConfigView.qml:213 (GLabel)
+            ui.GLabel
+              text = "Gmail OAuth Client Secret JSON (client_secret_*.json)"
+              font.pixelSize = Theme.small
+              color = Theme.fgSecondary
+            # qml:ConfigView.qml:214 (RowLayout)
+            ui.Row
+              Layout.fillWidth = true
+              spacing = 8
+              # qml:ConfigView.qml:216 (GField)
+              ui.GField
+                id = credField
+                Layout.fillWidth = true
+                placeholderText = "~/Downloads/client_secret_....json"
+              # qml:ConfigView.qml:217 (PushButton)
+              ui.PushButton
+                text = "Browse…"
+                onClicked = cv.win.pickFile(credField.text, "Choose Gmail OAuth Client Secret JSON", p => credField.text = p)
+            # qml:ConfigView.qml:222 (Flow)
+            ui.Flow
+              visible = ((cv.win.envInfo.discovered_credentials) or[]).length > 0 and credField.text == = ""
+              Layout.fillWidth = true
+              spacing = 6
+              # qml:ConfigView.qml:225 (GLabel)
+              ui.GLabel
+                text = "Found:"
+                font.pixelSize = Theme.caption
+                color = Theme.fgSecondary
+                height = 22
+                verticalAlignment = Text.AlignVCenter
+              # qml:ConfigView.qml:226 (Repeater)
+              ui.List
+                model = (cv.win.envInfo.discovered_credentials) or[]
+                # qml:ConfigView.qml:228 (GButton)
+                ui.GButton
+                  mut modelData: Any = None
+                  text = modelData.split("/").pop()
+                  tip = modelData
+                  onClicked = credField.text = modelData
+          # qml:ConfigView.qml:237 (RowLayout)
+          ui.Row
+            Layout.fillWidth = true
+            spacing = 8
+            # qml:ConfigView.qml:239 (ColumnLayout)
+            ui.Column
+              Layout.fillWidth = true
+              spacing = 4
+              # qml:ConfigView.qml:241 (GLabel)
+              ui.GLabel
+                text = "Browser Executable (Brave / Chrome / Chromium)"
+                font.pixelSize = Theme.small
+                color = Theme.fgSecondary
+              # qml:ConfigView.qml:242 (RowLayout)
+              ui.Row
+                Layout.fillWidth = true
+                spacing = 6
+                # qml:ConfigView.qml:244 (GField)
+                ui.GField
+                  id = browserField
+                  Layout.fillWidth = true
+                  placeholderText = "/usr/bin/brave"
+                # qml:ConfigView.qml:245 (PushButton)
+                ui.PushButton
+                  text = "Browse…"
+                  onClicked = cv.win.pickFile(browserField.text, "Choose Browser Executable", p => browserField.text = p)
+          # qml:ConfigView.qml:252 (ColumnLayout)
+          ui.Column
+            Layout.fillWidth = true
+            spacing = 4
+            # qml:ConfigView.qml:254 (GLabel)
+            ui.GLabel
+              text = "Dedicated Browser Profile Directory"
+              font.pixelSize = Theme.small
+              color = Theme.fgSecondary
+            # qml:ConfigView.qml:255 (RowLayout)
+            ui.Row
+              Layout.fillWidth = true
+              spacing = 6
+              # qml:ConfigView.qml:257 (GField)
+              ui.GField
+                id = profileField
+                Layout.fillWidth = true
+                placeholderText = "~/.local/state/autotakeout/browser-profile"
+              # qml:ConfigView.qml:258 (PushButton)
+              ui.PushButton
+                text = "Browse…"
+                onClicked = cv.win.pickFolder(profileField.text, p => profileField.text = p)
+      # qml:ConfigView.qml:268 (Rectangle)
+      ui.Rect
+        Layout.fillWidth = true
+        implicitHeight = storeCol.implicitHeight + 24
+        radius = Theme.glassRadius
+        color = Theme.field
+        border.color = Theme.separator
+        # qml:ConfigView.qml:274 (ColumnLayout)
+        ui.Column
+          id = storeCol
+          anchors.fill = parent
+          anchors.margins = 14
+          spacing = 10
+          # qml:ConfigView.qml:277 (GLabel)
+          ui.GLabel
+            text = "Local Storage Directories"
+            font.weight = Font.DemiBold
+          # qml:ConfigView.qml:278 (ColumnLayout)
+          ui.Column
+            Layout.fillWidth = true
+            spacing = 4
+            # qml:ConfigView.qml:280 (GLabel)
+            ui.GLabel
+              text = "Raw Downloaded Archives (.tgz)"
+              font.pixelSize = Theme.small
+              color = Theme.fgSecondary
+            # qml:ConfigView.qml:281 (RowLayout)
+            ui.Row
+              Layout.fillWidth = true
+              spacing = 6
+              # qml:ConfigView.qml:283 (GField)
+              ui.GField
+                id = rawField
+                Layout.fillWidth = true
+                placeholderText = "data/raw"
+              # qml:ConfigView.qml:284 (PushButton)
+              ui.PushButton
+                text = "Browse…"
+                onClicked = cv.win.pickFolder(rawField.text, p => rawField.text = p)
+              # qml:ConfigView.qml:285 (GButton)
+              ui.GButton
+                iconName = "folder-open"
+                tip = "Open in Files"
+                onClicked = if(cv.win.envInfo.raw_dir) cv.win.at.openPath(cv.win.envInfo.raw_dir)
+          # qml:ConfigView.qml:288 (ColumnLayout)
+          ui.Column
+            Layout.fillWidth = true
+            spacing = 4
+            # qml:ConfigView.qml:290 (GLabel)
+            ui.GLabel
+              text = "Merged Extracted Output (Backed up by Restic)"
+              font.pixelSize = Theme.small
+              color = Theme.fgSecondary
+            # qml:ConfigView.qml:291 (RowLayout)
+            ui.Row
+              Layout.fillWidth = true
+              spacing = 6
+              # qml:ConfigView.qml:293 (GField)
+              ui.GField
+                id = mergedField
+                Layout.fillWidth = true
+                placeholderText = "data/merged"
+              # qml:ConfigView.qml:294 (PushButton)
+              ui.PushButton
+                text = "Browse…"
+                onClicked = cv.win.pickFolder(mergedField.text, p => mergedField.text = p)
+              # qml:ConfigView.qml:295 (GButton)
+              ui.GButton
+                iconName = "folder-open"
+                tip = "Open in Files"
+                onClicked = if(cv.win.envInfo.merged_dir) cv.win.at.openPath(cv.win.envInfo.merged_dir)
+      # qml:ConfigView.qml:302 (Rectangle)
+      ui.Rect
+        Layout.fillWidth = true
+        implicitHeight = b2Col.implicitHeight + 24
+        radius = Theme.glassRadius
+        color = Theme.field
+        border.color = Theme.separator
+        # qml:ConfigView.qml:308 (ColumnLayout)
+        ui.Column
+          id = b2Col
+          anchors.fill = parent
+          anchors.margins = 14
+          spacing = 10
+          # qml:ConfigView.qml:311 (RowLayout)
+          ui.Row
+            Layout.fillWidth = true
+            # qml:ConfigView.qml:313 (ColumnLayout)
+            ui.Column
+              Layout.fillWidth = true
+              spacing = 1
+              # qml:ConfigView.qml:315 (GLabel)
+              ui.GLabel
+                text = "Backup Destination (Cairn / Restic)"
+                font.weight = Font.DemiBold
+              # qml:ConfigView.qml:316 (GLabel)
+              ui.GLabel
+                Layout.fillWidth = true
+                wrapMode = Text.WordWrap
+                elide = Text.ElideNone
+                font.pixelSize = Theme.small
+                color = Theme.fgSecondary
+                text = backendSeg.current == = 0 ?
+                Runs backups, integrity checks, and snapshot browsing natively through Cairn. = (cv.win.envInfo.b2_secrets_ok ? "Direct restic mode · B2 keys stored in ~/.local/state/autotakeout/secrets.json (0600)" : "Direct restic mode · No B2 application keys stored yet")
+            # qml:ConfigView.qml:328 (GSwitch)
+            ui.GSwitch
+              id = resticSwitch
+          # qml:ConfigView.qml:331 (RowLayout)
+          ui.Row
+            Layout.fillWidth = true
+            spacing = 10
+            # qml:ConfigView.qml:333 (GLabel)
+            ui.GLabel
+              text = "Backup Engine"
+              font.pixelSize = Theme.small
+              color = Theme.fgSecondary
+            # qml:ConfigView.qml:334 (Item)
+            ui.Box
+              Layout.fillWidth = true
+            # qml:ConfigView.qml:335 (Segmented)
+            ui.Segmented
+              id = backendSeg
+              model = [{ text : "Cairn", tip : "Delegate backup, verification & snapshots to Cairn (Recommended)" }
+              ,:
+                text = "Direct Restic", tip : "Run restic directly inside autotakeout.py"
+              onPicked = i => backendSeg.current = i
+          # qml:ConfigView.qml:346 (ColumnLayout)
+          ui.Column
+            visible = backendSeg.current == = 0
+            Layout.fillWidth = true
+            spacing = 8
+            # qml:ConfigView.qml:349 (RowLayout)
+            ui.Row
+              Layout.fillWidth = true
+              spacing = 8
+              # qml:ConfigView.qml:351 (ColumnLayout)
+              ui.Column
+                Layout.fillWidth = true
+                spacing = 4
+                # qml:ConfigView.qml:353 (GLabel)
+                ui.GLabel
+                  text = "Linked Cairn Repository"
+                  font.pixelSize = Theme.small
+                  color = Theme.fgSecondary
+                # qml:ConfigView.qml:354 (GCombo)
+                ui.GCombo
+                  id = cairnRepoCombo
+                  Layout.fillWidth = true
+                  model = ((cv.win.cairnInfo and cv.win.cairnInfo.repos) or[]).map(r =>(r.name or r.id) + "  (" + r.uri + ")")
+              # qml:ConfigView.qml:360 (PushButton)
+              ui.PushButton
+                Layout.alignment = Qt.AlignBottom
+                text = "Open in Cairn"
+                enabled = cv.win.cairnInfo.available == = true
+                onClicked = cv.win.openCairn("repo", cv.win.cairnInfo.effective_repo_id or "")
+            # qml:ConfigView.qml:367 (RowLayout)
+            ui.Row
+              Layout.fillWidth = true
+              spacing = 8
+              # qml:ConfigView.qml:369 (GLabel)
+              ui.GLabel
+                Layout.fillWidth = true
+                font.pixelSize = Theme.small
+                color = Theme.fgSecondary
+                text = cv.win.cairnInfo.effective_plan_name ?("Linked Cairn Plan: " + cv.win.cairnInfo.effective_plan_name + " (" + cv.win.cairnInfo.effective_plan_id + ")"
+                ) = "No \"Google Takeout\" plan in Cairn yet — click Create Plan or it will be created automatically on backup."
+              # qml:ConfigView.qml:377 (PushButton)
+              ui.PushButton
+                visible = !cv.win.cairnInfo.effective_plan_id and((cv.win.cairnInfo and cv.win.cairnInfo.repos) or[]).length > 0
+                text = "Create Plan in Cairn"
+                primary = true
+                onClicked = { const repos =(cv.win.cairnInfo and cv.win.cairnInfo.repos) or[] const rid =(repos[cairnRepoCombo.currentIndex] or { }).id or "" cv.win.setupCairnPlan(rid) }
+          # qml:ConfigView.qml:391 (ColumnLayout)
+          ui.Column
+            visible = backendSeg.current == = 1
+            Layout.fillWidth = true
+            spacing = 10
+            # qml:ConfigView.qml:394 (RowLayout)
+            ui.Row
+              Layout.fillWidth = true
+              spacing = 8
+              # qml:ConfigView.qml:396 (ColumnLayout)
+              ui.Column
+                Layout.fillWidth = true
+                spacing = 4
+                # qml:ConfigView.qml:398 (GLabel)
+                ui.GLabel
+                  text = "Backblaze B2 Bucket"
+                  font.pixelSize = Theme.small
+                  color = Theme.fgSecondary
+                # qml:ConfigView.qml:399 (GField)
+                ui.GField
+                  id = b2BucketField
+                  Layout.fillWidth = true
+                  placeholderText = "my-unique-takeout-bucket"
+              # qml:ConfigView.qml:401 (ColumnLayout)
+              ui.Column
+                Layout.fillWidth = true
+                spacing = 4
+                # qml:ConfigView.qml:403 (GLabel)
+                ui.GLabel
+                  text = "B2 Prefix"
+                  font.pixelSize = Theme.small
+                  color = Theme.fgSecondary
+                # qml:ConfigView.qml:404 (GField)
+                ui.GField
+                  id = b2PrefixField
+                  Layout.fillWidth = true
+                  placeholderText = "autotakeout-restic"
+              # qml:ConfigView.qml:406 (PushButton)
+              ui.PushButton
+                Layout.alignment = Qt.AlignBottom
+                text = cv.win.envInfo.b2_secrets_ok ? "Update B2 Keys…" : "Set B2 Keys…"
+                onClicked = cv.win.openB2Secrets()
+            # qml:ConfigView.qml:412 (ColumnLayout)
+            ui.Column
+              Layout.fillWidth = true
+              spacing = 4
+              # qml:ConfigView.qml:414 (GLabel)
+              ui.GLabel
+                text = "Restic Repository URI"
+                font.pixelSize = Theme.small
+                color = Theme.fgSecondary
+              # qml:ConfigView.qml:415 (GField)
+              ui.GField
+                id = resticRepoField
+                Layout.fillWidth = true
+                placeholderText = "b2:bucket:autotakeout-restic"
+            # qml:ConfigView.qml:417 (ColumnLayout)
+            ui.Column
+              Layout.fillWidth = true
+              spacing = 4
+              # qml:ConfigView.qml:419 (GLabel)
+              ui.GLabel
+                text = "Restic Password File"
+                font.pixelSize = Theme.small
+                color = Theme.fgSecondary
+              # qml:ConfigView.qml:420 (RowLayout)
+              ui.Row
+                Layout.fillWidth = true
+                spacing = 6
+                # qml:ConfigView.qml:422 (GField)
+                ui.GField
+                  id = resticPwField
+                  Layout.fillWidth = true
+                  placeholderText = "~/.local/state/autotakeout/restic-password"
+                # qml:ConfigView.qml:423 (PushButton)
+                ui.PushButton
+                  text = "Browse…"
+                  onClicked = cv.win.pickFile(resticPwField.text, "Choose Restic Password File", p => resticPwField.text = p)
+          # qml:ConfigView.qml:427 (Rectangle)
+          ui.Rect
+            Layout.fillWidth = true
+            height = 1
+            color = Theme.separator
+          # qml:ConfigView.qml:428 (RowLayout)
+          ui.Row
+            Layout.fillWidth = true
+            spacing = 12
+            # qml:ConfigView.qml:430 (GCheck)
+            ui.GCheck
+              id = verifySwitch
+              text = "Verify backup after upload"
+            # qml:ConfigView.qml:431 (GCheck)
+            ui.GCheck
+              id = fullCheckSwitch
+              text = "Full read-data check"
+            # qml:ConfigView.qml:432 (Item)
+            ui.Box
+              Layout.fillWidth = true
+            # qml:ConfigView.qml:433 (GLabel)
+            ui.GLabel
+              text = "Subset:"
+              font.pixelSize = Theme.small
+              color = Theme.fgSecondary
+            # qml:ConfigView.qml:434 (GField)
+            ui.GField
+              id = subsetField
+              width = 64
+              horizontalAlignment = Text.AlignHCenter
+            # qml:ConfigView.qml:435 (GLabel)
+            ui.GLabel
+              visible = backendSeg.current == = 1
+              text = "Samples:"
+              font.pixelSize = Theme.small
+              color = Theme.fgSecondary
+            # qml:ConfigView.qml:436 (GField)
+            ui.GField
+              visible = backendSeg.current == = 1
+              id = sampleField
+              width = 54
+              horizontalAlignment = Text.AlignHCenter

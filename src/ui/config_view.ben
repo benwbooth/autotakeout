@@ -1,0 +1,172 @@
+## Direct 1-to-1 port of autotakeout/qml/ConfigView.qml
+import ui
+import controller
+import ui_theme
+
+def qml_config_view ctl:controller.AutotakeoutController scroll_y:i64 th:ui_theme.AutotakeoutTheme -> ui.El
+  hdr = ui.Row spacing=8 height=46 children=[
+    ui.Column spacing=2 flex=1 children=[
+      ui.Label "Configuration" size=22 bold=true height=26 fg=th.fg,
+      ui.Label "Shared with autotakeout.py at ${ctl.cfg.config_file}" size=12 height=16 fg=th.fg_muted
+    ],
+    ui.Button "Reload" width=80 height=28 pad=10 radius=14 action="cfg:reload",
+    ui.Button "Save Configuration" width=158 height=28 pad=12 radius=14 primary=true action="cfg:save"
+  ]
+
+  prod_card = ui.Card pad=14 spacing=10 radius=12 bg=th.card_bg border=th.card_border children=[
+    ui.Label "Google Takeout Products" size=13 bold=true height=18 fg=th.fg,
+    ui.Row spacing=20 height=24 children=[
+      ui.Checkbox "Google Photos" checked=ctl.prod_photos width=140 action="cfg:toggle_photos",
+      ui.Checkbox "Gmail / Mail" checked=ctl.prod_mail width=130 action="cfg:toggle_mail",
+      ui.Checkbox "Google Drive" checked=ctl.prod_drive width=130 action="cfg:toggle_drive",
+      ui.Spacer 1
+    ],
+    ui.Divider,
+    ui.Row spacing=10 height=36 children=[
+      ui.Column spacing=2 flex=1 children=[
+        ui.Label "Auto-create Takeout Export" size=13 bold=true height=18 fg=th.fg,
+        ui.Label "Automatically select products, choose .tgz + 50 GB, and create an export if none is ready." size=12 height=16 fg=th.fg_muted
+      ],
+      ui.Switch "" checked=ctl.cfg_create_export width=36 action="cfg:toggle_create_export"
+    ],
+    ui.Row spacing=12 height=56 children=[
+      ui.Column spacing=4 flex=1 children=[
+        ui.Label "Gmail Poll Interval (seconds)" size=12 height=16 fg=th.fg_muted,
+        ui.TextField text=ctl.cfg_poll placeholder="300" focused=(ctl.focused_field == "cfg_poll") width=280 action="focus:cfg_poll"
+      ],
+      ui.Column spacing=4 flex=1 children=[
+        ui.Label "Downloader Backend" size=12 height=16 fg=th.fg_muted,
+        ui.ComboBox ctl.cfg_downloader action="cfg:dl_cycle" width=200 height=30
+      ]
+    ]
+  ]
+
+  auth_card = ui.Card pad=14 spacing=8 radius=12 bg=th.card_bg border=th.card_border children=[
+    ui.Row spacing=8 height=30 children=[
+      ui.Label "Gmail OAuth & Browser" size=13 bold=true flex=1 height=20 fg=th.fg,
+      ui.Button "Log In to Google…" width=152 height=28 pad=10 radius=14 enabled=(not ctl.runner.running) action="action:login"
+    ],
+    ui.Label "Gmail OAuth Client Secret JSON (client_secret_*.json)" size=12 height=16 fg=th.fg_muted,
+    ui.Row spacing=8 height=32 children=[
+      ui.TextField text=ctl.cfg_credentials placeholder="~/Downloads/client_secret_....json" focused=(ctl.focused_field == "cfg_credentials") width=630 action="focus:cfg_credentials",
+      ui.Spacer 1,
+      ui.Button "Browse…" width=92 height=28 pad=10 radius=14 action="cfg:browse:credentials"
+    ],
+    ui.Label "Browser Executable (Brave / Chrome / Chromium)" size=12 height=16 fg=th.fg_muted,
+    ui.Row spacing=8 height=32 children=[
+      ui.TextField text=ctl.cfg_browser placeholder="/usr/bin/brave" focused=(ctl.focused_field == "cfg_browser") width=630 action="focus:cfg_browser",
+      ui.Spacer 1,
+      ui.Button "Browse…" width=92 height=28 pad=10 radius=14 action="cfg:browse:browser"
+    ],
+    ui.Label "Dedicated Browser Profile Directory" size=12 height=16 fg=th.fg_muted,
+    ui.Row spacing=8 height=32 children=[
+      ui.TextField text=ctl.cfg_profile placeholder="~/.local/state/autotakeout/browser-profile" focused=(ctl.focused_field == "cfg_profile") width=630 action="focus:cfg_profile",
+      ui.Spacer 1,
+      ui.Button "Browse…" width=92 height=28 pad=10 radius=14 action="cfg:browse:profile"
+    ]
+  ]
+
+  store_card = ui.Card pad=14 spacing=8 radius=12 bg=th.card_bg border=th.card_border children=[
+    ui.Label "Local Storage Directories" size=13 bold=true height=18 fg=th.fg,
+    ui.Label "Raw Downloaded Archives (.tgz)" size=12 height=16 fg=th.fg_muted,
+    ui.Row spacing=8 height=32 children=[
+      ui.TextField text=ctl.cfg_raw placeholder="data/raw" focused=(ctl.focused_field == "cfg_raw") width=596 action="focus:cfg_raw",
+      ui.Spacer 1,
+      ui.Button "Browse…" width=92 height=28 pad=10 radius=14 action="cfg:browse:raw",
+      ui.Icon "document-open-folder-symbolic|folder-symbolic|folder" width=26 height=26 fg=th.fg action="action:open_raw"
+    ],
+    ui.Label "Merged Extracted Output (Backed up by Restic)" size=12 height=16 fg=th.fg_muted,
+    ui.Row spacing=8 height=32 children=[
+      ui.TextField text=ctl.cfg_merged placeholder="data/merged" focused=(ctl.focused_field == "cfg_merged") width=596 action="focus:cfg_merged",
+      ui.Spacer 1,
+      ui.Button "Browse…" width=92 height=28 pad=10 radius=14 action="cfg:browse:merged",
+      ui.Icon "document-open-folder-symbolic|folder-symbolic|folder" width=26 height=26 fg=th.fg action="action:open_merged"
+    ]
+  ]
+
+  mut bk_sub = "Runs backups, integrity checks, and snapshot browsing natively through Cairn."
+  if not ctl.cfg_backend_cairn
+    if ctl.cfg.b2_secrets_ok
+      bk_sub = "Direct restic mode · B2 keys stored in ~/.local/state/autotakeout/secrets.json (0600)"
+    else
+      bk_sub = "Direct restic mode · No B2 application keys stored yet"
+
+  mut backup_kids: Array[ui.El] = [
+    ui.Row spacing=10 height=38 children=[
+      ui.Column spacing=2 flex=1 children=[
+        ui.Label "Backup Destination (Cairn / Restic)" size=13 bold=true height=18 fg=th.fg,
+        ui.Label bk_sub size=12 height=16 fg=th.fg_muted
+      ],
+      ui.Switch "" checked=ctl.cfg_restic_enabled width=36 action="cfg:toggle_restic"
+    ],
+    ui.Row spacing=8 height=30 children=[
+      ui.Label "Backup Engine" size=12 flex=1 height=20 fg=th.fg_muted,
+      ui.Button "Cairn" width=84 height=28 pad=10 radius=14 primary=ctl.cfg_backend_cairn action="cfg:backend:cairn",
+      ui.Button "Direct Restic" width=118 height=28 pad=10 radius=14 primary=(not ctl.cfg_backend_cairn) action="cfg:backend:direct"
+    ]
+  ]
+
+  if ctl.cfg_backend_cairn
+    mut repo_disp = ctl.cfg_cairn_repo_id
+    for r in ctl.cairn.repos
+      if r.id == ctl.cfg_cairn_repo_id
+        repo_disp = "${r.name} (${r.uri})"
+    if repo_disp.is_empty
+      repo_disp = "No Cairn repository detected"
+    mut plan_lbl = "No \"Google Takeout\" plan in Cairn yet — click Create Plan or it will be created on backup."
+    if not ctl.cairn.effective_plan_name.is_empty
+      plan_lbl = "Linked Cairn Plan: ${ctl.cairn.effective_plan_name} (${ctl.cairn.effective_plan_id})"
+    backup_kids.push (ui.Label "Linked Cairn Repository" size=12 height=16 fg=th.fg_muted)
+    backup_kids.push (ui.Row spacing=8 height=30 children=[
+      ui.ComboBox repo_disp action="cfg:cairn_repo_cycle" width=480 height=30,
+      ui.Spacer 1,
+      ui.Button "Open in Cairn" width=124 height=28 pad=10 radius=14 enabled=ctl.cairn.available action="action:open_cairn"
+    ])
+    mut plan_row_kids: Array[ui.El] = [
+      ui.Label plan_lbl size=12 flex=1 height=20 fg=th.fg_muted
+    ]
+    if ctl.cairn.effective_plan_id.is_empty and not ctl.cairn.repos.is_empty
+      plan_row_kids.push (ui.Button "Create Plan in Cairn" width=156 height=28 pad=10 radius=14 primary=true action="action:link_plan")
+    backup_kids.push (ui.Row spacing=8 height=30 children=plan_row_kids)
+  else
+    mut b2_btn = "Set B2 Keys…"
+    if ctl.cfg.b2_secrets_ok
+      b2_btn = "Update B2 Keys…"
+    backup_kids.push (ui.Row spacing=8 height=56 children=[
+      ui.Column spacing=4 flex=1 children=[
+        ui.Label "Backblaze B2 Bucket" size=12 height=16 fg=th.fg_muted,
+        ui.TextField text=ctl.cfg_b2_bucket placeholder="my-unique-takeout-bucket" focused=(ctl.focused_field == "cfg_b2_bucket") width=280 action="focus:cfg_b2_bucket"
+      ],
+      ui.Column spacing=4 flex=1 children=[
+        ui.Label "B2 Prefix" size=12 height=16 fg=th.fg_muted,
+        ui.TextField text=ctl.cfg_b2_prefix placeholder="autotakeout-restic" focused=(ctl.focused_field == "cfg_b2_prefix") width=240 action="focus:cfg_b2_prefix"
+      ],
+      ui.Button b2_btn width=134 height=30 pad=10 radius=15 action="sheet:open:b2_secrets"
+    ])
+    backup_kids.push (ui.Label "Restic Repository URI" size=12 height=16 fg=th.fg_muted)
+    backup_kids.push (ui.TextField text=ctl.cfg_restic_repo placeholder="b2:bucket:autotakeout-restic" focused=(ctl.focused_field == "cfg_restic_repo") width=720 action="focus:cfg_restic_repo")
+    backup_kids.push (ui.Label "Restic Password File" size=12 height=16 fg=th.fg_muted)
+    backup_kids.push (ui.Row spacing=8 height=32 children=[
+      ui.TextField text=ctl.cfg_restic_pw placeholder="~/.local/state/autotakeout/restic-password" focused=(ctl.focused_field == "cfg_restic_pw") width=630 action="focus:cfg_restic_pw",
+      ui.Spacer 1,
+      ui.Button "Browse…" width=92 height=28 pad=10 radius=14 action="cfg:browse:restic_pw"
+    ])
+
+  backup_kids.push ui.Divider
+  backup_kids.push (ui.Row spacing=10 height=30 children=[
+    ui.Checkbox "Verify backup after upload" checked=ctl.cfg_verify_restic width=190 action="cfg:toggle_verify",
+    ui.Checkbox "Full read-data check" checked=ctl.cfg_full_check width=165 action="cfg:toggle_full_check",
+    ui.Spacer 1,
+    ui.Label "Subset:" size=12 width=52 height=20 fg=th.fg_muted,
+    ui.TextField text=ctl.cfg_subset placeholder="1%" focused=(ctl.focused_field == "cfg_subset") width=68 action="focus:cfg_subset"
+  ])
+
+  backup_card = ui.Card pad=14 spacing=10 radius=12 bg=th.card_bg border=th.card_border children=backup_kids
+
+  ui.Scroll scroll_y=scroll_y pad=22 spacing=14 flex=1 children=[
+    hdr,
+    prod_card,
+    auth_card,
+    store_card,
+    backup_card
+  ]

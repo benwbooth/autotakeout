@@ -1,0 +1,58 @@
+## Auto-ported from RunOptionsSheet.qml via ben-port (QML -> BenUI).
+import ui
+
+# qml_import QtQuick
+# qml_import QtQuick . Controls . Basic
+# qml_import QtQuick . Layouts
+# qml:RunOptionsSheet.qml:6 (Sheet)
+ui.Sheet
+  id = sh
+  mut win: Any = None
+  title = "Custom Takeout Run"
+  message = "Choose one-off options for this run. Saved defaults remain unchanged."
+  width = Math.min(parent ? parent.width - 40 : 480, Math.round(440 * Theme.pt))
+  # qml:RunOptionsSheet.qml:13
+  def openSheet -> Any
+    { newExportCheck.checked = false forceLoginCheck.checked = false forceCleanCheck.checked = false skipExtractCheck.checked = false skipResticCheck.checked = false open() }
+  # qml:RunOptionsSheet.qml:22 (ColumnLayout)
+  ui.Column
+    width = parent.width
+    spacing = 10
+    # qml:RunOptionsSheet.qml:25 (GCheck)
+    ui.GCheck
+      id = newExportCheck
+      text = "Force brand-new export (--new-export)"
+      tip = "Ignore any earlier Takeout email and request a fresh export now"
+    # qml:RunOptionsSheet.qml:30 (GCheck)
+    ui.GCheck
+      id = forceLoginCheck
+      text = "Force browser Google login first (--force-login)"
+      tip = "Open the dedicated browser profile to sign in before checking Gmail"
+    # qml:RunOptionsSheet.qml:35 (GCheck)
+    ui.GCheck
+      id = forceCleanCheck
+      text = "Delete old raw archives without prompting (--force)"
+    # qml:RunOptionsSheet.qml:39 (GCheck)
+    ui.GCheck
+      id = skipExtractCheck
+      text = "Download only — skip extraction (--skip-extract)"
+    # qml:RunOptionsSheet.qml:43 (GCheck)
+    ui.GCheck
+      id = skipResticCheck
+      text = "Skip restic backup after merge (--no-restic)"
+    # qml:RunOptionsSheet.qml:47 (RowLayout)
+    ui.Row
+      Layout.fillWidth = true
+      spacing = 8
+      # qml:RunOptionsSheet.qml:50 (Item)
+      ui.Box
+        Layout.fillWidth = true
+      # qml:RunOptionsSheet.qml:51 (PushButton)
+      ui.PushButton
+        text = "Cancel"
+        onClicked = sh.close()
+      # qml:RunOptionsSheet.qml:52 (PushButton)
+      ui.PushButton
+        text = "Start Run"
+        primary = true
+        onClicked = { sh.close() sh.win.startTakeout({ new_export : newExportCheck.checked, force_login : forceLoginCheck.checked, force_clean_raw : forceCleanCheck.checked, skip_extract : skipExtractCheck.checked, skip_restic : skipResticCheck.checked }) }

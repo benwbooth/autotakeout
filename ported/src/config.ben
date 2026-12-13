@@ -1,0 +1,581 @@
+## Auto-ported from config.rs via ben-port (Rust -> BenLang).
+## Preserves 100% of original logic; fill missing shims/deps iteratively.
+import ansi
+import rs_compat
+import unicode_width
+from rs_compat import stdout, stdin, Instant_now, now, var, String_from, String_new, String_as_str, PathBuf_new, unix_epoch, UNIX_EPOCH, temp_dir, null, piped, Value, char_is_whitespace, char_len_utf8, Equal, Less, Greater, into, vars, windows, assert_macro, assert_eq_macro
+
+## Configuration, state inspection, run history, and path helpers.
+## 
+## 100% compatible with `autotakeout.py`'s `~/.config/autotakeout/config.json`
+## and `~/.local/state/autotakeout/` files without exposing stored secrets.
+# use anyhow::{Context,Result}
+# use chrono::Utc
+# use serde::{Deserialize,Serialize}
+# use serde_json::{json,Map,Value}
+# use std::fs
+# use std::path::{Path,PathBuf}
+# use std::time::UNIX_EPOCH
+# use std::os::unix::fs::PermissionsExt
+# rs:config.rs:17
+def home_dir -> Path
+  ((var_os "HOME") |> map Path).unwrap_or_else (fn () = Path "/tmp")
+
+# rs:config.rs:23
+def config_dir -> Path
+  mut base = (((var_os "XDG_CONFIG_HOME") |> filter (fn (v) = not v.is_empty)) |> map Path).unwrap_or_else (fn () = home_dir.join ".config")
+  base.join "autotakeout"
+
+# rs:config.rs:31
+def state_dir -> Path
+  mut base = (((var_os "XDG_STATE_HOME") |> filter (fn (v) = not v.is_empty)) |> map Path).unwrap_or_else (fn () = home_dir.join ".local/state")
+  base.join "autotakeout"
+
+# rs:config.rs:39
+def config_file -> Path
+  config_dir.join "config.json"
+
+# rs:config.rs:43
+def gui_settings_file -> Path
+  config_dir.join "gui.json"
+
+# rs:config.rs:47
+def history_file -> Path
+  state_dir.join "gui-history.json"
+
+# rs:config.rs:51
+def secrets_file -> Path
+  state_dir.join "secrets.json"
+
+# rs:config.rs:55
+def pending_export_file -> Path
+  state_dir.join "pending-export.json"
+
+# rs:config.rs:59
+def links_file -> Path
+  state_dir.join "links.json"
+
+# rs:config.rs:63
+def default_token_file -> Path
+  state_dir.join "gmail-token.json"
+
+# rs:config.rs:67
+def default_profile_dir -> Path
+  state_dir.join "browser-profile"
+
+# rs:config.rs:71
+def default_restic_password_file -> Path
+  state_dir.join "restic-password"
+
+# rs:config.rs:75
+def hearth_settings_file -> Path
+  mut base = (((var_os "XDG_CONFIG_HOME") |> filter (fn (v) = not v.is_empty)) |> map Path).unwrap_or_else (fn () = home_dir.join ".config")
+  base.join "hearth/settings.json"
+
+# rs:config.rs:83
+def systemd_user_dir -> Path
+  _if0 = var_os "AUTOTAKEOUT_SYSTEMD_DIR"
+  if _if0.is_some
+    mut d = _if0.unwrap
+    if not d.is_empty
+      return Path d
+  mut base = (((var_os "XDG_CONFIG_HOME") |> filter (fn (v) = not v.is_empty)) |> map Path).unwrap_or_else (fn () = home_dir.join ".config")
+  base.join "systemd/user"
+
+## Locate the directory holding `autotakeout.py` and `pyproject.toml`.
+# rs:config.rs:97
+def find_script_dir -> Path
+  _if1 = var "AUTOTAKEOUT_SCRIPT_DIR"
+  if _if1.is_some
+    mut d = _if1.unwrap
+    mut p = Path d
+    if (p.join "autotakeout.py").exists
+      return p
+  _if2 = current_exe
+  if _if2.is_some
+    mut exe = _if2.unwrap
+    _if3 = exe.parent
+    if _if3.is_some
+      mut bin_dir = _if3.unwrap
+      for rel in [Path "../share/autotakeout", Path "../..", Path "."]
+        mut cand = bin_dir.join rel
+        if (cand.join "autotakeout.py").exists
+          return cand.canonicalize ?? cand
+  _if4 = current_dir
+  if _if4.is_some
+    mut cwd = _if4.unwrap
+    if (cwd.join "autotakeout.py").exists
+      return cwd
+  Path (env_macro "CARGO_MANIFEST_DIR")
+
+# rs:config.rs:126
+def expand_tilde raw:String -> Path
+  mut s = raw.trim
+  if s == "~"
+    return home_dir
+  _if5 = s.rs_compat.str_strip_prefix "~/"
+  if _if5.is_some
+    mut rest = _if5.unwrap
+    return home_dir.join rest
+  Path s
+
+# rs:config.rs:137
+def write_private_json path:Path content:String -> Result[i64]
+  _if6 = path.parent
+  if _if6.is_some
+    mut parent = _if6.unwrap
+    fs_create_dir_all parent?
+  fs_write path content?
+  if true
+    fs_set_permissions path (fs_Permissions_from_mode 0o600)
+  Ok 
+
+# rs:config.rs:155
+struct TakeoutConfig
+  credentials: String
+  token: String
+  browser: String
+  profile: String
+  raw: String
+  merged: String
+  products: Array[String]
+  restic_repo: String
+  restic_password_file: String
+  b2_bucket: String
+  b2_prefix: String
+
+def TakeoutConfig_default -> TakeoutConfig
+  TakeoutConfig
+    credentials: ""
+    token: ""
+    browser: ""
+    profile: ""
+    raw: ""
+    merged: ""
+    products: []
+    restic_repo: ""
+    restic_password_file: ""
+    b2_bucket: ""
+    b2_prefix: ""
+
+# --- impl TakeoutConfig (rs:config.rs:169) ---
+# rs:config.rs:170
+def TakeoutConfig_default -> TakeoutConfig
+  TakeoutConfig
+    credentials: ""
+    token: default_token_file.to_string_lossy.into_owned
+    browser: ""
+    profile: default_profile_dir.to_string_lossy.into_owned
+    raw: "data/raw"
+    merged: "data/merged"
+    products: ["Google Photos", "Mail", "Drive"]
+    restic_repo: ""
+    restic_password_file: default_restic_password_file.to_string_lossy.into_owned
+    b2_bucket: ""
+    b2_prefix: "autotakeout-restic"
+
+# --- impl TakeoutConfig (rs:config.rs:191) ---
+# rs:config.rs:192
+def TakeoutConfig_load -> TakeoutConfig
+  mut cfg = TakeoutConfig_default
+  _opt7 = fs_read_to_string config_file
+  if _opt7.is_none
+    return cfg
+  mut raw = _opt7.unwrap
+  _opt8 = serde_json_from_str raw
+  if _opt8.is_none
+    return cfg
+  mut get_str = fn (k) = ((map.get k).and_then (fn (v) = v)) |> map str_to_string
+  _if9 = get_str "credentials"
+  if _if9.is_some
+    mut v = _if9.unwrap
+    cfg.credentials = v
+  _if10 = get_str "token"
+  if _if10.is_some
+    mut v = _if10.unwrap
+    cfg.token = v
+  _if11 = get_str "browser"
+  if _if11.is_some
+    mut v = _if11.unwrap
+    cfg.browser = v
+  _if12 = get_str "profile"
+  if _if12.is_some
+    mut v = _if12.unwrap
+    cfg.profile = v
+  _if13 = get_str "raw"
+  if _if13.is_some
+    mut v = _if13.unwrap
+    cfg.raw = v
+  _if14 = get_str "merged"
+  if _if14.is_some
+    mut v = _if14.unwrap
+    cfg.merged = v
+  _if15 = (map.get "products").and_then (fn (v) = v.as_array)
+  if _if15.is_some
+    mut arr = _if15.unwrap
+    mut items = arr |> filter_map (fn (x) = x |> map str_to_string)
+    if not items.is_empty
+      cfg.products = items
+  _if16 = get_str "restic_repo"
+  if _if16.is_some
+    mut v = _if16.unwrap
+    cfg.restic_repo = v
+  _if17 = get_str "restic_password_file"
+  if _if17.is_some
+    mut v = _if17.unwrap
+    cfg.restic_password_file = v
+  _if18 = get_str "b2_bucket"
+  if _if18.is_some
+    mut v = _if18.unwrap
+    cfg.b2_bucket = v
+  _if19 = get_str "b2_prefix"
+  if _if19.is_some
+    mut v = _if19.unwrap
+    cfg.b2_prefix = v
+  cfg
+
+# rs:config.rs:247
+def TakeoutConfig_save self:TakeoutConfig -> Result[i64]
+  mut map: Map[String, Value] = (((fs_read_to_string config_file).ok.and_then (fn (t) = (serde_json_from_str t).ok)).and_then (fn (v) = v.as_object)).unwrap_or_default
+  mut put_opt = fn (m_in, k, v)
+    mut m = m_in
+    mut t = v.trim
+    if t.is_empty
+      m.remove k
+    else
+      m.insert k (Value.String t)
+  put_opt map "credentials" self.credentials
+  put_opt map "token" self.token
+  put_opt map "browser" self.browser
+  put_opt map "profile" self.profile
+  put_opt map "raw" self.raw
+  put_opt map "merged" self.merged
+  if not self.products.is_empty
+    map.insert "products" (Value.Array (self.products |> map Value.String))
+    map.insert "products_version" (json_macro 2)
+  put_opt map "restic_repo" self.restic_repo
+  put_opt map "restic_password_file" self.restic_password_file
+  put_opt map "b2_bucket" self.b2_bucket
+  put_opt map "b2_prefix" (rs_compat.if_else self.b2_prefix.trim.is_empty "autotakeout-restic" self.b2_prefix.trim)
+  mut text = serde_json_to_string_pretty (Value.Object map)? + "\n"
+  (write_private_json config_file text).with_context (fn () = "writing ${config_file.display}")
+
+# rs:config.rs:294
+def TakeoutConfig_resolved_raw_path self:TakeoutConfig -> Path
+  mut p = expand_tilde self.raw
+  if p.is_absolute
+    p
+  else
+    find_script_dir.join p
+
+# rs:config.rs:303
+def TakeoutConfig_resolved_merged_path self:TakeoutConfig -> Path
+  mut p = expand_tilde self.merged
+  if p.is_absolute
+    p
+  else
+    find_script_dir.join p
+
+# rs:config.rs:319
+struct GuiSettings
+  appearance: String
+  close_to_tray: bool
+  minimize_to_tray: bool
+  notify_email_ready: bool
+  notify_attention: bool
+  notify_complete: bool
+  notify_error: bool
+  poll_seconds: i64
+  downloader: String
+  create_export: bool
+  restic_enabled: bool
+  verify_restic: bool
+  restic_check_subset: String
+  restic_full_check: bool
+  restic_sample_count: i64
+  reminder_enabled: bool
+  reminder_interval_days: i64
+  reminder_time: String
+  auto_sync_timer: bool
+  backup_backend: String
+  cairn_repo_id: String
+  cairn_plan_id: String
+
+def GuiSettings_default -> GuiSettings
+  GuiSettings
+    appearance: ""
+    close_to_tray: false
+    minimize_to_tray: false
+    notify_email_ready: false
+    notify_attention: false
+    notify_complete: false
+    notify_error: false
+    poll_seconds: 0
+    downloader: ""
+    create_export: false
+    restic_enabled: false
+    verify_restic: false
+    restic_check_subset: ""
+    restic_full_check: false
+    restic_sample_count: 0
+    reminder_enabled: false
+    reminder_interval_days: 0
+    reminder_time: ""
+    auto_sync_timer: false
+    backup_backend: ""
+    cairn_repo_id: ""
+    cairn_plan_id: ""
+
+# --- impl GuiSettings (rs:config.rs:347) ---
+# rs:config.rs:348
+def GuiSettings_default -> GuiSettings
+  GuiSettings
+    appearance: "auto"
+    close_to_tray: true
+    minimize_to_tray: false
+    notify_email_ready: true
+    notify_attention: true
+    notify_complete: true
+    notify_error: true
+    poll_seconds: 300
+    downloader: "auto"
+    create_export: true
+    restic_enabled: true
+    verify_restic: true
+    restic_check_subset: "1%"
+    restic_full_check: false
+    restic_sample_count: 5
+    reminder_enabled: true
+    reminder_interval_days: 30
+    reminder_time: "10:00"
+    auto_sync_timer: true
+    backup_backend: "auto"
+    cairn_repo_id: ""
+    cairn_plan_id: ""
+
+# --- impl GuiSettings (rs:config.rs:376) ---
+# rs:config.rs:377
+def GuiSettings_load -> GuiSettings
+  ((fs_read_to_string gui_settings_file).ok.and_then (fn (t) = (serde_json_from_str t).ok)).unwrap_or_default
+
+# rs:config.rs:384
+def GuiSettings_save self:GuiSettings -> Result[i64]
+  mut s = self
+  s.poll_seconds = s.poll_seconds.rs_compat.clamp_i64 30 3600
+  s.reminder_interval_days = s.reminder_interval_days.rs_compat.clamp_i64 1 365
+  s.restic_sample_count = s.restic_sample_count.rs_compat.min_i64 100
+  if not (rs_compat.matches_pat s.appearance)
+    s.appearance = "auto"
+  if not (rs_compat.matches_pat s.downloader)
+    s.downloader = "auto"
+  if not (rs_compat.matches_pat s.backup_backend)
+    s.backup_backend = "auto"
+  mut text = serde_json_to_string_pretty s? + "\n"
+  (write_private_json gui_settings_file text).with_context (fn () = "writing ${gui_settings_file.display}")
+
+# rs:config.rs:409
+struct RunRecord
+  kind: String
+  started_at: i64
+  ended_at: i64
+  status: String
+  summary: String
+
+def RunRecord_default -> RunRecord
+  RunRecord
+    kind: ""
+    started_at: 0
+    ended_at: 0
+    status: ""
+    summary: ""
+
+# rs:config.rs:419
+struct RunHistory
+  last_completed_at: Option[i64]
+  last_run_at: Option[i64]
+  last_run_status: String
+  last_run_summary: String
+  last_reminded_at: Option[i64]
+  snoozed_until: Option[i64]
+  entries: Array[RunRecord]
+
+def RunHistory_default -> RunHistory
+  RunHistory
+    last_completed_at: None
+    last_run_at: None
+    last_run_status: ""
+    last_run_summary: ""
+    last_reminded_at: None
+    snoozed_until: None
+    entries: []
+
+# --- impl RunHistory (rs:config.rs:429) ---
+# rs:config.rs:430
+def RunHistory_load -> RunHistory
+  ((fs_read_to_string history_file).ok.and_then (fn (t) = (serde_json_from_str t).ok)).unwrap_or_default
+
+# rs:config.rs:437
+def RunHistory_save self:RunHistory -> Result[i64]
+  mut text = serde_json_to_string_pretty self? + "\n"
+  (write_private_json history_file text).with_context (fn () = "writing ${history_file.display}")
+
+# rs:config.rs:443
+def RunHistory_record_run inout self:RunHistory kind:String started_at:i64 status:String summary:String counts_as_backup:bool -> i64
+  mut now = Utc_now.timestamp
+  self.last_run_at = Some now
+  self.last_run_status = status
+  self.last_run_summary = summary
+  if (status == "success") and counts_as_backup
+    self.last_completed_at = Some now
+    self.snoozed_until = None
+  self.entries.insert 0 (RunRecord
+    kind: kind
+    started_at: started_at
+    ended_at: now
+    status: status
+    summary: summary)
+  if self.entries.length > 50
+    self.entries.truncate 50
+
+# rs:config.rs:479
+def save_b2_credentials key_id:String key:String -> Result[i64]
+  mut key_id = key_id.trim
+  mut key = key.trim
+  if key_id.is_empty or key.is_empty
+    bail_macro "Both Backblaze B2 Key ID and Application Key are required."
+  mut root: Map[String, Value] = (((fs_read_to_string secrets_file).ok.and_then (fn (t) = (serde_json_from_str t).ok)).and_then (fn (v) = v.as_object)).unwrap_or_default
+  root.insert "backblaze_b2" (json_macro ,)
+  mut text = serde_json_to_string_pretty (Value.Object root)? + "\n"
+  write_private_json secrets_file text
+
+# rs:config.rs:501
+def has_b2_secrets -> bool
+  if ((var "B2_ACCOUNT_ID").ok |> filter (fn (s) = not s.is_empty)).is_some and ((var "B2_ACCOUNT_KEY").ok |> filter (fn (s) = not s.is_empty)).is_some
+    return true
+  if ((var "B2_APPLICATION_KEY_ID").ok |> filter (fn (s) = not s.is_empty)).is_some and ((var "B2_APPLICATION_KEY").ok |> filter (fn (s) = not s.is_empty)).is_some
+    return true
+  _opt20 = fs_read_to_string secrets_file
+  if _opt20.is_none
+    return false
+  mut raw = _opt20.unwrap
+  _opt21 = serde_json_from_str raw
+  if _opt21.is_none
+    return false
+  mut v = _opt21.unwrap
+  mut id = ((v.pointer "/backblaze_b2/key_id").and_then (fn (x) = x)) ?? ""
+  mut key = ((v.pointer "/backblaze_b2/key").and_then (fn (x) = x)) ?? ""
+  not id.is_empty and not key.is_empty
+
+# rs:config.rs:523
+def detect_browser -> Option[String]
+  mut names = ["brave", "brave-browser", "google-chrome", "google-chrome-stable", "chromium", "chromium-browser"]
+  _if22 = var_os "PATH"
+  if _if22.is_some
+    mut path_var = _if22.unwrap
+    for name in names
+      for dir in split_paths path_var
+        mut cand = dir.join name
+        if cand.is_file
+          return Some cand.to_string_lossy.into_owned
+  None
+
+# rs:config.rs:545
+def discover_credentials -> Array[String]
+  mut found = []
+  for dir in [config_dir, home_dir.join "Downloads"]
+    _opt23 = fs_read_dir dir
+    if _opt23.is_none
+      continue
+    mut rd = _opt23.unwrap
+    mut entries: Array[_] = rd.flatten |> map (fn (e) = e.path)
+    entries.sort
+    for p in entries
+      _opt24 = p.file_name.and_then (fn (n) = n.to_str)
+      if _opt24.is_none
+        continue
+      mut name = _opt24.unwrap
+      if (name.starts_with "client_secret" and name.ends_with ".json") and p.is_file
+        found.push p.to_string_lossy.into_owned
+  found
+
+# rs:config.rs:565
+def file_mtime_unix path:Path -> Option[i64]
+  (((fs_metadata path).ok.and_then (fn (m) = m.modified.ok)).and_then (fn (t) = (t.duration_since UNIX_EPOCH).ok)) |> map (fn (d) = d.as_secs)
+
+# rs:config.rs:573
+def effective_last_completed_at cfg:TakeoutConfig hist:RunHistory -> Option[i64]
+  mut best = hist.last_completed_at
+  mut merged = cfg.resolved_merged_path
+  for cand in [merged.join ".autotakeout-validation.json", merged.join ".autotakeout-restore-marker.json", merged.join ".autotakeout-extracted.json", links_file]
+    _if25 = file_mtime_unix cand
+    if _if25.is_some
+      mut ts = _if25.unwrap
+      best = Some (best.map_or ts (fn (b) = b.rs_compat.max_i64 ts))
+  best
+
+# rs:config.rs:589
+def inspect_environment cfg:TakeoutConfig hist:RunHistory -> Value
+  mut cred_path = expand_tilde cfg.credentials
+  mut credentials_ok = not cfg.credentials.trim.is_empty and cred_path.is_file
+  mut token_path = rs_compat.if_else cfg.token.trim.is_empty default_token_file (expand_tilde cfg.token)
+  mut gmail_token_ok = token_path.is_file
+  mut browser_path = expand_tilde cfg.browser
+  mut detected_browser = detect_browser
+  mut effective_browser = rs_compat.if_else (not cfg.browser.trim.is_empty and browser_path.is_file) cfg.browser detected_browser.unwrap_or_default
+  mut browser_ok = not effective_browser.is_empty
+  mut profile_path = rs_compat.if_else cfg.profile.trim.is_empty default_profile_dir (expand_tilde cfg.profile)
+  mut browser_profile_ok = ((profile_path.join "Default/Cookies").is_file or (profile_path.join "Default/Network/Cookies").is_file) or (profile_path.join "Cookies").is_file
+  mut restic_pw_path = rs_compat.if_else cfg.restic_password_file.trim.is_empty default_restic_password_file (expand_tilde cfg.restic_password_file)
+  mut restic_password_ok = restic_pw_path.is_file
+  mut b2_secrets_ok = has_b2_secrets
+  mut restic_configured = not cfg.restic_repo.trim.is_empty or not cfg.b2_bucket.trim.is_empty
+  mut raw_dir = cfg.resolved_raw_path
+  mut merged_dir = cfg.resolved_merged_path
+  mut raw_archives = 0
+  mut raw_bytes = 0
+  _if26 = fs_read_dir raw_dir
+  if _if26.is_some
+    mut rd = _if26.unwrap
+    for e in rd.flatten
+      mut p = e.path
+      _if27 = p.file_name.and_then (fn (n) = n.to_str)
+      if _if27.is_some
+        mut name = _if27.unwrap
+        if name.ends_with ".tgz" or name.ends_with ".tar.gz"
+          raw_archives += 1
+          raw_bytes += ((fs_metadata p) |> map (fn (m) = m.length)) ?? 0
+  mut merged_files = 0
+  mut merged_bytes = 0
+  mut extracted_archives = 0
+  mut last_validated_at: Option[i64] = None
+  mut val_path = merged_dir.join ".autotakeout-validation.json"
+  _if28 = fs_read_to_string val_path
+  if _if28.is_some
+    mut raw = _if28.unwrap
+    _if29 = serde_json_from_str raw
+    if _if29.is_some
+      mut v = _if29.unwrap
+      _if30 = (v.get "roots").and_then (fn (r) = r.as_array)
+      if _if30.is_some
+        mut roots = _if30.unwrap
+        for root in roots
+          merged_files += ((root.get "file_count").and_then (fn (x) = x.as_u64)) ?? 0
+          merged_bytes += ((root.get "total_bytes").and_then (fn (x) = x.as_u64)) ?? 0
+      last_validated_at = file_mtime_unix val_path
+  mut ext_path = merged_dir.join ".autotakeout-extracted.json"
+  _if31 = fs_read_to_string ext_path
+  if _if31.is_some
+    mut raw = _if31.unwrap
+    _if32 = serde_json_from_str raw
+    if _if32.is_some
+      mut v = _if32.unwrap
+      _if33 = (v.get "archives").and_then (fn (a) = a.as_object)
+      if _if33.is_some
+        mut obj = _if33.unwrap
+        extracted_archives = obj.length
+  mut pending_export = ((fs_read_to_string pending_export_file).ok.and_then (fn (t) = (serde_json_from_str t).ok)) ?? Value.Null
+  mut last_links = (((fs_read_to_string links_file).ok.and_then (fn (t) = (serde_json_from_str t).ok)) |> map (fn (v) = json_macro ,)) ?? Value.Null
+  mut script_dir = find_script_dir
+  mut script_exists = (script_dir.join "autotakeout.py").is_file
+  json_macro ,
+

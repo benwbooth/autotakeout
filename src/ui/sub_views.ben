@@ -1,0 +1,17 @@
+## Direct 1-to-1 port of autotakeout/qml/{LogView,SnapshotsView,ReminderView,ConfigView}.qml
+import ui
+import controller
+import ui_theme
+import ui_log_view
+import ui_snapshots_view
+import ui_reminder_view
+import ui_config_view
+
+def qml_sub_view ctl:controller.AutotakeoutController scroll_y:i64 th:ui_theme.AutotakeoutTheme -> ui.El
+  if ctl.active_page == "log"
+    return ui_log_view.qml_log_view ctl scroll_y th
+  if ctl.active_page == "snapshots"
+    return ui_snapshots_view.qml_snapshots_view ctl scroll_y th
+  if ctl.active_page == "reminder"
+    return ui_reminder_view.qml_reminder_view ctl scroll_y th
+  ui_config_view.qml_config_view ctl scroll_y th

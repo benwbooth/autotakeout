@@ -1,0 +1,334 @@
+## Auto-ported from cairn.rs via ben-port (Rust -> BenLang).
+## Preserves 100% of original logic; fill missing shims/deps iteratively.
+import ansi
+import rs_compat
+import unicode_width
+from rs_compat import stdout, stdin, Instant_now, now, var, String_from, String_new, String_as_str, PathBuf_new, unix_epoch, UNIX_EPOCH, temp_dir, null, piped, Value, char_is_whitespace, char_len_utf8, Equal, Less, Greater, into, vars, windows, assert_macro, assert_eq_macro
+
+## Deep integration with Cairn (`~/src/cairn`), Hearth's native Restic & rclone
+## backup manager:
+## - Auto-discovers Cairn repositories & backup plans from `~/.config/cairn/config.json`
+## - Auto-matches Autotakeout's Backblaze B2 bucket / restic repo & merged folder
+## - Creates/links a manual `"Google Takeout"` backup plan in Cairn so backups run
+## through Cairn (appearing live in Cairn's Overview, Activity log, and Snapshot Browser)
+## - Lists snapshots, runs integrity checks & prunes through Cairn
+## - Deep-links directly into Cairn (`--repo <id>` / `--plan <id>` / D-Bus `Activate`)
+# use crate::config::{self,GuiSettings,TakeoutConfig}
+# use anyhow::{anyhow,bail,Result}
+# use serde::{Deserialize,Serialize}
+# use serde_json::{json,Value}
+# use std::fs
+# use std::path::{Path,PathBuf}
+# use std::process::{Command,Stdio}
+# rs:cairn.rs:19
+struct CairnRepoSummary
+  id: String
+  name: String
+  kind: String
+  uri: String
+  rclone_remote: String
+  rclone_path: String
+
+def CairnRepoSummary_default -> CairnRepoSummary
+  CairnRepoSummary
+    id: ""
+    name: ""
+    kind: ""
+    uri: ""
+    rclone_remote: ""
+    rclone_path: ""
+
+# rs:cairn.rs:29
+struct CairnPlanSummary
+  id: String
+  name: String
+  repo_id: String
+  paths: Array[String]
+  tags: Array[String]
+
+def CairnPlanSummary_default -> CairnPlanSummary
+  CairnPlanSummary
+    id: ""
+    name: ""
+    repo_id: ""
+    paths: []
+    tags: []
+
+# rs:cairn.rs:38
+struct CairnInfo
+  available: bool
+  gui_available: bool
+  cli_path: String
+  repos: Array[CairnRepoSummary]
+  plans: Array[CairnPlanSummary]
+  matched_repo_id: String
+  matched_plan_id: String
+  effective_repo_id: String
+  effective_repo_name: String
+  effective_repo_uri: String
+  effective_plan_id: String
+  effective_plan_name: String
+  using_cairn: bool
+
+def CairnInfo_default -> CairnInfo
+  CairnInfo
+    available: false
+    gui_available: false
+    cli_path: ""
+    repos: []
+    plans: []
+    matched_repo_id: ""
+    matched_plan_id: ""
+    effective_repo_id: ""
+    effective_repo_name: ""
+    effective_repo_uri: ""
+    effective_plan_id: ""
+    effective_plan_name: ""
+    using_cairn: false
+
+# rs:cairn.rs:54
+def cairn_config_path -> Path
+  mut base = (((var_os "XDG_CONFIG_HOME") |> filter (fn (v) = not v.is_empty)) |> map Path).unwrap_or_else (fn () = config_home_dir.join ".config")
+  base.join "cairn/config.json"
+
+# rs:cairn.rs:62
+def find_in_path names:Array[String] -> Option[Path]
+  mut path_var = var_os "PATH"?
+  for name in names
+    for dir in split_paths path_var
+      mut cand = dir.join name
+      if cand.is_file
+        return Some cand
+  None
+
+# rs:cairn.rs:75
+def find_cairn_gui -> Option[Path]
+  _if0 = var "AUTOTAKEOUT_CAIRN_BIN"
+  if _if0.is_some
+    mut p = _if0.unwrap
+    mut pb = Path p.trim
+    if pb.is_file
+      return Some pb
+  mut home = config_home_dir
+  mut local = home.join ".local/bin/cairn"
+  if local.is_file
+    return Some local
+  find_in_path ["cairn"]
+
+## Prefer the zero-Qt `cairn-cli` binary (or Cairn's built binary directly,
+## bypassing devloop's GUI launcher) for CLI subcommands (`run`, `snapshots`,
+## `check`, `prune`, `plan add`).
+# rs:cairn.rs:93
+def find_cairn_cli -> Option[Path]
+  _if1 = var "AUTOTAKEOUT_CAIRN_CLI"
+  if _if1.is_some
+    mut p = _if1.unwrap
+    mut pb = Path p.trim
+    if pb.is_file
+      return Some pb
+  mut home = config_home_dir
+  mut state_base = (((var_os "XDG_STATE_HOME") |> filter (fn (v) = not v.is_empty)) |> map Path).unwrap_or_else (fn () = home.join ".local/state")
+  for cand in [state_base.join "devloop/cairn/bin/cairn-cli", home.join "src/cairn/target/debug/cairn-cli", home.join "src/cairn/target/release/cairn-cli", state_base.join "devloop/cairn/bin/cairn", home.join "src/cairn/target/debug/cairn"]
+    if cand.is_file
+      return Some cand
+  _if2 = find_in_path ["cairn-cli", "cairn"]
+  if _if2.is_some
+    mut p = _if2.unwrap
+    return Some p
+  find_cairn_gui
+
+# rs:cairn.rs:122
+def build_cli_command args:Array[String] -> Result[Command]
+  mut bin = find_cairn_cli.ok_or_else (fn () = anyhow_macro "Cairn CLI was not found. Install or build ~/src/cairn first.")?
+  mut cmd = Command_new bin
+  cmd.args args
+  Ok cmd
+
+# rs:cairn.rs:130
+def read_cairn_repos_and_plans -> Tuple[Array[CairnRepoSummary], Array[CairnPlanSummary]]
+  _opt3 = fs_read_to_string cairn_config_path
+  if _opt3.is_none
+    return [[], []]
+  mut raw = _opt3.unwrap
+  _opt4 = serde_json_from_str raw
+  if _opt4.is_none
+    return [[], []]
+  mut val = _opt4.unwrap
+  mut repos = (((val.get "repos").and_then (fn (v) = v.as_array)) |> map fn (arr)
+    arr |> filter_map fn (r)
+      mut id = (r.get "id"?)?
+      if id.is_empty
+        return None
+      Some (CairnRepoSummary
+        id: id
+        name: (((r.get "name").and_then (fn (v) = v)) ?? "")
+        kind: (((r.get "kind").and_then (fn (v) = v)) ?? "")
+        uri: (((r.get "uri").and_then (fn (v) = v)) ?? "")
+        rclone_remote: (((r.get "rclone_remote").and_then (fn (v) = v)) ?? "")
+        rclone_path: (((r.get "rclone_path").and_then (fn (v) = v)) ?? ""))).unwrap_or_default
+  mut plans = (((val.get "plans").and_then (fn (v) = v.as_array)) |> map fn (arr)
+    arr |> filter_map fn (p)
+      mut id = (p.get "id"?)?
+      if id.is_empty
+        return None
+      Some (CairnPlanSummary
+        id: id
+        name: (((p.get "name").and_then (fn (v) = v)) ?? "")
+        repo_id: (((p.get "repo_id").and_then (fn (v) = v)) ?? "")
+        paths: (((p.get "paths").and_then (fn (v) = v.as_array)) |> map (fn (a) = a |> filter_map (fn (x) = x |> map str_to_string))).unwrap_or_default
+        tags: (((p.get "tags").and_then (fn (v) = v.as_array)) |> map (fn (a) = a |> filter_map (fn (x) = x |> map str_to_string))).unwrap_or_default)).unwrap_or_default
+  [repos, plans]
+
+# rs:cairn.rs:229
+def norm_path p:String -> String
+  mut pb = config_expand_tilde p
+  (pb.canonicalize ?? pb).to_string_lossy.trim_end_matches "/"
+
+# rs:cairn.rs:238
+def match_repo cfg:TakeoutConfig repos:Array[CairnRepoSummary] -> Option[String]
+  mut bucket = cfg.b2_bucket.trim
+  mut repo_uri = cfg.restic_repo.trim
+  if not repo_uri.is_empty
+    _if5 = repos.rs_compat.str_find (fn (r) = r.uri == repo_uri)
+    if _if5.is_some
+      mut r = _if5.unwrap
+      return Some r.id
+  if not bucket.is_empty
+    _if6 = repos.rs_compat.str_find (fn (r) = r.rclone_path.contains bucket or r.uri.contains bucket)
+    if _if6.is_some
+      mut r = _if6.unwrap
+      return Some r.id
+  _if7 = repos.rs_compat.str_find (fn (r) = (r.rclone_path.contains "autotakeout" or r.uri.contains "autotakeout") or r.name.to_lower.contains "takeout")
+  if _if7.is_some
+    mut r = _if7.unwrap
+    return Some r.id
+  None
+
+# rs:cairn.rs:265
+def match_plan cfg:TakeoutConfig repo_id:String plans:Array[CairnPlanSummary] -> Option[String]
+  mut merged_norm = norm_path cfg.resolved_merged_path.to_string_lossy
+  _if8 = plans.rs_compat.str_find (fn (p) = (repo_id.is_empty or (p.repo_id == repo_id)) and p.paths.any (fn (pp) = norm_path pp == merged_norm))
+  if _if8.is_some
+    mut p = _if8.unwrap
+    return Some p.id
+  _if9 = plans.rs_compat.str_find (fn (p) = (repo_id.is_empty or (p.repo_id == repo_id)) and (((p.tags.any (fn (t) = t == "autotakeout") or (p.id == "google-takeout")) or (p.id == "autotakeout")) or p.name.to_lower.contains "takeout"))
+  if _if9.is_some
+    mut p = _if9.unwrap
+    return Some p.id
+  None
+
+# rs:cairn.rs:291
+def inspect cfg:TakeoutConfig settings:GuiSettings -> CairnInfo
+  mut cli = find_cairn_cli
+  mut gui = find_cairn_gui
+  _tup10 = read_cairn_repos_and_plans
+  mut repos = _tup10[0]
+  mut plans = _tup10[1]
+  mut matched_repo_id = (match_repo cfg repos).unwrap_or_default
+  mut effective_repo_id = rs_compat.if_else (not settings.cairn_repo_id.trim.is_empty and repos.any (fn (r) = r.id == settings.cairn_repo_id.trim)) settings.cairn_repo_id.trim (rs_compat.if_else (not matched_repo_id.is_empty) matched_repo_id (rs_compat.if_else (repos.length == 1) repos[0].id ""))
+  mut matched_plan_id = (match_plan cfg effective_repo_id plans).unwrap_or_default
+  mut effective_plan_id = rs_compat.if_else (not settings.cairn_plan_id.trim.is_empty and plans.any (fn (p) = p.id == settings.cairn_plan_id.trim)) settings.cairn_plan_id.trim matched_plan_id
+  mut effective_repo = repos.rs_compat.str_find (fn (r) = r.id == effective_repo_id)
+  mut effective_plan = plans.rs_compat.str_find (fn (p) = p.id == effective_plan_id)
+  mut available = cli.is_some or gui.is_some
+  mut using_cairn = match_expr settings.backup_backend
+  CairnInfo
+    available: available
+    gui_available: gui.is_some
+    cli_path: (cli.as_ref |> map (fn (p) = p.to_string_lossy.into_owned)).unwrap_or_default
+    effective_repo_name: (effective_repo |> map (fn (r) = r.name)).unwrap_or_default
+    effective_repo_uri: (effective_repo |> map (fn (r) = r.uri)).unwrap_or_default
+    effective_plan_name: (effective_plan |> map (fn (p) = p.name)).unwrap_or_default
+    repos: repos
+    plans: plans
+    matched_repo_id: matched_repo_id
+    matched_plan_id: matched_plan_id
+    effective_repo_id: effective_repo_id
+    effective_plan_id: effective_plan_id
+    using_cairn: using_cairn
+
+## Ensure a manual `"Google Takeout"` backup plan exists in Cairn for `repo_id`
+## and `merged_path`, returning its plan id.
+# rs:cairn.rs:350
+def ensure_takeout_plan repo_id:String merged_path:Path -> Result[String]
+  if repo_id.trim.is_empty
+    bail_macro "Select a Cairn repository first."
+  mut merged_str = merged_path.to_string_lossy.into_owned
+  mut args = ["plan", "add", "--name", "Google Takeout", "--repo", repo_id.trim, "--path", merged_str, "--schedule", "manual", "--tag", "autotakeout"]
+  mut cmd = build_cli_command args?
+  ((cmd.stdin Stdio_null).stdout Stdio_piped).stderr Stdio_piped
+  mut out = cmd.output?
+  if not out.status.success
+    mut err = String_from_utf8_lossy out.stderr
+    bail_macro "Failed to create Cairn backup plan: {}" (rs_compat.if_else err.trim.is_empty (String_from_utf8_lossy out.stdout).trim err.trim)
+  Ok "google-takeout"
+
+## Fetch restic snapshots through Cairn (uses Cairn's keyring & rclone remotes).
+# rs:cairn.rs:389
+def fetch_snapshots_json repo_id:String -> Result[Value]
+  if repo_id.trim.is_empty
+    bail_macro "No Cairn repository selected."
+  mut args = ["snapshots", repo_id.trim, "--json"]
+  mut cmd = build_cli_command args?
+  ((cmd.stdin Stdio_null).stdout Stdio_piped).stderr Stdio_piped
+  mut out = cmd.output?
+  if not out.status.success
+    mut err = String_from_utf8_lossy out.stderr
+    bail_macro "{}" (rs_compat.if_else err.trim.is_empty "Failed to list snapshots via Cairn." err.trim)
+  mut stdout = String_from_utf8_lossy out.stdout
+  mut start = (stdout.rs_compat.str_find "[").ok_or_else (fn () = anyhow_macro "Unexpected Cairn snapshots JSON output")?
+  mut raw = serde_json_from_str stdout[rs_compat.range_from start]?
+  mut normalized = raw |> map fn (s)
+    mut id = s["id"] ?? ""
+    mut short_id = ((s["short_id"] |> filter (fn (x) = not x.is_empty)) |> map str_to_string).unwrap_or_else (fn () = id.rs_compat.str_chars.take 8)
+    json_macro ,
+  Ok (Value.Array normalized)
+
+## Open/raise the Cairn GUI, optionally deep-linking directly to a repo or plan.
+# rs:cairn.rs:444
+def open_cairn page:Option[String] id:Option[String] -> Result[i64]
+  mut page_s = page ?? ""
+  mut id_s = id ?? ""
+  if true
+    mut token = (var "XDG_ACTIVATION_TOKEN").unwrap_or_default
+    mut req = json_macro ,
+    _if11 = zbus_blocking_Connection_session
+    if _if11.is_some
+      mut c = _if11.unwrap
+      if (c.call_method (Some "io.github.benwbooth.Cairn") "/io/github/benwbooth/Cairn" (Some "io.github.benwbooth.Cairn") "Activate" req).is_some
+        return Ok 
+  mut bin = find_cairn_gui.ok_or_else (fn () = anyhow_macro "Cairn was not found on PATH (~/.local/bin/cairn).")?
+  mut cmd = Command_new bin
+  _m12 = [page_s, id_s]
+  match _m12
+    _ ->
+      mut id = _m12[1]
+      if ((_m12[0] == "repo")) and (not id.is_empty)
+        cmd.args ["--repo", id]
+    _ ->
+      mut id = _m12[1]
+      if ((_m12[0] == "plan")) and (not id.is_empty)
+        cmd.args ["--plan", id]
+    _ ->
+      mut p = _m12[0]
+      if not p.is_empty
+        cmd.args ["--page", p]
+    _ ->
+      0
+  (((cmd.stdin Stdio_null).stdout Stdio_null).stderr Stdio_null).spawn?
+  Ok 
+
+# --- mod tests (rs:cairn.rs:494) ---
+# use super::*
+# rs:cairn.rs:498
+def matches_cairn_rclone_repo_by_b2_bucket -> i64
+  mut cfg = TakeoutConfig { b2_bucket: "benwbooth-autotakeout-restic", b2_prefix: "autotakeout-restic" }
+  mut repos = [CairnRepoSummary
+    id: "backblaze-b2"
+    name: "Backblaze B2"
+    kind: "rclone"
+    uri: "rclone:Backblaze B2:benwbooth-autotakeout-restic/autotakeout-restic"
+    rclone_remote: "Backblaze B2"
+    rclone_path: "benwbooth-autotakeout-restic/autotakeout-restic"]
+  assert_eq_macro (match_repo cfg repos).as_deref (Some "backblaze-b2")
+

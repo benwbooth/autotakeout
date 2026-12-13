@@ -1,0 +1,66 @@
+## Direct 1-to-1 port of autotakeout/qml/Sidebar.qml
+import ui
+import controller
+import ui_theme
+
+def _nav_item label:String icon_name:String active:bool has_dot:bool badge:String act:String th:ui_theme.AutotakeoutTheme -> ui.El
+  mut bg = ui.rgba 0 0 0 0
+  mut has_bg = false
+  mut fg = ui.rgb 225 226 232
+  mut ic_fg = ui.rgb 176 180 190
+  if not th.dark
+    fg = th.fg
+    ic_fg = th.fg_muted
+  if active
+    bg = th.accent
+    has_bg = true
+    fg = ui.rgb 255 255 255
+    ic_fg = ui.rgb 255 255 255
+
+  mut kids: Array[ui.El] = [
+    ui.Icon icon_name width=16 height=16 fg=ic_fg,
+    ui.Label label size=13 bold=false width=0 height=20 flex=1 align=0 fg=fg
+  ]
+  if has_dot
+    kids.push (ui.Button "" width=8 height=8 radius=4 has_bg=true bg=th.green action="")
+  if not badge.is_empty
+    kids.push (ui.Button badge width=28 height=18 radius=9 size=11 enabled=false has_bg=true bg=(ui.rgb 64 66 72) has_fg=true fg=(ui.rgb 206 208 216) action="")
+  ui.Row spacing=9 pad=10 height=32 width=0 flex=0 radius=8 has_bg=has_bg bg=bg action=act children=kids
+
+def _section_label txt:String th:ui_theme.AutotakeoutTheme -> ui.El
+  ui.Label txt size=11 bold=false width=0 height=20 flex=0 align=0 fg=th.fg_muted
+
+def qml_autotakeout_sidebar ctl:controller.AutotakeoutController th:ui_theme.AutotakeoutTheme -> ui.El
+  app_icon = ui.Button "↓" width=24 height=24 pad=0 radius=6 size=13 primary=true enabled=true has_bg=true bg=th.accent has_fg=true fg=(ui.rgb 255 255 255) action=""
+  title_lbl = ui.Label "Autotakeout" size=15 bold=true width=0 height=22 flex=1 align=0 fg=th.fg
+  toggle_btn = ui.Icon "sidebar" width=28 height=28 fg=th.fg_muted action="sidebar:toggle"
+  top_row = ui.Row spacing=10 pad=4 height=36 width=0 flex=0 children=[
+    app_icon,
+    title_lbl,
+    toggle_btn
+  ]
+
+  mut raw_badge = ""
+  if ctl.cfg.raw_count > 0
+    raw_badge = "${ctl.cfg.raw_count}"
+
+  ui.Column spacing=3 pad=12 width=258 height=0 flex=0 has_bg=true bg=th.sidebar_bg children=[
+    top_row,
+    ui.Label "" size=10 height=4,
+    _section_label "Autotakeout" th,
+    _nav_item "Overview" "go-home-symbolic|go-home" (ctl.active_page == "overview") false "" "nav:overview" th,
+    _nav_item "Live Output" "deep-history-symbolic|dialog-scripts-symbolic|clock-symbolic|clock" (ctl.active_page == "log") false "" "nav:log" th,
+    _nav_item "Snapshots" "drive-harddisk-symbolic|drive-harddisk" (ctl.active_page == "snapshots") false "" "nav:snapshots" th,
+    _nav_item "Monthly Reminder" "clock-symbolic|appointment-soon|clock" (ctl.active_page == "reminder") ctl.reminder.active "" "nav:reminder" th,
+    _nav_item "Configuration" "configure-symbolic|configure|preferences-system" (ctl.active_page == "config") false "" "nav:config" th,
+    ui.Label "" size=10 height=8,
+    _section_label "Services" th,
+    _nav_item "Open in Cairn" "drive-harddisk-symbolic|folder-cloud" false ctl.cairn.available "" "action:open_cairn" th,
+    _nav_item "Mount Latest Snapshot" "media-mount-symbolic|drive-harddisk" false ctl.runner.mount_active "" "action:mount" th,
+    _nav_item "Open Latch" "dialog-password-symbolic|object-locked" false false "" "action:open_latch" th,
+    ui.Label "" size=10 height=8,
+    _section_label "Folders" th,
+    _nav_item "Merged Output" "folder-symbolic|folder" false false "" "action:open_merged" th,
+    _nav_item "Raw Archives" "document-open-folder-symbolic|folder-symbolic|folder" false false raw_badge "action:open_raw" th,
+    ui.Spacer 1
+  ]

@@ -1,0 +1,327 @@
+## Auto-ported from ReminderView.qml via ben-port (QML -> BenUI).
+import ui
+
+# qml_import QtQuick
+# qml_import QtQuick . Controls . Basic
+# qml_import QtQuick . Layouts
+# qml:ReminderView.qml:6 (Item)
+ui.Box
+  id = rv
+  mut win: Any = None
+  mut saving: bool = false
+  mut unitPreview: String = ""
+  mut unitPreviewTitle: String = ""
+  # qml:ReminderView.qml:13
+  def syncFields -> Any
+    { const s = rv.win.appSettings enSwitch.checked = s.reminder_enabled != = false intervalField.text = String(s.reminder_interval_days or 30) timeField.text = s.reminder_time or "10:00" autoSyncSwitch.checked = s.auto_sync_timer != = false }
+  onVisibleChanged = if(visible) syncFields()
+  # qml:ReminderView.qml:22 (Connections)
+  ui.Connections
+    target = rv.win
+    # qml:ReminderView.qml:24
+    def onStatusChanged -> Any
+      { if(rv.visible and !rv.saving) rv.syncFields() }
+  # qml:ReminderView.qml:27
+  def saveReminder -> Any
+    { saving = true const base = Object.assign({ }, rv.win.appSettings) base.reminder_enabled = enSwitch.checked base.reminder_interval_days = Math.max(1, Math.min(365, parseInt(intervalField.text) or 30)) base.reminder_time = timeField.text.trim() or "10:00" base.auto_sync_timer = autoSyncSwitch.checked rv.win.api("save_settings", { settings : base },() => { rv.saving = false rv.win.toast.show(base.reminder_enabled ? "Monthly reminder saved & timer synced" : "Monthly reminder paused") }, err => { rv.saving = false rv.win.toast.show(err,[], true) }) }
+  # qml:ReminderView.qml:43
+  def inspectUnit title:Any path:Any -> Any
+    { rv.unitPreviewTitle = title rv.win.api("read_unit_file", { path : path }, r => { rv.unitPreview =(r and r.content) ? r.content : "" }) }
+  # qml:ReminderView.qml:50 (Flickable)
+  ui.Scroll
+    id = flick
+    anchors.fill = parent
+    contentWidth = width
+    contentHeight = body.implicitHeight + 36
+    clip = true
+    ScrollBar.vertical:
+      # qml:ReminderView.qml:56 (GScrollBar)
+      ui.GScrollBar
+    # qml:ReminderView.qml:57 (KineticWheel)
+    ui.KineticWheel
+      flickable = flick
+    # qml:ReminderView.qml:59 (ColumnLayout)
+    ui.Column
+      id = body
+      x = 24
+      y = 18
+      width = Math.max(360, flick.width - 48)
+      spacing = 18
+      # qml:ReminderView.qml:65 (RowLayout)
+      ui.Row
+        Layout.fillWidth = true
+        spacing = 10
+        # qml:ReminderView.qml:68 (ColumnLayout)
+        ui.Column
+          Layout.fillWidth = true
+          spacing = 2
+          # qml:ReminderView.qml:71 (GLabel)
+          ui.GLabel
+            Layout.fillWidth = true
+            text = "Monthly Reminder"
+            font.pixelSize = Theme.large
+            font.weight = Font.DemiBold
+          # qml:ReminderView.qml:72 (GLabel)
+          ui.GLabel
+            Layout.fillWidth = true
+            wrapMode = Text.WordWrap
+            elide = Text.ElideNone
+            font.pixelSize = Theme.small
+            color = Theme.fgSecondary
+            text = "Uses a lightweight systemd --user timer (Persistent=true) so you're reminded even if your machine was asleep."
+        # qml:ReminderView.qml:81 (PushButton)
+        ui.PushButton
+          text = "Test Notification"
+          tip = "Send a test Hearth desktop notification right now"
+          onClicked = rv.win.api("test_reminder_notification", { }
+        # qml:ReminderView.qml:86 (PushButton)
+        ui.PushButton
+          text = "Sync Timer"
+          onClicked = rv.win.syncReminderTimer()
+      # qml:ReminderView.qml:93 (Rectangle)
+      ui.Rect
+        Layout.fillWidth = true
+        implicitHeight = stCol.implicitHeight + 24
+        radius = Theme.glassRadius
+        color = Theme.field
+        border.color = rv.win.reminder.due ? Qt.rgba(Theme.warn.r, Theme.warn.g, Theme.warn.b, 0.55) : Theme.separator
+        # qml:ReminderView.qml:100 (ColumnLayout)
+        ui.Column
+          id = stCol
+          anchors.fill = parent
+          anchors.margins = 14
+          spacing = 10
+          # qml:ReminderView.qml:105 (RowLayout)
+          ui.Row
+            Layout.fillWidth = true
+            spacing = 10
+            # qml:ReminderView.qml:108 (Rectangle)
+            ui.Rect
+              width = 10
+              height = 10
+              radius = 5
+              color = !rv.win.reminder.enabled ? Theme.fgTertiary : rv.win.reminder.due ?
+              Theme.warn = Theme.good
+            # qml:ReminderView.qml:114 (ColumnLayout)
+            ui.Column
+              Layout.fillWidth = true
+              spacing = 2
+              # qml:ReminderView.qml:116 (GLabel)
+              ui.GLabel
+                font.weight = Font.DemiBold
+                text = rv.win.reminder.summary_text or "Monthly reminder"
+              # qml:ReminderView.qml:120 (GLabel)
+              ui.GLabel
+                font.pixelSize = Theme.small
+                color = Theme.fgSecondary
+                text = { const parts =[] parts.push(rv.win.reminder.timer_active ? "systemd timer: active" :(rv.win.reminder.timer_installed ? "systemd timer: installed" : "systemd timer: not synced")) if(rv.win.reminder.next_timer_run) parts.push("Next check: " + rv.win.reminder.next_timer_run) return parts.join("  ·  ") }
+            # qml:ReminderView.qml:130 (PushButton)
+            ui.PushButton
+              visible = rv.win.reminder.snoozed == = true
+              text = "Clear Snooze"
+              onClicked = rv.win.api("clear_snooze", { }
+            # qml:ReminderView.qml:135 (PushButton)
+            ui.PushButton
+              visible = rv.win.reminder.due == = true
+              text = "Snooze 3 Days"
+              onClicked = rv.win.snoozeReminder(3)
+            # qml:ReminderView.qml:140 (PushButton)
+            ui.PushButton
+              visible = rv.win.reminder.due == = true
+              text = "Snooze 1 Week"
+              onClicked = rv.win.snoozeReminder(7)
+      # qml:ReminderView.qml:150 (Rectangle)
+      ui.Rect
+        Layout.fillWidth = true
+        implicitHeight = formCol.implicitHeight + 28
+        radius = Theme.glassRadius
+        color = Theme.field
+        border.color = Theme.separator
+        # qml:ReminderView.qml:157 (ColumnLayout)
+        ui.Column
+          id = formCol
+          anchors.fill = parent
+          anchors.margins = 14
+          spacing = 14
+          # qml:ReminderView.qml:163 (RowLayout)
+          ui.Row
+            Layout.fillWidth = true
+            # qml:ReminderView.qml:165 (ColumnLayout)
+            ui.Column
+              Layout.fillWidth = true
+              spacing = 1
+              # qml:ReminderView.qml:167 (GLabel)
+              ui.GLabel
+                Layout.fillWidth = true
+                text = "Enable Monthly Reminder"
+                font.weight = Font.DemiBold
+              # qml:ReminderView.qml:168 (GLabel)
+              ui.GLabel
+                Layout.fillWidth = true
+                wrapMode = Text.WordWrap
+                elide = Text.ElideNone
+                font.pixelSize = Theme.small
+                color = Theme.fgSecondary
+                text = "Send a Hearth notification when your last Takeout backup is older than the interval below."
+            # qml:ReminderView.qml:170 (GSwitch)
+            ui.GSwitch
+              id = enSwitch
+          # qml:ReminderView.qml:173 (Rectangle)
+          ui.Rect
+            Layout.fillWidth = true
+            height = 1
+            color = Theme.separator
+          # qml:ReminderView.qml:175 (RowLayout)
+          ui.Row
+            Layout.fillWidth = true
+            spacing = 12
+            # qml:ReminderView.qml:178 (ColumnLayout)
+            ui.Column
+              Layout.fillWidth = true
+              spacing = 1
+              # qml:ReminderView.qml:180 (GLabel)
+              ui.GLabel
+                Layout.fillWidth = true
+                text = "Remind Every (Days)"
+                font.weight = Font.DemiBold
+              # qml:ReminderView.qml:181 (GLabel)
+              ui.GLabel
+                Layout.fillWidth = true
+                wrapMode = Text.WordWrap
+                elide = Text.ElideNone
+                font.pixelSize = Theme.small
+                color = Theme.fgSecondary
+                text = "Default is 30 days (once a month). Resets automatically after each completed Takeout backup."
+            # qml:ReminderView.qml:183 (Row)
+            ui.Row
+              spacing = 6
+              # qml:ReminderView.qml:185 (Repeater)
+              ui.List
+                model = [14, 30, 60]
+                # qml:ReminderView.qml:187 (GButton)
+                ui.GButton
+                  mut modelData: i64 = None
+                  text = modelData + "d"
+                  flat = false
+                  capsule = true
+                  checked = parseInt(intervalField.text) == = modelData
+                  onClicked = intervalField.text = String(modelData)
+              # qml:ReminderView.qml:196 (GField)
+              ui.GField
+                id = intervalField
+                width = 64
+                horizontalAlignment = Text.AlignHCenter
+                text = "30"
+          # qml:ReminderView.qml:205 (RowLayout)
+          ui.Row
+            Layout.fillWidth = true
+            spacing = 12
+            # qml:ReminderView.qml:208 (ColumnLayout)
+            ui.Column
+              Layout.fillWidth = true
+              spacing = 1
+              # qml:ReminderView.qml:210 (GLabel)
+              ui.GLabel
+                Layout.fillWidth = true
+                text = "Daily Check Time (24h HH:MM)"
+                font.weight = Font.DemiBold
+              # qml:ReminderView.qml:211 (GLabel)
+              ui.GLabel
+                Layout.fillWidth = true
+                wrapMode = Text.WordWrap
+                elide = Text.ElideNone
+                font.pixelSize = Theme.small
+                color = Theme.fgSecondary
+                text = "Time of day when the systemd timer checks whether a monthly export is due."
+            # qml:ReminderView.qml:213 (GField)
+            ui.GField
+              id = timeField
+              width = 92
+              horizontalAlignment = Text.AlignHCenter
+              placeholderText = "10:00"
+              text = "10:00"
+          # qml:ReminderView.qml:222 (RowLayout)
+          ui.Row
+            Layout.fillWidth = true
+            # qml:ReminderView.qml:224 (ColumnLayout)
+            ui.Column
+              Layout.fillWidth = true
+              spacing = 1
+              # qml:ReminderView.qml:226 (GLabel)
+              ui.GLabel
+                Layout.fillWidth = true
+                text = "Auto-sync systemd --user Timer"
+                font.weight = Font.DemiBold
+              # qml:ReminderView.qml:227 (GLabel)
+              ui.GLabel
+                Layout.fillWidth = true
+                wrapMode = Text.WordWrap
+                elide = Text.ElideNone
+                font.pixelSize = Theme.small
+                color = Theme.fgSecondary
+                text = "Keep ~/.config/systemd/user/autotakeout-reminder.timer updated automatically."
+            # qml:ReminderView.qml:229 (GSwitch)
+            ui.GSwitch
+              id = autoSyncSwitch
+          # qml:ReminderView.qml:232 (RowLayout)
+          ui.Row
+            Layout.fillWidth = true
+            spacing = 8
+            # qml:ReminderView.qml:235 (Item)
+            ui.Box
+              Layout.fillWidth = true
+            # qml:ReminderView.qml:236 (PushButton)
+            ui.PushButton
+              text = rv.saving ? "Saving…" : "Save Reminder Settings"
+              primary = true
+              enabled = !rv.saving
+              onClicked = rv.saveReminder()
+      # qml:ReminderView.qml:247 (ColumnLayout)
+      ui.Column
+        Layout.fillWidth = true
+        spacing = 8
+        # qml:ReminderView.qml:250 (RowLayout)
+        ui.Row
+          Layout.fillWidth = true
+          # qml:ReminderView.qml:252 (GLabel)
+          ui.GLabel
+            Layout.fillWidth = true
+            text = "Systemd User Units"
+            font.pixelSize = Theme.title
+            font.weight = Font.DemiBold
+          # qml:ReminderView.qml:253 (GButton)
+          ui.GButton
+            text = "Inspect .timer"
+            onClicked = rv.inspectUnit("autotakeout-reminder.timer", rv.win.reminder.timer_file or "")
+          # qml:ReminderView.qml:257 (GButton)
+          ui.GButton
+            text = "Inspect .service"
+            onClicked = rv.inspectUnit("autotakeout-reminder.service", rv.win.reminder.service_file or "")
+        # qml:ReminderView.qml:262 (Rectangle)
+        ui.Rect
+          visible = rv.unitPreview != = ""
+          Layout.fillWidth = true
+          implicitHeight = unitText.implicitHeight + 24
+          radius = Theme.glassRadius
+          color = Theme.dark ? "#151517" : "#f5f5f7"
+          border.color = Theme.separator
+          # qml:ReminderView.qml:269 (ColumnLayout)
+          ui.Column
+            anchors.fill = parent
+            anchors.margins = 12
+            spacing = 6
+            # qml:ReminderView.qml:273 (GLabel)
+            ui.GLabel
+              text = rv.unitPreviewTitle
+              font.pixelSize = Theme.small
+              font.weight = Font.DemiBold
+              color = Theme.fgSecondary
+            # qml:ReminderView.qml:274 (GLabel)
+            ui.GLabel
+              id = unitText
+              Layout.fillWidth = true
+              font.family = Theme.mono
+              font.pixelSize = Theme.small
+              wrapMode = Text.WordWrap
+              elide = Text.ElideNone
+              text = rv.unitPreview

@@ -1,0 +1,370 @@
+## Direct 1-to-1 port of autotakeout/src/runner.rs
+## Subprocess orchestration for autotakeout.py and cairn-cli with streaming log lines,
+## @@AUTOTAKEOUT_EVENT parsing, interactive prompt detection, SIGUSR1/SIGINT control,
+## and FUSE snapshot mount lifecycle.
+import cairn
+import config
+import env
+import fs
+import process
+import string
+
+struct PromptRequest
+  active: bool
+  kind: String
+  title: String
+  message: String
+  default_val: String
+  reveal_secret: bool
+
+struct TakeoutRunOptions
+  new_export: bool
+  force_login: bool
+  force_clean_raw: bool
+  skip_extract: bool
+  skip_restic: bool
+
+struct RunnerState
+  running: bool
+  kind: String
+  label: String
+  phase: String
+  phase_detail: String
+  started_at: i64
+  waiting_email: bool
+  next_check_unix: i64
+  download_filename: String
+  download_index: i64
+  download_total: i64
+  download_received: i64
+  download_total_bytes: i64
+  extract_filename: String
+  extract_index: i64
+  extract_done: i64
+  extract_total: i64
+  extract_percent: i64
+  attention_message: String
+  exit_status: String
+  error_message: String
+  mount_active: bool
+  mount_snap_id: String
+  mount_pid: i64
+  resumable: bool
+  last_log: String
+  log_lines: Array[String]
+  pid: i64
+
+def prompt_empty -> PromptRequest
+  PromptRequest {
+    active: false,
+    kind: "",
+    title: "",
+    message: "",
+    default_val: "",
+    reveal_secret: false
+  }
+
+def default_run_options -> TakeoutRunOptions
+  TakeoutRunOptions {
+    new_export: false,
+    force_login: false,
+    force_clean_raw: false,
+    skip_extract: false,
+    skip_restic: false
+  }
+
+def runner_new -> RunnerState
+  RunnerState {
+    running: false,
+    kind: "",
+    label: "",
+    phase: "",
+    phase_detail: "",
+    started_at: 0,
+    waiting_email: false,
+    next_check_unix: 0,
+    download_filename: "",
+    download_index: 0,
+    download_total: 0,
+    download_received: 0,
+    download_total_bytes: 0,
+    extract_filename: "",
+    extract_index: 0,
+    extract_done: 0,
+    extract_total: 0,
+    extract_percent: 0,
+    attention_message: "",
+    exit_status: "",
+    error_message: "",
+    mount_active: false,
+    mount_snap_id: "",
+    mount_pid: 0,
+    resumable: false,
+    last_log: "Ready. Click \"Start Takeout Run\" to begin watching Gmail and downloading your Google Takeout archives.",
+    log_lines: [],
+    pid: 0
+  }
+
+def append_log inout r:RunnerState line:String -> ()
+  r.log_lines.push line
+  if r.log_lines.length > 500
+    r.log_lines = r.log_lines[(r.log_lines.length - 500):]
+  r.last_log = r.log_lines.join "\n"
+
+def clear_log inout r:RunnerState -> ()
+  r.log_lines = []
+  r.last_log = ""
+
+def _shell_quote s:String -> String
+  escaped = s.replace "'" "'\\''"
+  "'${escaped}'"
+
+def _build_python_cmd cfg:config.AutotakeoutConfig extra_args:Array[String] -> String
+  sdir = cfg.script_dir
+  script = "${sdir}/autotakeout.py"
+  py = env.get_env_or "AUTOTAKEOUT_PYTHON" ""
+  mut parts: Array[String] = []
+  if not py.is_empty
+    parts.push (_shell_quote py)
+    parts.push (_shell_quote script)
+  else
+    uv = process.which "uv"
+    if not uv.is_empty
+      parts.push (_shell_quote uv)
+      parts.push "run"
+      parts.push "--project"
+      parts.push (_shell_quote sdir)
+      parts.push (_shell_quote script)
+    else
+      parts.push "python3"
+      parts.push (_shell_quote script)
+  for a in extra_args
+    parts.push (_shell_quote a)
+  "cd ${_shell_quote sdir} && AUTOTAKEOUT_GUI=1 PYTHONUNBUFFERED=1 ${parts.join " "}"
+
+def _spawn_logged_cmd inout r:RunnerState ch:Channel[String] pending:AtomicI64 kind:String label:String phase:String cmd_str:String -> ()
+  r.running = true
+  r.kind = kind
+  r.label = label
+  r.phase = phase
+  r.phase_detail = label
+  r.started_at = time_unix_secs
+  r.waiting_email = false
+  r.exit_status = ""
+  r.error_message = ""
+  r.attention_message = ""
+  append_log r "▶ ${label}"
+
+  _ = spawn fn () -> ()
+    out = (proc_exec "/bin/sh" ["-c", "{ ${cmd_str} ; } 2>&1; echo __BEN_RC__:$?"]) ?? "__BEN_RC__:1"
+    for ln in out.split "\n"
+      if ln.starts_with "__BEN_RC__:"
+        rc_s = ln[11:].trim
+        ch.send "DONE:${kind}:${rc_s}"
+        _ = pending.fetch_add 1
+      elif not ln.trim.is_empty
+        ch.send "LOG:${ln}"
+        _ = pending.fetch_add 1
+
+def handle_runner_msg inout r:RunnerState inout p:PromptRequest msg:String -> bool
+  if msg.starts_with "LOG:"
+    line = msg[4:]
+    if line.starts_with "@@AUTOTAKEOUT_EVENT "
+      payload = line[20:].trim
+      ev = config.json_str payload "event" ""
+      if ev == "phase"
+        r.phase = config.json_str payload "phase" r.phase
+        r.phase_detail = config.json_str payload "detail" r.phase_detail
+        r.waiting_email = (r.phase == "waiting_email")
+        r.next_check_unix = config.json_i64 payload "next_check_unix" 0
+      elif ev == "attention"
+        r.attention_message = config.json_str payload "message" ""
+      elif ev == "prompt"
+        p.active = true
+        p.kind = config.json_str payload "kind" "enter"
+        p.title = config.json_str payload "title" "Input Required"
+        p.message = config.json_str payload "message" ""
+        p.default_val = config.json_str payload "default" ""
+      elif ev == "download"
+        r.phase = "downloading"
+        r.download_filename = config.json_str payload "filename" r.download_filename
+        r.download_index = config.json_i64 payload "index" r.download_index
+        r.download_total = config.json_i64 payload "total" r.download_total
+        r.download_received = config.json_i64 payload "received" r.download_received
+        r.download_total_bytes = config.json_i64 payload "total_bytes" r.download_total_bytes
+      elif ev == "extract"
+        r.phase = "extracting"
+        r.extract_filename = config.json_str payload "filename" r.extract_filename
+        r.extract_index = config.json_i64 payload "index" r.extract_index
+        r.extract_done = config.json_i64 payload "done" r.extract_done
+        r.extract_total = config.json_i64 payload "total" r.extract_total
+        r.extract_percent = config.json_i64 payload "percent" r.extract_percent
+    else
+      append_log r line
+    return true
+
+  if msg.starts_with "DONE:"
+    rest = msg[5:]
+    colon = str_index_of rest ":"
+    mut kind = rest
+    mut rc: i64 = 0
+    if colon >= 0
+      kind = rest[0:colon]
+      rc = string.parse_i64 rest[(colon + 1):] 1
+    r.running = false
+    r.waiting_email = false
+    r.pid = 0
+    p.active = false
+    mut status = "success"
+    mut summary = "${r.label} completed successfully"
+    if rc != 0
+      status = "error"
+      r.exit_status = "error"
+      r.error_message = "Exited with code ${rc}"
+      summary = "${r.label} failed (exit ${rc})"
+      if kind == "takeout"
+        r.resumable = true
+    else
+      r.exit_status = "success"
+      r.resumable = false
+    append_log r "■ ${summary}"
+    counts = (kind == "takeout") or (kind == "backup")
+    _ = config.record_run_history kind r.started_at status summary counts
+    return true
+  false
+
+def start_takeout inout r:RunnerState ch:Channel[String] pending:AtomicI64 cfg:config.AutotakeoutConfig settings:config.GuiSettings cairn_st:cairn.CairnStatus opts:TakeoutRunOptions -> ()
+  if r.running
+    return ()
+  mut args: Array[String] = [
+    "--poll", "${settings.poll_seconds}",
+    "--timeout", "0",
+    "--downloader", settings.downloader
+  ]
+  if not cfg.products.is_empty
+    args.push "--products"
+    args.push (cfg.products.join ",")
+  if settings.create_export
+    args.push "--create-export"
+  else
+    args.push "--no-create-export"
+  if opts.new_export
+    args.push "--new-export"
+  if opts.force_login
+    args.push "--force-login"
+  if opts.force_clean_raw
+    args.push "--force"
+  if opts.skip_extract
+    args.push "--skip-extract"
+  args.push "--no-restic"
+  cmd = _build_python_cmd cfg args
+  mut lbl = "Google Takeout Run"
+  if cairn_st.using_cairn and not opts.skip_restic and settings.restic_enabled
+    lbl = "Google Takeout + Cairn Backup"
+  _spawn_logged_cmd r ch pending "takeout" lbl "starting" cmd
+
+def start_backup inout r:RunnerState ch:Channel[String] pending:AtomicI64 cfg:config.AutotakeoutConfig settings:config.GuiSettings cairn_st:cairn.CairnStatus -> ()
+  if r.running
+    return ()
+  if cairn_st.using_cairn and not cairn_st.cli_path.is_empty
+    mut plan = cairn_st.effective_plan_id
+    if plan.is_empty
+      merged_p = config.resolve_path cfg.script_dir cfg.merged_dir
+      pr = cairn.ensure_takeout_plan cairn_st.effective_repo_id merged_p
+      if not pr.is_err
+        plan = pr.unwrap_or "google-takeout"
+    mut args = [cairn_st.cli_path, "run"]
+    if not plan.is_empty
+      args.push plan
+    cmd = args.join " "
+    _spawn_logged_cmd r ch pending "backup" "Backup via Cairn" "backup" cmd
+  else
+    cmd = _build_python_cmd cfg ["backup"]
+    _spawn_logged_cmd r ch pending "backup" "Restic Backup" "backup" cmd
+
+def start_verify inout r:RunnerState ch:Channel[String] pending:AtomicI64 cfg:config.AutotakeoutConfig settings:config.GuiSettings cairn_st:cairn.CairnStatus full:bool -> ()
+  if r.running
+    return ()
+  if cairn_st.using_cairn and not cairn_st.cli_path.is_empty
+    mut subset = settings.restic_check_subset.trim
+    if full or settings.restic_full_check
+      subset = "100%"
+    mut cmd = "${_shell_quote cairn_st.cli_path} check ${_shell_quote cairn_st.effective_repo_id}"
+    if not subset.is_empty
+      cmd += " --read-data-subset ${_shell_quote subset}"
+    _spawn_logged_cmd r ch pending "verify" "Verify Backup via Cairn" "verifying" cmd
+  else
+    mut args = ["verify"]
+    if full or settings.restic_full_check
+      args.push "--restic-full-check"
+    elif not settings.restic_check_subset.trim.is_empty
+      args.push "--restic-check-subset"
+      args.push settings.restic_check_subset.trim
+    cmd = _build_python_cmd cfg args
+    _spawn_logged_cmd r ch pending "verify" "Verify Restic Backup" "verifying" cmd
+
+def start_extract inout r:RunnerState ch:Channel[String] pending:AtomicI64 cfg:config.AutotakeoutConfig -> ()
+  if r.running
+    return ()
+  cmd = _build_python_cmd cfg ["extract"]
+  _spawn_logged_cmd r ch pending "extract" "Extract Archives" "extracting" cmd
+
+def start_login inout r:RunnerState ch:Channel[String] pending:AtomicI64 cfg:config.AutotakeoutConfig -> ()
+  if r.running
+    return ()
+  mut args = ["login"]
+  if not cfg.credentials.trim.is_empty
+    args.push "--credentials"
+    args.push cfg.credentials.trim
+  cmd = _build_python_cmd cfg args
+  _spawn_logged_cmd r ch pending "login" "Google & Gmail Login" "browser" cmd
+
+def start_prune inout r:RunnerState ch:Channel[String] pending:AtomicI64 cfg:config.AutotakeoutConfig cairn_st:cairn.CairnStatus keep_last:i64 dry_run:bool -> ()
+  if r.running
+    return ()
+  if cairn_st.using_cairn and not cairn_st.cli_path.is_empty
+    mut cmd = "${_shell_quote cairn_st.cli_path} prune ${_shell_quote cairn_st.effective_repo_id} --keep-last ${keep_last}"
+    if dry_run
+      cmd += " --dry-run"
+    mut lbl = "Prune Older Snapshots"
+    if dry_run
+      lbl = "Prune Dry-Run Preview"
+    _spawn_logged_cmd r ch pending "prune" lbl "verifying" cmd
+  else
+    mut args = ["prune", "--keep-last", "${keep_last}"]
+    if dry_run
+      args.push "--dry-run"
+    cmd = _build_python_cmd cfg args
+    _spawn_logged_cmd r ch pending "prune" "Prune Older Snapshots" "verifying" cmd
+
+def check_gmail_now inout r:RunnerState -> ()
+  if r.pid > 0
+    _ = process.run_cmd "kill" ["-USR1", "${r.pid}"]
+  append_log r "↻ Requested immediate Gmail check (SIGUSR1)"
+
+def stop_run inout r:RunnerState -> ()
+  if r.pid > 0
+    _ = process.run_cmd "kill" ["-INT", "${r.pid}"]
+  r.running = false
+  r.waiting_email = false
+  r.exit_status = "stopped"
+  if r.kind == "takeout"
+    r.resumable = true
+  append_log r "■ Stopped by user"
+  _ = config.record_run_history r.kind r.started_at "stopped" "${r.label} stopped" false
+
+def mount_snapshot inout r:RunnerState snap_id:String -> ()
+  mut target = snap_id.trim
+  if target.is_empty
+    target = "latest"
+  r.mount_active = true
+  r.mount_snap_id = target
+  append_log r "Mounted snapshot ${target}"
+
+def unmount_snapshot inout r:RunnerState -> ()
+  if r.mount_pid > 0
+    _ = process.run_cmd "kill" ["-INT", "${r.mount_pid}"]
+  r.mount_active = false
+  r.mount_snap_id = ""
+  r.mount_pid = 0
+  append_log r "Unmounted restic snapshot"

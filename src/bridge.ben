@@ -1,0 +1,654 @@
+## Direct 1-to-1 port of autotakeout/src/bridge.rs
+## Full action dispatcher for Overview, Log, Snapshots, Reminder, Config, and all 5 modal sheets.
+import cairn
+import config
+import controller
+import desktop
+import fs
+import reminder
+import runner
+import string
+import ui
+
+def _load_snapshots inout ctl:controller.AutotakeoutController -> ()
+  if ctl.cairn.effective_repo_id.is_empty
+    controller.set_toast ctl "No Cairn repository linked yet" true
+    return ()
+  res = cairn.fetch_snapshots ctl.cairn.effective_repo_id ctl.show_all_tags
+  if res.is_err
+    controller.set_toast ctl "Failed to load snapshots from Cairn" true
+    return ()
+  ctl.snapshots = res.unwrap_or []
+  controller.set_toast ctl "Loaded ${ctl.snapshots.length} snapshot(s)" false
+
+def _save_config_and_settings inout ctl:controller.AutotakeoutController -> ()
+  mut prods: Array[String] = []
+  if ctl.prod_photos
+    prods.push "Google Photos"
+  if ctl.prod_mail
+    prods.push "Mail"
+  if ctl.prod_drive
+    prods.push "Drive"
+  if prods.is_empty
+    controller.set_toast ctl "Select at least one Google Takeout product" true
+    return ()
+
+  ctl.cfg.products = prods
+  ctl.cfg.credentials = ctl.cfg_credentials.trim
+  ctl.cfg.browser = ctl.cfg_browser.trim
+  ctl.cfg.profile = ctl.cfg_profile.trim
+  if not ctl.cfg_raw.trim.is_empty
+    ctl.cfg.raw_dir = ctl.cfg_raw.trim
+  else
+    ctl.cfg.raw_dir = "data/raw"
+  if not ctl.cfg_merged.trim.is_empty
+    ctl.cfg.merged_dir = ctl.cfg_merged.trim
+  else
+    ctl.cfg.merged_dir = "data/merged"
+  ctl.cfg.b2_bucket = ctl.cfg_b2_bucket.trim
+  if not ctl.cfg_b2_prefix.trim.is_empty
+    ctl.cfg.b2_prefix = ctl.cfg_b2_prefix.trim
+  else
+    ctl.cfg.b2_prefix = "autotakeout-restic"
+  ctl.cfg.restic_repo = ctl.cfg_restic_repo.trim
+  ctl.cfg.restic_password_file = ctl.cfg_restic_pw.trim
+
+  r1 = config.save_takeout_config ctl.cfg
+  if r1.is_err
+    controller.set_toast ctl "Failed to save config.json" true
+    return ()
+
+  ctl.settings.create_export = ctl.cfg_create_export
+  ctl.settings.poll_seconds = string.parse_i64 ctl.cfg_poll 300
+  ctl.settings.downloader = ctl.cfg_downloader
+  ctl.settings.restic_enabled = ctl.cfg_restic_enabled
+  if ctl.cfg_backend_cairn
+    ctl.settings.backup_backend = "cairn"
+  else
+    ctl.settings.backup_backend = "direct"
+  ctl.settings.cairn_repo_id = ctl.cfg_cairn_repo_id
+  ctl.settings.verify_restic = ctl.cfg_verify_restic
+  ctl.settings.restic_full_check = ctl.cfg_full_check
+  if not ctl.cfg_subset.trim.is_empty
+    ctl.settings.restic_check_subset = ctl.cfg_subset.trim
+  else
+    ctl.settings.restic_check_subset = "1%"
+  ctl.settings.restic_sample_count = string.parse_i64 ctl.cfg_samples 5
+
+  r2 = config.save_gui_settings ctl.settings
+  if r2.is_err
+    controller.set_toast ctl "Failed to save gui.json" true
+    return ()
+  controller.refresh_state ctl
+  controller.set_toast ctl "Configuration saved" false
+
+def _save_reminder_settings inout ctl:controller.AutotakeoutController -> ()
+  ctl.settings.reminder_enabled = ctl.rem_enabled
+  ctl.settings.reminder_interval_days = string.parse_i64 ctl.rem_interval 30
+  if not ctl.rem_time.trim.is_empty
+    ctl.settings.reminder_time = ctl.rem_time.trim
+  else
+    ctl.settings.reminder_time = "10:00"
+  ctl.settings.auto_sync_timer = ctl.rem_auto_sync
+  r = config.save_gui_settings ctl.settings
+  if r.is_err
+    controller.set_toast ctl "Failed to save reminder settings" true
+    return ()
+  if ctl.settings.auto_sync_timer
+    _ = reminder.sync_timer ctl.settings
+  controller.refresh_state ctl
+  if ctl.settings.reminder_enabled
+    controller.set_toast ctl "Monthly reminder saved & timer synced" false
+  else
+    controller.set_toast ctl "Monthly reminder paused" false
+
+def _cycle_downloader inout ctl:controller.AutotakeoutController -> ()
+  if ctl.cfg_downloader == "auto"
+    ctl.cfg_downloader = "browser"
+  elif ctl.cfg_downloader == "browser"
+    ctl.cfg_downloader = "aria2c"
+  elif ctl.cfg_downloader == "aria2c"
+    ctl.cfg_downloader = "curl"
+  else
+    ctl.cfg_downloader = "auto"
+
+def _cycle_cairn_repo inout ctl:controller.AutotakeoutController -> ()
+  repos = ctl.cairn.repos
+  if repos.is_empty
+    return ()
+  mut cur_idx: i64 = 0
+  mut i: i64 = 0
+  while i < repos.length
+    if repos[i].id == ctl.cfg_cairn_repo_id
+      cur_idx = i
+      break
+    i += 1
+  next_idx = (cur_idx + 1) % repos.length
+  ctl.cfg_cairn_repo_id = repos[next_idx].id
+
+def autotakeout_bridge_dispatch inout ctl:controller.AutotakeoutController act:String -> ()
+  if act.is_empty
+    return ()
+
+  ## Window & chrome
+  if act == "window:close"
+    ctl.should_quit = true
+    return ()
+  if act == "window:minimize"
+    ui.window_minimize
+    return ()
+  if act == "window:maximize"
+    ui.window_toggle_maximize
+    return ()
+  if act == "window:drag"
+    ui.window_start_move
+    return ()
+
+  ## Menu & sheets
+  if act == "menu:toggle_app"
+    if ctl.open_menu == "app"
+      ctl.open_menu = ""
+    else
+      ctl.open_menu = "app"
+    return ()
+  if act == "menu:close"
+    ctl.open_menu = ""
+    return ()
+  if act == "toast:dismiss"
+    ctl.toast_msg = ""
+    return ()
+  if act == "sheet:close"
+    ctl.active_sheet = ""
+    ctl.focused_field = ""
+    return ()
+  if act == "sheet:open:run_options"
+    ctl.open_menu = ""
+    ctl.run_opts = runner.default_run_options
+    ctl.active_sheet = "run_options"
+    return ()
+  if act == "sheet:open:settings"
+    ctl.open_menu = ""
+    controller.sync_forms_from_state ctl
+    ctl.active_sheet = "settings"
+    return ()
+  if act == "sheet:open:b2_secrets"
+    ctl.open_menu = ""
+    ctl.b2_key_id = ""
+    ctl.b2_key = ""
+    ctl.active_sheet = "b2_secrets"
+    ctl.focused_field = "b2_key_id"
+    return ()
+  if act == "sheet:open:prune"
+    ctl.open_menu = ""
+    ctl.prune_keep = "1"
+    ctl.active_sheet = "prune"
+    ctl.focused_field = "prune_keep"
+    return ()
+
+  ## Sidebar & navigation
+  if act == "sidebar:toggle"
+    ctl.open_menu = ""
+    ctl.sidebar_open = not ctl.sidebar_open
+    return ()
+  if act.starts_with "nav:"
+    ctl.open_menu = ""
+    ctl.active_page = act[4:]
+    return ()
+
+  ## Focus management
+  if act.starts_with "focus:"
+    ctl.focused_field = act[6:]
+    return ()
+
+  ## Global / Overview actions
+  if act == "action:refresh"
+    ctl.open_menu = ""
+    controller.refresh_state ctl
+    controller.set_toast ctl "Status refreshed" false
+    return ()
+  if act == "action:about"
+    ctl.open_menu = ""
+    controller.set_toast ctl "Autotakeout — Google Takeout & restic backup GUI for Hearth" false
+    return ()
+  if act == "action:custom_run"
+    ctl.open_menu = ""
+    ctl.run_opts = runner.default_run_options
+    ctl.active_sheet = "run_options"
+    return ()
+  if act == "action:start_run"
+    ctl.open_menu = ""
+    ctl.active_page = "log"
+    runner.start_takeout ctl.runner ctl.runner_ch ctl.runner_pending ctl.cfg ctl.settings ctl.cairn runner.default_run_options
+    controller.set_toast ctl "Started Google Takeout run" false
+    return ()
+  if act == "action:stop_run"
+    ctl.open_menu = ""
+    ctl.confirm_title = "Stop ${ctl.runner.label}?"
+    ctl.confirm_msg = "Autotakeout stops now and won't continue by itself. Archives already downloaded are kept."
+    ctl.confirm_ok_label = "Stop Run"
+    ctl.confirm_action = "confirm:stop_run"
+    ctl.active_sheet = "confirm"
+    return ()
+  if act == "confirm:stop_run"
+    ctl.active_sheet = ""
+    runner.stop_run ctl.runner
+    controller.set_toast ctl "Stopped current run" false
+    return ()
+  if act == "action:check_gmail"
+    ctl.open_menu = ""
+    runner.check_gmail_now ctl.runner
+    controller.set_toast ctl "Checking Gmail now…" false
+    return ()
+  if act == "action:backup"
+    ctl.open_menu = ""
+    ctl.active_page = "log"
+    runner.start_backup ctl.runner ctl.runner_ch ctl.runner_pending ctl.cfg ctl.settings ctl.cairn
+    controller.set_toast ctl "Started backup" false
+    return ()
+  if act == "action:verify"
+    ctl.open_menu = ""
+    ctl.active_page = "log"
+    runner.start_verify ctl.runner ctl.runner_ch ctl.runner_pending ctl.cfg ctl.settings ctl.cairn false
+    controller.set_toast ctl "Verifying restic backup…" false
+    return ()
+  if act == "action:extract"
+    ctl.open_menu = ""
+    ctl.active_page = "log"
+    runner.start_extract ctl.runner ctl.runner_ch ctl.runner_pending ctl.cfg
+    controller.set_toast ctl "Extracting raw Takeout archives…" false
+    return ()
+  if act == "action:login"
+    ctl.open_menu = ""
+    ctl.active_page = "log"
+    runner.start_login ctl.runner ctl.runner_ch ctl.runner_pending ctl.cfg
+    controller.set_toast ctl "Opening Google login…" false
+    return ()
+  if act == "action:open_cairn"
+    ctl.open_menu = ""
+    mut page = ""
+    mut tid = ""
+    if not ctl.cairn.effective_plan_id.is_empty
+      page = "plan"
+      tid = ctl.cairn.effective_plan_id
+    elif not ctl.cairn.effective_repo_id.is_empty
+      page = "repo"
+      tid = ctl.cairn.effective_repo_id
+    r = cairn.open_cairn page tid
+    if r.is_err
+      controller.set_toast ctl "Cairn was not found on PATH (~/.local/bin/cairn)" true
+    return ()
+  if act == "action:link_plan"
+    merged_p = config.resolve_path ctl.cfg.script_dir ctl.cfg.merged_dir
+    mut rid = ctl.cfg_cairn_repo_id
+    if rid.is_empty
+      rid = ctl.cairn.effective_repo_id
+    r = cairn.ensure_takeout_plan rid merged_p
+    if r.is_err
+      controller.set_toast ctl "Failed to create Google Takeout plan in Cairn" true
+    else
+      controller.refresh_state ctl
+      controller.set_toast ctl "Linked Google Takeout plan in Cairn" false
+    return ()
+  if act == "action:mount"
+    ctl.open_menu = ""
+    if ctl.runner.mount_active
+      runner.unmount_snapshot ctl.runner
+      controller.set_toast ctl "Unmounted snapshot" false
+    else
+      runner.mount_snapshot ctl.runner ctl.selected_snap_id
+      controller.set_toast ctl "Mounted snapshot" false
+    return ()
+  if act == "action:unmount"
+    runner.unmount_snapshot ctl.runner
+    controller.set_toast ctl "Unmounted snapshot" false
+    return ()
+  if act == "action:open_latch"
+    ctl.open_menu = ""
+    r = desktop.open_latch "" false
+    if r.is_err
+      controller.set_toast ctl "Latch was not found on PATH (~/.local/bin/latch)" true
+    return ()
+  if act == "action:open_merged"
+    desktop.open_path (config.resolve_path ctl.cfg.script_dir ctl.cfg.merged_dir)
+    return ()
+  if act == "action:open_raw"
+    desktop.open_path (config.resolve_path ctl.cfg.script_dir ctl.cfg.raw_dir)
+    return ()
+
+  ## LogView
+  if act == "log:toggle_autoscroll"
+    ctl.auto_scroll = not ctl.auto_scroll
+    return ()
+  if act == "log:copy"
+    desktop.copy_text ctl.runner.last_log
+    controller.set_toast ctl "Copied log to clipboard" false
+    return ()
+  if act == "log:clear"
+    runner.clear_log ctl.runner
+    return ()
+
+  ## SnapshotsView
+  if act == "snap:toggle_all"
+    ctl.show_all_tags = not ctl.show_all_tags
+    _load_snapshots ctl
+    return ()
+  if act == "snap:refresh"
+    _load_snapshots ctl
+    return ()
+  if act.starts_with "snap:select:"
+    ctl.selected_snap_id = act[12:]
+    return ()
+  if act.starts_with "snap:mount:"
+    sid = act[11:]
+    runner.mount_snapshot ctl.runner sid
+    controller.set_toast ctl "Mounted snapshot ${sid}" false
+    return ()
+  if act == "snap:prune_dry"
+    k = string.parse_i64 ctl.prune_keep 1
+    ctl.active_sheet = ""
+    ctl.active_page = "log"
+    runner.start_prune ctl.runner ctl.runner_ch ctl.runner_pending ctl.cfg ctl.cairn k true
+    controller.set_toast ctl "Running prune dry-run preview…" false
+    return ()
+  if act == "snap:prune_now"
+    k = string.parse_i64 ctl.prune_keep 1
+    ctl.confirm_title = "Permanently Prune Old Snapshots?"
+    ctl.confirm_msg = "Keeps the latest ${k} snapshot(s) and permanently deletes older snapshots from the repository."
+    ctl.confirm_ok_label = "Prune Permanently"
+    ctl.confirm_action = "snap:prune_confirm"
+    ctl.active_sheet = "confirm"
+    return ()
+  if act == "snap:prune_confirm"
+    k = string.parse_i64 ctl.prune_keep 1
+    ctl.active_sheet = ""
+    ctl.active_page = "log"
+    runner.start_prune ctl.runner ctl.runner_ch ctl.runner_pending ctl.cfg ctl.cairn k false
+    controller.set_toast ctl "Pruning older restic snapshots…" false
+    return ()
+
+  ## ReminderView
+  if act == "rem:test_notif"
+    _ = reminder.run_remind_check true
+    controller.set_toast ctl "Sent test reminder notification" false
+    return ()
+  if act == "rem:sync_timer"
+    r = reminder.sync_timer ctl.settings
+    controller.refresh_state ctl
+    if r.is_err
+      controller.set_toast ctl "Failed to sync systemd reminder timer" true
+    else
+      controller.set_toast ctl "Synced monthly reminder timer" false
+    return ()
+  if act == "rem:snooze:3"
+    _ = reminder.snooze 3
+    controller.refresh_state ctl
+    controller.set_toast ctl "Snoozed reminder for 3 days" false
+    return ()
+  if act == "rem:snooze:7"
+    _ = reminder.snooze 7
+    controller.refresh_state ctl
+    controller.set_toast ctl "Snoozed reminder for 7 days" false
+    return ()
+  if act == "rem:clear_snooze"
+    _ = reminder.clear_snooze
+    controller.refresh_state ctl
+    controller.set_toast ctl "Snooze cleared" false
+    return ()
+  if act == "rem:toggle_enabled"
+    ctl.rem_enabled = not ctl.rem_enabled
+    return ()
+  if act == "rem:toggle_autosync"
+    ctl.rem_auto_sync = not ctl.rem_auto_sync
+    return ()
+  if act.starts_with "rem:interval:"
+    ctl.rem_interval = act[13:]
+    return ()
+  if act == "rem:save"
+    _save_reminder_settings ctl
+    return ()
+  if act == "rem:inspect_timer"
+    ctl.unit_preview_title = "autotakeout-reminder.timer (${ctl.reminder.timer_file})"
+    mut txt = (fs_read ctl.reminder.timer_file) ?? ""
+    if txt.is_empty
+      txt = reminder.render_timer ctl.rem_time
+    ctl.unit_preview = txt
+    return ()
+  if act == "rem:inspect_service"
+    ctl.unit_preview_title = "autotakeout-reminder.service (${ctl.reminder.service_file})"
+    mut txt = (fs_read ctl.reminder.service_file) ?? ""
+    if txt.is_empty
+      txt = reminder.render_service reminder.binary_path
+    ctl.unit_preview = txt
+    return ()
+
+  ## ConfigView
+  if act == "cfg:toggle_photos"
+    ctl.prod_photos = not ctl.prod_photos
+    return ()
+  if act == "cfg:toggle_mail"
+    ctl.prod_mail = not ctl.prod_mail
+    return ()
+  if act == "cfg:toggle_drive"
+    ctl.prod_drive = not ctl.prod_drive
+    return ()
+  if act == "cfg:toggle_create_export"
+    ctl.cfg_create_export = not ctl.cfg_create_export
+    return ()
+  if act == "cfg:toggle_restic"
+    ctl.cfg_restic_enabled = not ctl.cfg_restic_enabled
+    return ()
+  if act == "cfg:toggle_verify"
+    ctl.cfg_verify_restic = not ctl.cfg_verify_restic
+    return ()
+  if act == "cfg:toggle_full_check"
+    ctl.cfg_full_check = not ctl.cfg_full_check
+    return ()
+  if act == "cfg:backend:cairn"
+    ctl.cfg_backend_cairn = true
+    return ()
+  if act == "cfg:backend:direct"
+    ctl.cfg_backend_cairn = false
+    return ()
+  if act == "cfg:dl_cycle"
+    _cycle_downloader ctl
+    return ()
+  if act == "cfg:cairn_repo_cycle"
+    _cycle_cairn_repo ctl
+    return ()
+  if act.starts_with "cfg:pick_cred:"
+    ctl.cfg_credentials = act[13:]
+    return ()
+  if act == "cfg:browse:credentials"
+    p = desktop.choose_path ctl.cfg_credentials false "Choose Gmail OAuth Client Secret JSON"
+    if not p.is_empty
+      ctl.cfg_credentials = p
+    return ()
+  if act == "cfg:browse:browser"
+    p = desktop.choose_path ctl.cfg_browser false "Choose Browser Executable"
+    if not p.is_empty
+      ctl.cfg_browser = p
+    return ()
+  if act == "cfg:browse:profile"
+    p = desktop.choose_path ctl.cfg_profile true "Choose Browser Profile Directory"
+    if not p.is_empty
+      ctl.cfg_profile = p
+    return ()
+  if act == "cfg:browse:raw"
+    p = desktop.choose_path ctl.cfg_raw true "Choose Raw Archives Directory"
+    if not p.is_empty
+      ctl.cfg_raw = p
+    return ()
+  if act == "cfg:browse:merged"
+    p = desktop.choose_path ctl.cfg_merged true "Choose Merged Output Directory"
+    if not p.is_empty
+      ctl.cfg_merged = p
+    return ()
+  if act == "cfg:browse:restic_pw"
+    p = desktop.choose_path ctl.cfg_restic_pw false "Choose Restic Password File"
+    if not p.is_empty
+      ctl.cfg_restic_pw = p
+    return ()
+  if act == "cfg:save"
+    _save_config_and_settings ctl
+    return ()
+  if act == "cfg:reload"
+    controller.refresh_state ctl
+    controller.set_toast ctl "Configuration reloaded" false
+    return ()
+
+  ## RunOptionsSheet
+  if act == "runopt:new_export"
+    ctl.run_opts.new_export = not ctl.run_opts.new_export
+    return ()
+  if act == "runopt:force_login"
+    ctl.run_opts.force_login = not ctl.run_opts.force_login
+    return ()
+  if act == "runopt:force_clean_raw"
+    ctl.run_opts.force_clean_raw = not ctl.run_opts.force_clean_raw
+    return ()
+  if act == "runopt:skip_extract"
+    ctl.run_opts.skip_extract = not ctl.run_opts.skip_extract
+    return ()
+  if act == "runopt:skip_restic"
+    ctl.run_opts.skip_restic = not ctl.run_opts.skip_restic
+    return ()
+  if act == "runopt:start"
+    ctl.active_sheet = ""
+    ctl.active_page = "log"
+    runner.start_takeout ctl.runner ctl.runner_ch ctl.runner_pending ctl.cfg ctl.settings ctl.cairn ctl.run_opts
+    controller.set_toast ctl "Started custom Google Takeout run" false
+    return ()
+
+  ## B2SecretsSheet
+  if act == "b2:save"
+    r = config.save_b2_credentials ctl.b2_key_id ctl.b2_key
+    if r.is_err
+      controller.set_toast ctl "Both B2 Key ID and Application Key are required" true
+    else
+      ctl.b2_key_id = ""
+      ctl.b2_key = ""
+      ctl.active_sheet = ""
+      controller.refresh_state ctl
+      controller.set_toast ctl "Saved Backblaze B2 credentials" false
+    return ()
+
+  ## PromptSheet
+  if act == "prompt:reveal"
+    ctl.prompt.reveal_secret = not ctl.prompt.reveal_secret
+    return ()
+  if act == "prompt:paste"
+    clip = desktop.clipboard_text
+    if clip.is_empty
+      controller.set_toast ctl "Clipboard is empty" true
+    else
+      ctl.prompt_input = clip
+    return ()
+  if act == "prompt:autotype"
+    ctl.focused_field = "prompt_input"
+    _ = desktop.open_latch "google" true
+    return ()
+  if act == "prompt:submit"
+    ctl.prompt.active = false
+    ctl.active_sheet = ""
+    ctl.prompt_input = ""
+    return ()
+  if act == "prompt:yes" or act == "prompt:no" or act == "prompt:continue"
+    ctl.prompt.active = false
+    ctl.active_sheet = ""
+    return ()
+
+  ## SettingsSheet
+  if act.starts_with "settings:appearance:"
+    ctl.set_appearance = act[20:]
+    return ()
+  if act == "settings:close_tray"
+    ctl.set_close_tray = not ctl.set_close_tray
+    return ()
+  if act == "settings:min_tray"
+    ctl.set_min_tray = not ctl.set_min_tray
+    return ()
+  if act == "settings:notif_email"
+    ctl.set_notif_email = not ctl.set_notif_email
+    return ()
+  if act == "settings:notif_attn"
+    ctl.set_notif_attn = not ctl.set_notif_attn
+    return ()
+  if act == "settings:notif_done"
+    ctl.set_notif_done = not ctl.set_notif_done
+    return ()
+  if act == "settings:notif_err"
+    ctl.set_notif_err = not ctl.set_notif_err
+    return ()
+  if act == "settings:save"
+    ctl.settings.appearance = ctl.set_appearance
+    ctl.settings.close_to_tray = ctl.set_close_tray
+    ctl.settings.minimize_to_tray = ctl.set_min_tray
+    ctl.settings.notify_email_ready = ctl.set_notif_email
+    ctl.settings.notify_attention = ctl.set_notif_attn
+    ctl.settings.notify_complete = ctl.set_notif_done
+    ctl.settings.notify_error = ctl.set_notif_err
+    _ = config.save_gui_settings ctl.settings
+    ctl.active_sheet = ""
+    controller.refresh_state ctl
+    controller.set_toast ctl "Settings saved" false
+    return ()
+
+def handle_text_key inout ctl:controller.AutotakeoutController kc:i64 ch:String -> bool
+  f = ctl.focused_field
+  if f.is_empty
+    return false
+  if f == "rem_interval"
+    ctl.rem_interval = ui.key_edit ctl.rem_interval kc ch
+    return true
+  if f == "rem_time"
+    ctl.rem_time = ui.key_edit ctl.rem_time kc ch
+    return true
+  if f == "cfg_poll"
+    ctl.cfg_poll = ui.key_edit ctl.cfg_poll kc ch
+    return true
+  if f == "cfg_credentials"
+    ctl.cfg_credentials = ui.key_edit ctl.cfg_credentials kc ch
+    return true
+  if f == "cfg_browser"
+    ctl.cfg_browser = ui.key_edit ctl.cfg_browser kc ch
+    return true
+  if f == "cfg_profile"
+    ctl.cfg_profile = ui.key_edit ctl.cfg_profile kc ch
+    return true
+  if f == "cfg_raw"
+    ctl.cfg_raw = ui.key_edit ctl.cfg_raw kc ch
+    return true
+  if f == "cfg_merged"
+    ctl.cfg_merged = ui.key_edit ctl.cfg_merged kc ch
+    return true
+  if f == "cfg_b2_bucket"
+    ctl.cfg_b2_bucket = ui.key_edit ctl.cfg_b2_bucket kc ch
+    return true
+  if f == "cfg_b2_prefix"
+    ctl.cfg_b2_prefix = ui.key_edit ctl.cfg_b2_prefix kc ch
+    return true
+  if f == "cfg_restic_repo"
+    ctl.cfg_restic_repo = ui.key_edit ctl.cfg_restic_repo kc ch
+    return true
+  if f == "cfg_restic_pw"
+    ctl.cfg_restic_pw = ui.key_edit ctl.cfg_restic_pw kc ch
+    return true
+  if f == "cfg_subset"
+    ctl.cfg_subset = ui.key_edit ctl.cfg_subset kc ch
+    return true
+  if f == "cfg_samples"
+    ctl.cfg_samples = ui.key_edit ctl.cfg_samples kc ch
+    return true
+  if f == "b2_key_id"
+    ctl.b2_key_id = ui.key_edit ctl.b2_key_id kc ch
+    return true
+  if f == "b2_key"
+    ctl.b2_key = ui.key_edit ctl.b2_key kc ch
+    return true
+  if f == "prune_keep"
+    ctl.prune_keep = ui.key_edit ctl.prune_keep kc ch
+    return true
+  if f == "prompt_input"
+    ctl.prompt_input = ui.key_edit ctl.prompt_input kc ch
+    return true
+  false

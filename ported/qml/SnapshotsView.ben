@@ -1,0 +1,292 @@
+## Auto-ported from SnapshotsView.qml via ben-port (QML -> BenUI).
+import ui
+
+# qml_import QtQuick
+# qml_import QtQuick . Controls . Basic
+# qml_import QtQuick . Layouts
+# qml:SnapshotsView.qml:6 (Item)
+ui.Box
+  id = sv
+  mut win: Any = None
+  mut loading: bool = false
+  mut showAll: bool = false
+  mut selectedSnapId: String = ""
+  # qml:SnapshotsView.qml:13
+  def loadSnapshots -> Any
+    { loading = true sv.win.api("list_snapshots", { all : sv.showAll },() => { sv.loading = false }, err => { sv.loading = false sv.win.toast.show(err,[], true) }) }
+  onVisibleChanged = { if(visible and !sv.win.testing and sv.win.snapshots.length == = 0 and !loading and(sv.win.usingCairn or sv.win.envInfo.restic_configured)) { loadSnapshots() } }
+  # qml:SnapshotsView.qml:29 (Flickable)
+  ui.Scroll
+    id = flick
+    anchors.fill = parent
+    contentWidth = width
+    contentHeight = body.implicitHeight + 36
+    clip = true
+    ScrollBar.vertical:
+      # qml:SnapshotsView.qml:35 (GScrollBar)
+      ui.GScrollBar
+    # qml:SnapshotsView.qml:36 (KineticWheel)
+    ui.KineticWheel
+      flickable = flick
+    # qml:SnapshotsView.qml:38 (ColumnLayout)
+    ui.Column
+      id = body
+      x = 24
+      y = 18
+      width = Math.max(360, flick.width - 48)
+      spacing = 16
+      # qml:SnapshotsView.qml:45 (RowLayout)
+      ui.Row
+        Layout.fillWidth = true
+        spacing = 8
+        # qml:SnapshotsView.qml:48 (ColumnLayout)
+        ui.Column
+          Layout.fillWidth = true
+          spacing = 2
+          # qml:SnapshotsView.qml:51 (GLabel)
+          ui.GLabel
+            text = "Restic Snapshots"
+            font.pixelSize = Theme.large
+            font.weight = Font.DemiBold
+          # qml:SnapshotsView.qml:56 (GLabel)
+          ui.GLabel
+            Layout.fillWidth = true
+            elide = Text.ElideMiddle
+            font.pixelSize = Theme.small
+            color = Theme.fgSecondary
+            text = sv.win.usingCairn ?("Cairn · " +(sv.win.cairnInfo.effective_repo_name or sv.win.cairnInfo.effective_repo_id) + "  (" +(sv.win.cairnInfo.effective_repo_uri or "") + ")"
+            ) = (sv.win.cfg.restic_repo or "Link a Cairn repository or restic repo in Configuration")
+        # qml:SnapshotsView.qml:66 (GCheck)
+        ui.GCheck
+          text = "All tags"
+          checked = sv.showAll
+          tip = "Show all snapshots in the repo, not just autotakeout-tagged ones"
+          onToggled = { sv.showAll = checked; sv.loadSnapshots() }
+        # qml:SnapshotsView.qml:72 (PushButton)
+        ui.PushButton
+          text = sv.loading ? "Loading…" : "Refresh"
+          enabled = !sv.loading
+          onClicked = sv.loadSnapshots()
+        # qml:SnapshotsView.qml:77 (PushButton)
+        ui.PushButton
+          text = "Prune Old…"
+          enabled = !sv.win.runState.active
+          onClicked = sv.win.openPruneSheet()
+        # qml:SnapshotsView.qml:82 (PushButton)
+        ui.PushButton
+          text = "Verify Backup"
+          primary = true
+          enabled = !sv.win.runState.active
+          onClicked = sv.win.startVerify(false)
+      # qml:SnapshotsView.qml:91 (RowLayout)
+      ui.Row
+        Layout.fillWidth = true
+        spacing = 12
+        # qml:SnapshotsView.qml:96 (Rectangle)
+        ui.Rect
+          Layout.fillWidth = true
+          Layout.preferredWidth = 1
+          implicitHeight = 74
+          radius = Theme.glassRadius
+          color = Theme.field
+          border.color = sv.win.runState.mount_active ? Qt.rgba(Theme.good.r, Theme.good.g, Theme.good.b, 0.5) : Theme.separator
+          # qml:SnapshotsView.qml:103 (RowLayout)
+          ui.Row
+            anchors.fill = parent
+            anchors.margins = 14
+            spacing = 10
+            # qml:SnapshotsView.qml:107 (Rectangle)
+            ui.Rect
+              width = 9
+              height = 9
+              radius = 4.5
+              color = sv.win.runState.mount_active ? Theme.good : Theme.fgTertiary
+            # qml:SnapshotsView.qml:108 (ColumnLayout)
+            ui.Column
+              Layout.fillWidth = true
+              spacing = 2
+              # qml:SnapshotsView.qml:110 (GLabel)
+              ui.GLabel
+                Layout.fillWidth = true
+                text = "FUSE Snapshot Mount"
+                font.weight = Font.DemiBold
+              # qml:SnapshotsView.qml:111 (GLabel)
+              ui.GLabel
+                Layout.fillWidth = true
+                font.pixelSize = Theme.small
+                color = Theme.fgSecondary
+                text = sv.win.runState.mount_active ?("Mounted: " + sv.win.runState.mount_snapshot) : "Mount snapshot in Files"
+            # qml:SnapshotsView.qml:119 (PushButton)
+            ui.PushButton
+              text = sv.win.runState.mount_active ? "Unmount" : "Mount"
+              destructive = sv.win.runState.mount_active == = true
+              onClicked = sv.win.runState.mount_active ? sv.win.unmountSnapshot() : sv.win.mountSnapshot(sv.selectedSnapId)
+        # qml:SnapshotsView.qml:128 (Rectangle)
+        ui.Rect
+          Layout.fillWidth = true
+          Layout.preferredWidth = 1
+          implicitHeight = 74
+          radius = Theme.glassRadius
+          color = Theme.field
+          border.color = sv.win.usingCairn ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.45) : Theme.separator
+          # qml:SnapshotsView.qml:135 (RowLayout)
+          ui.Row
+            anchors.fill = parent
+            anchors.margins = 14
+            spacing = 10
+            # qml:SnapshotsView.qml:139 (Rectangle)
+            ui.Rect
+              width = 9
+              height = 9
+              radius = 4.5
+              color = sv.win.usingCairn ? Theme.good : Theme.fgTertiary
+            # qml:SnapshotsView.qml:140 (ColumnLayout)
+            ui.Column
+              Layout.fillWidth = true
+              spacing = 2
+              # qml:SnapshotsView.qml:142 (GLabel)
+              ui.GLabel
+                Layout.fillWidth = true
+                text = "Cairn Backup Manager"
+                font.weight = Font.DemiBold
+              # qml:SnapshotsView.qml:143 (GLabel)
+              ui.GLabel
+                Layout.fillWidth = true
+                font.pixelSize = Theme.small
+                color = Theme.fgSecondary
+                text = sv.win.usingCairn ?((sv.win.cairnInfo.effective_repo_name or sv.win.cairnInfo.effective_repo_id) +(sv.win.cairnInfo.effective_plan_name ?(" · " + sv.win.cairnInfo.effective_plan_name) : " · Browse & restore")) : "Browse snapshots & restore"
+            # qml:SnapshotsView.qml:154 (PushButton)
+            ui.PushButton
+              visible = sv.win.usingCairn and !sv.win.cairnInfo.effective_plan_id
+              text = "Link Plan"
+              tip = "Create a manual \"Google Takeout\" backup plan in Cairn"
+              onClicked = sv.win.setupCairnPlan("")
+            # qml:SnapshotsView.qml:160 (PushButton)
+            ui.PushButton
+              text = "Open Cairn"
+              primary = true
+              enabled = sv.win.cairnInfo.available == = true
+              onClicked = sv.win.openCairn("repo", sv.win.cairnInfo.effective_repo_id or "")
+      # qml:SnapshotsView.qml:171 (Rectangle)
+      ui.Rect
+        Layout.fillWidth = true
+        implicitHeight = Math.max(120, snapCol.implicitHeight + 12)
+        radius = Theme.glassRadius
+        color = Theme.field
+        border.color = Theme.separator
+        # qml:SnapshotsView.qml:178 (Column)
+        ui.Column
+          id = snapCol
+          anchors.left = parent.left
+          anchors.right = parent.right
+          y = 6
+          # qml:SnapshotsView.qml:183 (Item)
+          ui.Box
+            visible = sv.loading
+            width = parent.width
+            height = 96
+            # qml:SnapshotsView.qml:186 (Row)
+            ui.Row
+              anchors.centerIn = parent
+              spacing = 8
+              # qml:SnapshotsView.qml:188 (BusyDots)
+              ui.BusyDots
+                running = true
+                anchors.verticalCenter = parent.verticalCenter
+              # qml:SnapshotsView.qml:189 (GLabel)
+              ui.GLabel
+                text = "Fetching snapshots from restic…"
+                color = Theme.fgSecondary
+                anchors.verticalCenter = parent.verticalCenter
+          # qml:SnapshotsView.qml:193 (Item)
+          ui.Box
+            visible = !sv.loading and sv.win.snapshots.length == = 0
+            width = parent.width
+            height = 96
+            # qml:SnapshotsView.qml:196 (Column)
+            ui.Column
+              anchors.centerIn = parent
+              spacing = 8
+              # qml:SnapshotsView.qml:198 (GLabel)
+              ui.GLabel
+                anchors.horizontalCenter = parent.horizontalCenter
+                color = Theme.fgSecondary
+                text = "No snapshots loaded yet."
+              # qml:SnapshotsView.qml:203 (PushButton)
+              ui.PushButton
+                anchors.horizontalCenter = parent.horizontalCenter
+                text = "Load Snapshots"
+                onClicked = sv.loadSnapshots()
+          # qml:SnapshotsView.qml:211 (Repeater)
+          ui.List
+            model = sv.loading ?[] : sv.win.snapshots.slice().reverse()
+            # qml:SnapshotsView.qml:213 (Item)
+            ui.Box
+              id = srow
+              mut modelData: Any = None
+              mut index: i64 = None
+              sid: String = modelData.short_id or(modelData.id or "").slice(0, 8)
+              selected: bool = sv.selectedSnapId == = sid
+              width = parent.width
+              height = 54
+              # qml:SnapshotsView.qml:221 (Rectangle)
+              ui.Rect
+                visible = index > 0
+                x = 12
+                width = parent.width - 24
+                height = 1
+                color = Theme.separator
+              # qml:SnapshotsView.qml:222 (Rectangle)
+              ui.Rect
+                anchors.fill = parent
+                anchors.margins = 4
+                radius = Theme.radius
+                color = srow.selected ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.16) : sma.containsMouse ?
+                Theme.hover = "transparent"
+              # qml:SnapshotsView.qml:227 (MouseArea)
+              ui.MouseArea
+                id = sma
+                anchors.fill = parent
+                hoverEnabled = true
+                cursorShape = Qt.PointingHandCursor
+                onClicked = sv.selectedSnapId = srow.sid
+              # qml:SnapshotsView.qml:233 (RowLayout)
+              ui.Row
+                anchors.fill = parent
+                anchors.leftMargin = 16
+                anchors.rightMargin = 14
+                spacing = 12
+                # qml:SnapshotsView.qml:235 (GLabel)
+                ui.GLabel
+                  width = 78
+                  font.family = Theme.mono
+                  font.weight = Font.DemiBold
+                  color = Theme.accent
+                  text = srow.sid
+                # qml:SnapshotsView.qml:242 (ColumnLayout)
+                ui.Column
+                  Layout.fillWidth = true
+                  spacing = 2
+                  # qml:SnapshotsView.qml:244 (RowLayout)
+                  ui.Row
+                    spacing = 8
+                    # qml:SnapshotsView.qml:246 (GLabel)
+                    ui.GLabel
+                      font.weight = Font.DemiBold
+                      text = Theme.fmtDateTime(modelData.time)
+                    # qml:SnapshotsView.qml:250 (GLabel)
+                    ui.GLabel
+                      font.pixelSize = Theme.small
+                      color = Theme.fgSecondary
+                      text = "(" + Theme.fmtRelTime(modelData.time) + ")  ·  " +(modelData.hostname or "")
+                  # qml:SnapshotsView.qml:256 (GLabel)
+                  ui.GLabel
+                    Layout.fillWidth = true
+                    font.pixelSize = Theme.caption
+                    color = Theme.fgTertiary
+                    text = ((modelData.paths or[]).join(", ")) +(modelData.tags and modelData.tags.length ?("  [" + modelData.tags.join(", ") + "]") : "")
+                # qml:SnapshotsView.qml:263 (PushButton)
+                ui.PushButton
+                  text = "Mount"
+                  enabled = !sv.win.runState.mount_active
+                  onClicked = sv.win.mountSnapshot(srow.sid)

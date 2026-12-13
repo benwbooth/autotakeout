@@ -1,0 +1,85 @@
+## Auto-ported from Theme.qml via ben-port (QML -> BenUI).
+import ui
+
+# pragma Singleton
+# qml_import QtQuick
+# qml:Theme.qml:8 (QtObject)
+ui.QtObject
+  id = t
+  mut mode: String = "auto"
+  mut hearth: Any = ({ }
+  reduceMotion: bool = (hearth or { }
+  mut wheelDebug: bool = false
+  # qml:Theme.qml:20
+  def glyph name:Any -> Any
+    { if(!name) return "" const ns = name.split("|") return ns.map(n => n.endsWith("-symbolic") ? n : n + "-symbolic").concat(ns).join("|") }
+  # qml:Theme.qml:25
+  def iconUrl name:Any tint:Any -> Any
+    { if(!name) return "" const t = tint != = undefined and tint.a > 0 ? "&tint=" + tint.toString().replace("#", "") : "" return "image://icon/" + name + "?r=" +(dark ? "d" : "l") + t }
+  hearthDark: bool = { const m =(hearth or { }).mode or "dark" if(m == = "light") return false if(m == = "auto") { const h = new Date().getHours(); return h < 7 or h >= 19 } return true }
+  dark: bool = mode == = "dark" ? true : mode == = "light" ? false : hearthDark
+  pt: i64 = 1.125
+  accent: String = (hearth or { }
+  #0a84ff = "#007aff") readonly property color accentText : "#ffffff" readonly property color window : dark ? "#1e1e20" : "#ffffff" readonly property color content : dark ? "#1e1e20" : "#ffffff" readonly property color sidebar : dark ? Qt.rgba(0.20, 0.205, 0.22, 0.97
+  ) = Qt.rgba(0.955, 0.955, 0.965, 0.98)
+  toolbar: String = window
+  glass: String = dark ? Qt.rgba(0.24, 0.245, 0.26, 0.92) : Qt.rgba(0.985, 0.985, 0.99, 0.94)
+  glassMenu: String = dark ? Qt.rgba(0.17, 0.175, 0.19, 0.995) : Qt.rgba(0.975, 0.975, 0.98, 0.995)
+  glassRim: String = dark ? Qt.rgba(1, 1, 1, 0.14) : Qt.rgba(1, 1, 1, 0.85)
+  glassEdge: String = dark ? Qt.rgba(0, 0, 0, 0.6) : Qt.rgba(0, 0, 0, 0.13)
+  fg: String = dark ? "#f5f5f7" : "#1d1d1f"
+  fgSecondary: String = dark ? Qt.rgba(1, 1, 1, 0.55) : Qt.rgba(0, 0, 0, 0.5)
+  fgTertiary: String = dark ? Qt.rgba(1, 1, 1, 0.32) : Qt.rgba(0, 0, 0, 0.28)
+  fgDisabled: String = dark ? Qt.rgba(1, 1, 1, 0.28) : Qt.rgba(0, 0, 0, 0.26)
+  separator: String = dark ? Qt.rgba(1, 1, 1, 0.10) : Qt.rgba(0, 0, 0, 0.09)
+  hover: String = dark ? Qt.rgba(1, 1, 1, 0.07) : Qt.rgba(0, 0, 0, 0.05)
+  pressed: String = dark ? Qt.rgba(1, 1, 1, 0.14) : Qt.rgba(0, 0, 0, 0.10)
+  selectedInactive: String = dark ? Qt.rgba(1, 1, 1, 0.13) : Qt.rgba(0, 0, 0, 0.08)
+  rowAlt: String = dark ? Qt.rgba(1, 1, 1, 0.035) : Qt.rgba(0, 0, 0, 0.028)
+  field: String = dark ? Qt.rgba(1, 1, 1, 0.08) : Qt.rgba(0, 0, 0, 0.05)
+  danger: String = "#ff453a"
+  warn: String = "#ff9f0a"
+  good: String = "#30d158"
+  shadow: String = Qt.rgba(0, 0, 0, dark ? 0.45 : 0.18)
+  dropTarget: String = Qt.rgba(accent.r, accent.g, accent.b, 0.25)
+  # qml:Theme.qml:67
+  def fmtBytes n:Any -> Any
+    { if(!n or n <= 0) return "0 B" const u =["B", "KiB", "MiB", "GiB", "TiB", "PiB"] let v = Number(n), i = 0 while(v >= 1024 and i < u.length - 1) { v /= 1024; i + + } return i == = 0 ? Math.round(v) + " B" : v.toFixed(1) + " " + u[i] }
+  # qml:Theme.qml:74
+  def fmtRelTime msOrIso:Any -> Any
+    { if(!msOrIso) return "Never" const ms = typeof msOrIso == = "number" ? msOrIso : Date.parse(msOrIso) if(!ms or isNaN(ms)) return String(msOrIso) const diff = Math.max(0, Math.floor((Date.now() - ms) / 1000)) if(diff < 60) return "Just now" if(diff < 3600) return Math.floor(diff / 60) + "m ago" if(diff < 86400) return Math.floor(diff / 3600) + "h ago" if(diff < 86400 * 14) return Math.floor(diff / 86400) + "d ago" return new Date(ms).toLocaleDateString() }
+  # qml:Theme.qml:85
+  def fmtDateTime msOrIso:Any -> Any
+    { if(!msOrIso) return "—" const ms = typeof msOrIso == = "number" ? msOrIso : Date.parse(msOrIso) if(!ms or isNaN(ms)) return String(msOrIso) const d = new Date(ms) return d.toLocaleString(Qt.locale(), Locale.ShortFormat) }
+  # qml:Theme.qml:92
+  def fmtDuration startMs:Any endMs:Any -> Any
+    { if(!startMs or !endMs or endMs < startMs) return "—" const s = Math.max(1, Math.round((endMs - startMs) / 1000)) if(s < 60) return s + "s" if(s < 3600) return Math.floor(s / 60) + "m " +(s % 60) + "s" return Math.floor(s / 3600) + "h " + Math.floor((s % 3600) / 60) + "m" }
+  # qml:Theme.qml:99
+  def statusColor st:Any -> Any
+    { if(st == = "success") return good if(st == = "warning") return warn if(st == = "error") return danger if(st == = "running") return accent return fgSecondary }
+  families: Any = Qt.fontFamilies()
+  # qml:Theme.qml:109
+  def has f:Any -> Any
+    { return families.indexOf(f) >= 0 }
+  family: String = has("SF Pro") ? "SF Pro" : has("SF Pro Text") ? "SF Pro Text" : has("Inter") ?
+  Inter = has("Inter Variable") ? "Inter Variable" : has("Noto Sans") ? "Noto Sans" : "sans-serif"
+  fontScale: i64 = family.indexOf("Inter") == = 0 ? 0.962 : 1.0
+  body: i64 = Math.round(13 * pt * fontScale * 10) / 10
+  small: i64 = Math.round(11 * pt * fontScale * 10) / 10
+  caption: i64 = Math.round(10 * pt * fontScale * 10) / 10
+  title: i64 = Math.round(15 * pt * fontScale * 10) / 10
+  large: i64 = Math.round(20 * pt * fontScale * 10) / 10
+  mono: String = has("JetBrains Mono") ? "JetBrains Mono" : has("SF Mono") ? "SF Mono" : "monospace"
+  toolbarHeight: i64 = Math.round(52 * pt)
+  controlHeight: i64 = Math.round(28 * pt)
+  rowHeight: i64 = Math.round(24 * pt)
+  sidebarRow: i64 = Math.round(26 * pt)
+  radius: i64 = Math.round(6 * pt)
+  glassRadius: i64 = Math.round(12 * pt)
+  windowRadius: i64 = Math.round(16 * pt)
+  menuRow: i64 = Math.round(24 * pt)
+  menuPad: i64 = Math.round(5 * pt)
+  spacing: i64 = 8
+  tooltipDelay: i64 = 800
+  fast: i64 = 120
+  normal: i64 = 180

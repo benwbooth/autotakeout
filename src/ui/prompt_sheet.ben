@@ -1,0 +1,78 @@
+## Direct 1-to-1 port of autotakeout/qml/PromptSheet.qml
+import ui
+import controller
+import ui_theme
+
+def qml_prompt_sheet ctl:controller.AutotakeoutController th:ui_theme.AutotakeoutTheme -> ui.El
+  mut title = ctl.prompt.title
+  if title.is_empty
+    title = "Input Required"
+  mut msg = ctl.prompt.message
+  if msg.is_empty
+    msg = "Enter your response to continue."
+
+  is_pwd = ctl.prompt.kind == "password"
+  is_txt = ctl.prompt.kind == "text"
+  is_google_pwd = is_pwd and (title.to_lower.contains "google")
+
+  mut kids: Array[ui.El] = [
+    ui.Row spacing=8 height=26 children=[
+      ui.Label title size=17 bold=true height=24 flex=1 fg=th.fg,
+      ui.Icon "window-close-symbolic|window-close" width=24 height=24 fg=th.fg_muted action="sheet:close"
+    ],
+    ui.WrapLabel msg size=12 fg=th.fg_muted
+  ]
+
+  if is_google_pwd and ctl.cfg.latch_ready
+    latch_card = ui.Card pad=12 spacing=8 radius=12 bg=(ui.rgba 10 132 255 34) border=(ui.rgba 10 132 255 115) children=[
+      ui.Row spacing=8 height=22 children=[
+        ui.Icon "system-lock-screen|object-locked" width=18 height=18 fg=th.accent,
+        ui.Label "Get Google Password from Latch" size=13 bold=true flex=1 height=20 fg=th.fg
+      ],
+      ui.WrapLabel "Auto-Type Password unlocks Latch and types your Google password here, or open Latch and copy it." size=12 fg=th.fg_muted,
+      ui.Row spacing=8 height=28 children=[
+        ui.Button "Open Latch" width=106 height=28 pad=10 radius=14 action="action:open_latch",
+        ui.Button "Auto-Type Password" width=148 height=28 pad=10 radius=14 primary=true action="prompt:autotype"
+      ]
+    ]
+    kids.push latch_card
+
+  if is_pwd or is_txt
+    mut shown_val = ctl.prompt_input
+    if is_pwd and not ctl.prompt.reveal_secret
+      mut masked = ""
+      mut i: i64 = 0
+      while i < ctl.prompt_input.length
+        masked += "•"
+        i += 1
+      shown_val = masked
+    mut ph = "Enter value…"
+    if is_pwd
+      ph = "Paste or enter password (never stored)"
+    mut rev_lbl = "Show"
+    if ctl.prompt.reveal_secret
+      rev_lbl = "Hide"
+    mut row_inp: Array[ui.El] = [
+      ui.TextField text=shown_val placeholder=ph focused=(ctl.focused_field == "prompt_input") width=310 action="focus:prompt_input"
+    ]
+    if is_pwd
+      row_inp.push (ui.Button rev_lbl width=62 height=28 pad=8 radius=14 action="prompt:reveal")
+      row_inp.push (ui.Button "Paste" width=64 height=28 pad=8 radius=14 action="prompt:paste")
+    kids.push (ui.Row spacing=6 height=32 children=row_inp)
+
+  mut act_row: Array[ui.El] = [
+    ui.Button "Stop Run" width=94 height=28 pad=10 radius=14 has_bg=true bg=(ui.rgba 255 69 58 220) has_fg=true fg=(ui.rgb 255 255 255) action="action:stop_run",
+    ui.Spacer 1
+  ]
+  if ctl.prompt.kind == "yes_no"
+    act_row.push (ui.Button "No" width=68 height=28 pad=10 radius=14 action="prompt:no")
+    act_row.push (ui.Button "Yes" width=68 height=28 pad=10 radius=14 primary=true action="prompt:yes")
+  elif ctl.prompt.kind == "enter"
+    act_row.push (ui.Button "Continue" width=96 height=28 pad=10 radius=14 primary=true action="prompt:continue")
+  else
+    act_row.push (ui.Button "Submit" width=90 height=28 pad=10 radius=14 primary=true enabled=(not ctl.prompt_input.is_empty) action="prompt:submit")
+
+  kids.push (ui.Spacer 1)
+  kids.push (ui.Row spacing=8 height=30 children=act_row)
+
+  ui.Card pad=20 spacing=12 width=500 height=320 radius=14 bg=th.glass_bg border=th.glass_border children=kids

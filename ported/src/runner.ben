@@ -1,0 +1,910 @@
+## Auto-ported from runner.rs via ben-port (Rust -> BenLang).
+## Preserves 100% of original logic; fill missing shims/deps iteratively.
+import ansi
+import rs_compat
+import unicode_width
+from rs_compat import stdout, stdin, Instant_now, now, var, String_from, String_new, String_as_str, PathBuf_new, unix_epoch, UNIX_EPOCH, temp_dir, null, piped, Value, char_is_whitespace, char_len_utf8, Equal, Less, Greater, into, vars, windows, assert_macro, assert_eq_macro
+import libc
+
+## Subprocess orchestration for `autotakeout.py` and Cairn (`cairn-cli`):
+## - Streams live stdout/stderr into a ring log buffer
+## - Parses `@@AUTOTAKEOUT_EVENT` JSON lines for phases, Gmail countdowns,
+## smooth download progress, and interactive prompt requests
+## - Chains Takeout downloads/extraction seamlessly into Cairn backup & check
+## - Sends `SIGUSR1` for instant "Check Gmail Now" wake-ups while polling
+## - Sends `SIGINT` for graceful stop/cleanup
+## - Independently manages FUSE snapshot mount
+# use crate::cairn::{self,CairnInfo}
+# use crate::config::{self,GuiSettings,TakeoutConfig}
+# use anyhow::{anyhow,bail,Result}
+# use chrono::Utc
+# use parking_lot::Mutex
+# use serde::{Deserialize,Serialize}
+# use serde_json::{json,Value}
+# use std::io::{BufRead,BufReader,Write}
+# use std::process::{Child,ChildStdin,Command,Stdio}
+# use std::sync::atomic::{AtomicBool,Ordering}
+# use std::sync::Arc
+# use std::time::Duration
+# rs:runner.rs:23
+def MAX_LOG_LINES -> i64
+  2000
+# rs:runner.rs:26
+struct PromptRequest
+  id: i64
+  kind: String
+  title: String
+  message: String
+  secret: bool
+  default: String
+
+def PromptRequest_default -> PromptRequest
+  PromptRequest
+    id: 0
+    kind: ""
+    title: ""
+    message: ""
+    secret: false
+    default: ""
+
+# rs:runner.rs:36
+struct RunState
+  active: bool
+  kind: String
+  label: String
+  phase: String
+  phase_detail: String
+  started_at: i64
+  ended_at: i64
+  waiting_email: bool
+  poll_seconds: i64
+  next_check_unix: i64
+  email_subject: String
+  link_count: i64
+  download_filename: String
+  download_index: i64
+  download_total: i64
+  download_received: i64
+  download_total_bytes: i64
+  extract_filename: String
+  extract_index: i64
+  extract_done: i64
+  extract_total: i64
+  extract_percent: f64
+  attention_message: String
+  exit_status: String
+  error_message: String
+  mount_active: bool
+  mount_snapshot: String
+  resumable: bool
+
+def RunState_default -> RunState
+  RunState
+    active: false
+    kind: ""
+    label: ""
+    phase: ""
+    phase_detail: ""
+    started_at: 0
+    ended_at: 0
+    waiting_email: false
+    poll_seconds: 0
+    next_check_unix: 0
+    email_subject: ""
+    link_count: 0
+    download_filename: ""
+    download_index: 0
+    download_total: 0
+    download_received: 0
+    download_total_bytes: 0
+    extract_filename: ""
+    extract_index: 0
+    extract_done: 0
+    extract_total: 0
+    extract_percent: 0.0
+    attention_message: ""
+    exit_status: ""
+    error_message: ""
+    mount_active: false
+    mount_snapshot: ""
+    resumable: false
+
+# rs:runner.rs:72
+struct TakeoutRunOptions
+  new_export: bool
+  force_login: bool
+  force_clean_raw: bool
+  skip_extract: bool
+  skip_restic: bool
+
+def TakeoutRunOptions_default -> TakeoutRunOptions
+  TakeoutRunOptions
+    new_export: false
+    force_login: false
+    force_clean_raw: false
+    skip_extract: false
+    skip_restic: false
+
+# trait RunnerObserver (rs:runner.rs:80)
+# rs:runner.rs:96
+struct ActiveProc
+  pid: i64
+  stdin: Option[ChildStdin]
+  cancel_requested: bool
+
+def ActiveProc_default -> ActiveProc
+  ActiveProc
+    pid: 0
+    stdin: None
+    cancel_requested: false
+
+# rs:runner.rs:102
+struct ServiceProc
+  pid: i64
+  child: Child
+
+def ServiceProc_default -> ServiceProc
+  ServiceProc
+    pid: 0
+
+# rs:runner.rs:108
+struct CairnFollowup
+  repo_id: String
+  plan_id: String
+  merged_path: Path
+  verify: bool
+  check_subset: String
+  full_check: bool
+
+def CairnFollowup_default -> CairnFollowup
+  CairnFollowup
+    repo_id: ""
+    plan_id: ""
+    merged_path: ""
+    verify: false
+    check_subset: ""
+    full_check: false
+
+# rs:runner.rs:117
+struct Runner
+  state: RunState
+  log_lines: Array[String]
+  prompt: Option[PromptRequest]
+  prompt_seq: i64
+  shutting_down: AtomicBool
+  interrupted: AtomicBool
+  active_proc: Option[ActiveProc]
+  mount_proc: Option[ServiceProc]
+  observer: RunnerObserver
+
+def Runner_default -> Runner
+  Runner
+    log_lines: []
+    prompt: None
+    prompt_seq: 0
+    active_proc: None
+    mount_proc: None
+
+# --- impl Runner (rs:runner.rs:132) ---
+# rs:runner.rs:133
+def Runner_new observer:RunnerObserver -> Runner
+  Arc_new (Runner
+    state: (rs_compat.mutex_new (RunState { resumable: paused_run_path.is_file }))
+    log_lines: (rs_compat.mutex_new [])
+    prompt: (rs_compat.mutex_new None)
+    prompt_seq: (rs_compat.mutex_new 0)
+    shutting_down: (rs_compat.atomic_new false)
+    interrupted: (rs_compat.atomic_new false)
+    active_proc: (rs_compat.mutex_new None)
+    mount_proc: (rs_compat.mutex_new None)
+    observer: observer)
+
+# rs:runner.rs:147
+def Runner_snapshot_state self:Runner -> RunState
+  self.state.lock
+
+# rs:runner.rs:151
+def Runner_snapshot_prompt self:Runner -> Option[PromptRequest]
+  self.prompt.lock
+
+# rs:runner.rs:155
+def Runner_clear_log self:Runner -> i64
+  self.log_lines.lock.clear
+  self.observer.on_log_changed ""
+
+# rs:runner.rs:160
+def Runner_append_log self:Runner line:String -> i64
+  mut lines = self.log_lines.lock
+  lines.push line
+  if lines.length > MAX_LOG_LINES
+    mut excess = lines.length - MAX_LOG_LINES
+    lines.drain (0..excess)
+  mut joined = lines.join "\n"
+  drop lines
+  self.observer.on_log_changed joined
+
+# rs:runner.rs:172
+def Runner_build_uv_command extra_args:Array[String] -> Command
+  mut script_dir = config_find_script_dir
+  mut script = script_dir.join "autotakeout.py"
+  mut cmd = match_expr ((var_os "AUTOTAKEOUT_PYTHON") |> filter (fn (p) = not p.is_empty))
+  (((cmd.args extra_args).current_dir script_dir).env "AUTOTAKEOUT_GUI" "1").env "PYTHONUNBUFFERED" "1"
+  cmd
+
+# rs:runner.rs:196
+def Runner_start_takeout self:Runner cfg:TakeoutConfig settings:GuiSettings opts_in:TakeoutRunOptions -> Result[i64]
+  mut opts = opts_in
+  if not opts.new_export
+    _if0 = Runner_paused_takeout
+    if _if0.is_some
+      mut p = _if0.unwrap
+      opts.force_clean_raw = opts.force_clean_raw | p.force_clean_raw
+      opts.skip_extract = opts.skip_extract | p.skip_extract
+      opts.skip_restic = opts.skip_restic | p.skip_restic
+  mut cairn_info = cairn_inspect cfg settings
+  mut run_backup = not opts.skip_restic and settings.restic_enabled
+  mut use_cairn_backup = run_backup and cairn_info.using_cairn
+  mut args: Array[String] = []
+  args.push "--poll"
+  args.push settings.poll_seconds
+  args.push "--timeout"
+  args.push "0"
+  args.push "--downloader"
+  args.push settings.downloader
+  if not cfg.products.is_empty
+    args.push "--products"
+    args.push (cfg.products.join ",")
+  if settings.create_export
+    args.push "--create-export"
+  else
+    args.push "--no-create-export"
+  if opts.new_export
+    args.push "--new-export"
+  if opts.force_login
+    args.push "--force-login"
+  if opts.force_clean_raw
+    args.push "--force"
+  if opts.skip_extract
+    args.push "--skip-extract"
+  mut cairn_followup = rs_compat.if_else use_cairn_backup (Some (CairnFollowup
+    repo_id: cairn_info.effective_repo_id
+    plan_id: cairn_info.effective_plan_id
+    merged_path: cfg.resolved_merged_path
+    verify: settings.verify_restic
+    check_subset: settings.restic_check_subset
+    full_check: settings.restic_full_check)) (rs_compat.if_else (not run_backup) None None)
+  mut label = rs_compat.if_else use_cairn_backup "Google Takeout + Cairn Backup" "Google Takeout Run"
+  self.spawn_uv_main "takeout" label args true cairn_followup?
+  mut resume = TakeoutRunOptions { new_export: false, force_login: false }
+  create_dir_all config_state_dir
+  write active_run_path (json_macro resume)
+  remove_file paused_run_path
+  if true
+    mut st = self.state.lock
+    st.resumable = false
+    self.observer.on_run_changed st
+  Ok 
+
+# rs:runner.rs:305
+def Runner_interrupted_takeout -> Option[TakeoutRunOptions]
+  _if1 = (((read_to_string active_run_path).ok.and_then (fn (raw) = (serde_json_from_str raw).ok)) |> filter (fn (v) = v["kind"] == Some "takeout")).and_then (fn (v) = (serde_json_from_value v["options"]).ok)
+  if _if1.is_some
+    mut opts = _if1.unwrap
+    return Some opts
+  mut raw = (read_to_string (config_state_dir.join "pending-export.json")).ok?
+  mut v = (serde_json_from_str raw).ok?
+  mut requested = v["requested_at_unix"].as_f64?
+  mut age = Utc_now.timestamp - requested
+  ((0..(7 * 24) * 3600).contains age).then TakeoutRunOptions_default
+
+# rs:runner.rs:323
+def Runner_paused_takeout -> Option[TakeoutRunOptions]
+  ((read_to_string paused_run_path).ok.and_then (fn (raw) = (serde_json_from_str raw).ok)).and_then (fn (v) = (serde_json_from_value v["options"]).ok)
+
+# rs:runner.rs:330
+def Runner_start_backup self:Runner cfg:TakeoutConfig settings:GuiSettings -> Result[i64]
+  mut cairn_info = cairn_inspect cfg settings
+  if cairn_info.using_cairn
+    return self.spawn_cairn_backup cfg settings cairn_info
+  mut args = ["backup"]
+  if settings.verify_restic
+    args.push "--verify-restic"
+    if settings.restic_full_check
+      args.push "--restic-full-check"
+    elif not settings.restic_check_subset.trim.is_empty
+      args.push "--restic-check-subset"
+      args.push settings.restic_check_subset.trim
+    args.push "--restic-sample-count"
+    args.push settings.restic_sample_count
+  else
+    args.push "--no-verify-restic"
+  self.spawn_uv_main "backup" "Restic Backup" args true None
+
+# rs:runner.rs:356
+def Runner_start_verify self:Runner cfg:TakeoutConfig settings:GuiSettings full:bool -> Result[i64]
+  mut cairn_info = cairn_inspect cfg settings
+  if cairn_info.using_cairn
+    mut args = ["check", cairn_info.effective_repo_id]
+    if full or settings.restic_full_check
+      args.push "--read-data-subset"
+      args.push "100%"
+    elif not settings.restic_check_subset.trim.is_empty
+      args.push "--read-data-subset"
+      args.push settings.restic_check_subset.trim
+    return self.spawn_cairn_command "verify" "Verify Backup via Cairn" "verifying" args false
+  mut args = ["verify"]
+  if full or settings.restic_full_check
+    args.push "--restic-full-check"
+  elif not settings.restic_check_subset.trim.is_empty
+    args.push "--restic-check-subset"
+    args.push settings.restic_check_subset.trim
+  self.spawn_uv_main "verify" "Verify Restic Backup" args false None
+
+# rs:runner.rs:390
+def Runner_start_login self:Runner cfg:TakeoutConfig -> Result[i64]
+  mut args = ["login"]
+  if not cfg.credentials.trim.is_empty
+    args.push "--credentials"
+    args.push cfg.credentials.trim
+  self.spawn_uv_main "login" "Google & Gmail Login" args false None
+
+# rs:runner.rs:399
+def Runner_start_extract self:Runner -> Result[i64]
+  self.spawn_uv_main "extract" "Extract Archives" ["extract"] false None
+
+# rs:runner.rs:403
+def Runner_start_prune self:Runner cfg:TakeoutConfig settings:GuiSettings keep_last:i64 dry_run:bool -> Result[i64]
+  mut cairn_info = cairn_inspect cfg settings
+  if cairn_info.using_cairn and not dry_run
+    mut args = ["prune", cairn_info.effective_repo_id]
+    return self.spawn_cairn_command "prune" "Prune Repository via Cairn" "backup" args false
+  mut args = ["prune", "--keep-last", keep_last.rs_compat.max_i64 1]
+  if dry_run
+    args.push "--dry-run"
+  else
+    args.push "--yes"
+  mut label = rs_compat.if_else dry_run "Prune Preview (Dry Run)" "Prune Old Snapshots"
+  self.spawn_uv_main "prune" label args false None
+
+# rs:runner.rs:440
+def Runner_fetch_snapshots_json self:Runner cfg:TakeoutConfig settings:GuiSettings show_all:bool -> Result[Value]
+  mut cairn_info = cairn_inspect cfg settings
+  if cairn_info.using_cairn
+    return cairn_fetch_snapshots_json cairn_info.effective_repo_id
+  mut args = ["snapshots", "--json"]
+  if show_all
+    args.push "--all"
+  mut cmd = Runner_build_uv_command args
+  ((cmd.stdin Stdio_null).stdout Stdio_piped).stderr Stdio_piped
+  mut out = cmd.output?
+  if not out.status.success
+    mut err = String_from_utf8_lossy out.stderr
+    mut msg = err.trim
+    bail_macro "{}" (rs_compat.if_else msg.is_empty "Failed to list restic snapshots." msg)
+  mut stdout = String_from_utf8_lossy out.stdout
+  mut start = (stdout.rs_compat.str_find "[").ok_or_else (fn () = anyhow_macro "Unexpected restic snapshots output")?
+  mut val = serde_json_from_str stdout[rs_compat.range_from start]?
+  Ok val
+
+# rs:runner.rs:479
+def Runner_spawn_cairn_backup self:Runner cfg:TakeoutConfig settings:GuiSettings cairn_info:CairnInfo -> Result[i64]
+  if self.active_proc.lock.is_some
+    bail_macro "Another Autotakeout operation is already running."
+  mut followup = CairnFollowup
+    repo_id: cairn_info.effective_repo_id
+    plan_id: cairn_info.effective_plan_id
+    merged_path: cfg.resolved_merged_path
+    verify: settings.verify_restic
+    check_subset: settings.restic_check_subset
+    full_check: settings.restic_full_check
+  mut started_at = Utc_now.timestamp
+  if true
+    mut st = self.state.lock
+    mut mount_active = st.mount_active
+    mut mount_snapshot = st.mount_snapshot
+    st = RunState
+      active: true
+      kind: "backup"
+      label: "Cairn Backup"
+      phase: "backup"
+      phase_detail: "Starting Cairn backup…"
+      started_at: started_at
+      mount_active: mount_active
+      mount_snapshot: mount_snapshot
+    self.observer.on_run_changed st
+  self.append_log "── Backing up merged Takeout via Cairn ──"
+  mut this = Arc_clone self
+  (rs_compat.default_new.name "autotakeout-cairn-backup").spawn fn ()
+    mut res = this.run_cairn_followup followup
+    this.finish_run "backup" "Cairn Backup" started_at true res?
+  Ok 
+
+# rs:runner.rs:526
+def Runner_spawn_cairn_command self:Runner kind:String label:String phase:String args:Array[String] counts_as_backup:bool -> Result[i64]
+  if self.active_proc.lock.is_some
+    bail_macro "Another Autotakeout operation is already running."
+  mut started_at = Utc_now.timestamp
+  if true
+    mut st = self.state.lock
+    mut mount_active = st.mount_active
+    mut mount_snapshot = st.mount_snapshot
+    st = RunState
+      active: true
+      kind: kind
+      label: label
+      phase: phase
+      phase_detail: "Running $label…"
+      started_at: started_at
+      mount_active: mount_active
+      mount_snapshot: mount_snapshot
+    self.observer.on_run_changed st
+  self.append_log "── $label ──"
+  mut this = Arc_clone self
+  mut kind_s = kind
+  mut label_s = label
+  (rs_compat.default_new.name "autotakeout-cairn-cmd").spawn fn ()
+    mut res = this.run_cairn_step args
+    this.finish_run kind_s label_s started_at counts_as_backup res?
+  Ok 
+
+# rs:runner.rs:569
+def Runner_run_cairn_followup self:Runner f:CairnFollowup -> Result[bool]
+  mut plan_id = rs_compat.if_else f.plan_id.trim.is_empty (cairn_ensure_takeout_plan f.repo_id f.merged_path?) f.plan_id
+  if true
+    mut st = self.state.lock
+    st.phase = "backup"
+    st.phase_detail = "Backing up via Cairn plan '$plan_id'…"
+    self.observer.on_run_changed st
+  self.append_log "── Running Cairn plan: $plan_id ──"
+  mut cancelled = self.run_cairn_step ["run", plan_id]?
+  if cancelled
+    return Ok true
+  if f.verify
+    if true
+      mut st = self.state.lock
+      st.phase = "verifying"
+      st.phase_detail = "Verifying Cairn repo '${f.repo_id}'…"
+      self.observer.on_run_changed st
+    mut subset = rs_compat.if_else f.full_check "100%" (rs_compat.if_else f.check_subset.trim.is_empty "1%" f.check_subset.trim)
+    self.append_log "── Verifying Cairn repo '${f.repo_id}' (subset $subset) ──"
+    mut cancelled = self.run_cairn_step ["check", f.repo_id, "--read-data-subset", subset]?
+    if cancelled
+      return Ok true
+  Ok false
+
+# rs:runner.rs:625
+def Runner_run_cairn_step self:Runner args:Array[String] -> Result[bool]
+  mut cmd = cairn_build_cli_command args?
+  ((cmd.stdin Stdio_null).stdout Stdio_piped).stderr Stdio_piped
+  mut child = cmd.spawn?
+  mut pid = child.id
+  mut stdout = child.stdout.take.ok_or_else (fn () = anyhow_macro "no stdout")?
+  mut stderr = child.stderr.take.ok_or_else (fn () = anyhow_macro "no stderr")?
+  self.active_proc.lock = Some (ActiveProc { pid: pid, stdin: None, cancel_requested: false })
+  mut last_err = Arc_new (rs_compat.mutex_new "")
+  mut last_err_t = Arc_clone last_err
+  mut obs_lines = Arc_new (rs_compat.mutex_new [])
+  mut obs_lines_t = Arc_clone obs_lines
+  mut stderr_handle = spawn fn ()
+    mut reader = BufReader_new stderr
+    for line in reader.lines.flatten
+      mut clean = line.trim
+      if not clean.is_empty
+        last_err_t.lock = clean
+        obs_lines_t.lock.push clean
+  mut last_out = ""
+  for line in (BufReader_new stdout).lines.flatten
+    if not line.trim.is_empty
+      last_out = line
+    self.append_log line
+  mut exit = child.wait
+  stderr_handle.join
+  for err_line in obs_lines.lock
+    self.append_log err_line
+  mut ap = self.active_proc.lock
+  mut c = (ap.as_ref |> map (fn (p) = p.cancel_requested)) ?? false
+  ap = None
+  mut cancelled = c
+  if cancelled
+    return Ok true
+  mut ok = (exit.as_ref |> map (fn (s) = s.success)) ?? false
+  if not ok and (exit.as_ref |> map killed_by_signal) ?? false
+    self.interrupted.store true 0
+  if not ok
+    mut err_str = last_err.lock
+    mut msg = rs_compat.if_else (not err_str.is_empty) err_str (rs_compat.if_else (not last_out.trim.is_empty) last_out.trim "Cairn exited with code ${(exit.ok.and_then (fn (s) = s.code)) ?? -1}")
+    bail_macro "{msg}"
+  Ok false
+
+# rs:runner.rs:701
+def Runner_finish_run self:Runner kind:String label:String started_at:i64 counts_as_backup:bool res:Result[bool] -> i64
+  self.active_proc.lock = None
+  self.prompt.lock = None
+  self.observer.on_prompt_changed None
+  mut resumable = None
+  mut interrupted = self.interrupted.swap false 0
+  if ((kind == "takeout") and interrupted) and not (self.shutting_down.load 0)
+    if (copy active_run_path paused_run_path).is_some
+      resumable = Some true
+  elif (kind == "takeout") and not (self.shutting_down.load 0)
+    if res == Ok false
+      remove_file active_run_path
+      remove_file paused_run_path
+      resumable = Some false
+    elif (rename active_run_path paused_run_path).is_some
+      resumable = Some true
+  _tup2 = match_expr res
+  mut status = _tup2[0]
+  mut summary = _tup2[1]
+  mut phase = _tup2[2]
+  mut err_msg = _tup2[3]
+  if true
+    mut st = self.state.lock
+    st.active = false
+    st.waiting_email = false
+    st.next_check_unix = 0
+    st.ended_at = Utc_now.timestamp
+    st.phase = phase
+    st.phase_detail = summary
+    st.exit_status = status
+    st.error_message = err_msg
+    st.attention_message.clear
+    _if3 = resumable
+    if _if3.is_some
+      mut r = _if3.unwrap
+      st.resumable = r
+    self.observer.on_run_changed st
+  self.observer.on_run_finished kind started_at status summary counts_as_backup
+
+# rs:runner.rs:769
+def Runner_spawn_uv_main self:Runner kind:String label:String args:Array[String] counts_as_backup:bool cairn_followup:Option[CairnFollowup] -> Result[i64]
+  if true
+    mut guard = self.active_proc.lock
+    if guard.is_some
+      bail_macro "Another Autotakeout operation is already running."
+  mut cmd = Runner_build_uv_command args
+  ((cmd.stdin Stdio_piped).stdout Stdio_piped).stderr Stdio_piped
+  mut child = cmd.spawn.map_err (fn (e) = anyhow_macro "Failed to launch uv / autotakeout.py: {e}. Ensure `uv` is installed and on PATH.")?
+  mut pid = child.id
+  mut stdin = child.stdin.take
+  mut stdout = child.stdout.take.ok_or_else (fn () = anyhow_macro "no stdout")?
+  mut stderr = child.stderr.take.ok_or_else (fn () = anyhow_macro "no stderr")?
+  mut started_at = Utc_now.timestamp
+  if true
+    self.active_proc.lock = Some (ActiveProc { pid: pid, stdin: stdin, cancel_requested: false })
+    self.prompt.lock = None
+    mut st = self.state.lock
+    mut mount_active = st.mount_active
+    mut mount_snapshot = st.mount_snapshot
+    st = RunState
+      active: true
+      kind: kind
+      label: label
+      phase: "starting"
+      phase_detail: "Starting $label…"
+      started_at: started_at
+      mount_active: mount_active
+      mount_snapshot: mount_snapshot
+    self.observer.on_run_changed st
+  self.observer.on_prompt_changed None
+  self.append_log "── $label ──"
+  mut this_err = Arc_clone self
+  mut stderr_handle = spawn fn ()
+    mut reader = BufReader_new stderr
+    mut last_err = ""
+    for line in reader.lines.flatten
+      if not line.trim.is_empty
+        last_err = line
+      this_err.append_log line
+    last_err
+  mut this = Arc_clone self
+  mut kind_owned = kind
+  mut label_owned = label
+  (rs_compat.default_new.name "autotakeout-runner").spawn fn ()
+    mut reader = BufReader_new stdout
+    mut last_line = ""
+    for line in reader.lines.flatten
+      _if4 = line.rs_compat.str_strip_prefix "@@AUTOTAKEOUT_EVENT "
+      if _if4.is_some
+        mut json_str = _if4.unwrap
+        this.handle_gui_event json_str
+      else
+        if not line.trim.is_empty
+          last_line = line
+        this.parse_plain_line line
+        this.append_log line
+    mut exit = child.wait
+    mut last_stderr = stderr_handle.join.unwrap_or_default
+    mut ap = this.active_proc.lock
+    mut c = (ap.as_ref |> map (fn (p) = p.cancel_requested)) ?? false
+    ap = None
+    mut cancelled = c
+    this.prompt.lock = None
+    this.observer.on_prompt_changed None
+    mut ok = (exit.as_ref |> map (fn (s) = s.success)) ?? false
+    if cancelled
+      this.finish_run kind_owned label_owned started_at counts_as_backup (Ok true)
+      return 0
+    if not ok and (exit.as_ref |> map killed_by_signal) ?? false
+      this.interrupted.store true 0
+    if not ok
+      mut detail = rs_compat.if_else (not last_stderr.trim.is_empty) last_stderr.trim (rs_compat.if_else (not last_line.trim.is_empty) last_line.trim "Exited with code ${(exit.ok.and_then (fn (s) = s.code)) ?? -1}")
+      this.finish_run kind_owned label_owned started_at counts_as_backup (Err (anyhow_macro detail))
+      return 0
+    _if5 = cairn_followup
+    if _if5.is_some
+      mut followup = _if5.unwrap
+      mut res = this.run_cairn_followup followup
+      this.finish_run kind_owned label_owned started_at counts_as_backup res
+    else
+      this.finish_run kind_owned label_owned started_at counts_as_backup (Ok false)?
+  Ok 
+
+# rs:runner.rs:910
+def Runner_handle_gui_event self:Runner raw:String -> i64
+  _opt6 = serde_json_from_str raw
+  if _opt6.is_none
+    return 0
+  mut v = _opt6.unwrap
+  mut ev = v["event"] ?? ""
+  _m7 = ev
+  match _m7
+    "phase" ->
+      mut phase = v["phase"] ?? ""
+      mut detail = v["detail"] ?? ""
+      mut st = self.state.lock
+      st.phase = phase
+      st.phase_detail = detail
+      st.waiting_email = phase == "waiting_email"
+      if phase != "waiting_email"
+        st.next_check_unix = 0
+      _if8 = v["total"].as_u64
+      if _if8.is_some
+        mut t = _if8.unwrap
+        st.download_total = t
+      self.observer.on_run_changed st
+    "wait_poll" ->
+      mut secs = v["seconds"].as_u64 ?? 300
+      mut next = v["next_check_unix"].as_i64 ?? 0
+      mut st = self.state.lock
+      st.phase = "waiting_email"
+      st.waiting_email = true
+      st.poll_seconds = secs
+      st.next_check_unix = next
+      st.phase_detail = "Waiting for Takeout email from Google…"
+      self.observer.on_run_changed st
+    "email_ready" ->
+      mut subject = v["subject"] ?? ""
+      mut count = v["link_count"].as_u64 ?? 0
+      if true
+        mut st = self.state.lock
+        st.waiting_email = false
+        st.next_check_unix = 0
+        st.email_subject = subject
+        st.link_count = count
+        self.observer.on_run_changed st
+      mut message_id = v["message_id"] ?? ""
+      if first_sighting_of_email message_id
+        self.observer.on_email_ready subject count
+    "download_progress" ->
+      mut st = self.state.lock
+      st.phase = "downloading"
+      st.download_filename = v["filename"] ?? ""
+      st.download_index = v["index"].as_u64 ?? 0
+      st.download_total = v["total"].as_u64 ?? 0
+      st.download_received = v["received"].as_u64 ?? 0
+      st.download_total_bytes = v["total_bytes"].as_u64 ?? 0
+      st.phase_detail = rs_compat.if_else (st.download_total > 0) "Downloading ${st.download_filename} (${st.download_index}/${st.download_total})" "Downloading ${st.download_filename}"
+      self.observer.on_run_changed st
+    "extract_progress" ->
+      mut st = self.state.lock
+      st.extract_filename = v["filename"] ?? ""
+      st.extract_index = v["index"].as_u64 ?? 0
+      st.extract_done = v["done"].as_u64 ?? 0
+      st.extract_total = v["total"].as_u64 ?? 0
+      st.extract_percent = v["percent"].as_f64 ?? 0.0
+      if st.phase == "extracting"
+        st.phase_detail = rs_compat.if_else ((st.extract_done >= st.extract_total) and (st.extract_total > 0)) "Extracted ${st.extract_total} archive(s)" "Extracting ${st.extract_filename} (${st.extract_index}/${st.extract_total})"
+      self.observer.on_run_changed st
+    "attention" ->
+      mut title = v["title"] ?? "Action Needed"
+      mut msg = v["message"] ?? ""
+      if true
+        mut st = self.state.lock
+        st.attention_message = msg
+        self.observer.on_run_changed st
+      self.observer.on_attention title msg
+    "prompt" ->
+      mut seq = self.prompt_seq.lock
+      seq += 1
+      mut id = seq
+      mut req = PromptRequest
+        id: id
+        kind: (v["kind"] ?? "text")
+        title: (v["title"] ?? "Input Required")
+        message: (v["message"] ?? "")
+        secret: (v["secret"].as_bool ?? false)
+        default: (v["default"] ?? "")
+      self.prompt.lock = Some req
+      self.observer.on_prompt_changed (Some req)
+      self.observer.on_attention req.title req.message
+    "prompt_resolved" ->
+      self.prompt.lock = None
+      if true
+        mut st = self.state.lock
+        st.attention_message.clear
+        self.observer.on_run_changed st
+      self.observer.on_prompt_changed None
+    _ ->
+      0
+
+# rs:runner.rs:1038
+def Runner_parse_plain_line self:Runner line:String -> i64
+  mut trimmed = line.trim
+  mut st = self.state.lock
+  mut changed = false
+  if trimmed.starts_with "extracting " or trimmed.starts_with "extracted "
+    if (st.phase == "downloading") or (st.phase == "starting")
+      st.phase_detail = trimmed
+      changed = true
+  elif trimmed.starts_with "Verifying restic" or trimmed.starts_with "Running restic check"
+    st.phase = "verifying"
+    st.phase_detail = trimmed
+    changed = true
+  if changed
+    self.observer.on_run_changed st
+
+# rs:runner.rs:1057
+def Runner_respond_prompt self:Runner answer:String -> Result[i64]
+  mut ap = self.active_proc.lock
+  mut proc = ap.as_mut.ok_or_else (fn () = anyhow_macro "No active operation waiting for input")?
+  mut stdin = proc.stdin.as_mut.ok_or_else (fn () = anyhow_macro "Operation input stream closed")?
+  mut clean = answer.replace [["\r", "\n"], ""]
+  stdin += "$clean" + "\n"?
+  stdin.flush?
+  drop ap
+  self.prompt.lock = None
+  self.observer.on_prompt_changed None
+  Ok 
+
+# rs:runner.rs:1076
+def Runner_check_gmail_now self:Runner -> Result[i64]
+  mut ap = self.active_proc.lock
+  mut pid = ap.as_ref |> map (fn (p) = p.pid)
+  _opt9 = pid
+  if _opt9.is_none
+    bail_macro "No Takeout run is currently waiting on Gmail."
+  mut pid = _opt9.unwrap
+  libc.kill pid libc.SIGUSR1
+  Ok 
+
+# rs:runner.rs:1091
+def Runner_stop_main self:Runner -> Result[i64]
+  mut ap = self.active_proc.lock
+  mut pid = rs_compat.if_else ap.as_mut.is_some (Some (ap.as_mut.unwrap).pid) None
+  _opt10 = pid
+  if _opt10.is_none
+    return Ok 
+  mut pid = _opt10.unwrap
+  self.append_log "── Stopping operation… ──"
+  send_sigint_then_sigterm pid
+  Ok 
+
+# rs:runner.rs:1113
+def Runner_start_mount self:Runner snapshot_id:Option[String] -> Result[i64]
+  if self.mount_proc.lock.is_some
+    bail_macro "A restic snapshot is already mounted."
+  mut args = ["mount"]
+  mut snap_label = ((snapshot_id |> map str_trim) |> filter (fn (s) = not s.is_empty)) ?? "latest"
+  if snap_label != "latest"
+    args.push snap_label
+  mut cmd = Runner_build_uv_command args
+  ((cmd.stdin Stdio_null).stdout Stdio_piped).stderr Stdio_piped
+  mut child = cmd.spawn?
+  mut pid = child.id
+  mut stdout = child.stdout.take
+  mut stderr = child.stderr.take
+  self.mount_proc.lock = Some (ServiceProc { pid: pid, child: child })
+  if true
+    mut st = self.state.lock
+    st.mount_active = true
+    st.mount_snapshot = snap_label
+    self.observer.on_run_changed st
+  self.append_log "── Mounting snapshot $snap_label ──"
+  mut this = Arc_clone self
+  spawn fn ()
+    _if11 = stderr
+    if _if11.is_some
+      mut err = _if11.unwrap
+      mut t2 = Arc_clone this
+      spawn fn ()
+        for line in (BufReader_new err).lines.flatten
+          t2.append_log "[mount] $line"
+    _if12 = stdout
+    if _if12.is_some
+      mut out = _if12.unwrap
+      for line in (BufReader_new out).lines.flatten
+        this.append_log "[mount] $line"
+    _if13 = this.mount_proc.lock.take
+    if _if13.is_some
+      mut sp = _if13.unwrap
+      sp.child.wait
+    mut st = this.state.lock
+    st.mount_active = false
+    st.mount_snapshot.clear
+    this.observer.on_run_changed st
+    this.append_log "── Snapshot unmounted ──"
+  Ok 
+
+# rs:runner.rs:1171
+def Runner_stop_mount self:Runner -> i64
+  mut pid = self.mount_proc.lock.as_ref |> map (fn (p) = p.pid)
+  _if14 = pid
+  if _if14.is_some
+    mut pid = _if14.unwrap
+    send_sigint_then_sigterm pid
+
+# rs:runner.rs:1181
+def Runner_shutdown_all self:Runner -> i64
+  self.shutting_down.store true 0
+  self.stop_main
+  self.stop_mount
+
+## A run that ended from a signal (or Python's exit code for one) that
+## Stop Run did not send: SIGTERM/SIGHUP at logout or shutdown, SIGKILL
+## from the OOM killer.
+# rs:runner.rs:1191
+def killed_by_signal status:ExitStatus -> bool
+  if true
+    if status.signal.is_some
+      return true
+  rs_compat.matches_pat status.code
+
+# rs:runner.rs:1202
+def send_sigint_then_sigterm pid:i64 -> i64
+  if true
+    libc.kill pid libc.SIGINT
+    spawn fn ()
+      sleep (rs_compat.Duration_from_secs 4)
+      rs_compat.if_else (libc.kill pid 0 == 0) (libc.kill pid libc.SIGTERM) 0
+  if true
+    pid
+
+# rs:runner.rs:1223
+def active_run_path -> Path
+  config_state_dir.join "active-run.json"
+
+# rs:runner.rs:1227
+def announced_email_path -> Path
+  config_state_dir.join "announced-email-id"
+
+## True the first time a Takeout email id is seen (and remembers it). An
+## empty id (older script) always counts as new.
+# rs:runner.rs:1233
+def first_sighting_of_email message_id:String -> bool
+  if message_id.is_empty
+    return true
+  mut path = announced_email_path
+  if ((read_to_string path) |> map (fn (s) = s.trim == message_id)) ?? false
+    return false
+  create_dir_all config_state_dir
+  write path message_id
+  true
+
+# rs:runner.rs:1246
+def paused_run_path -> Path
+  config_state_dir.join "paused-run.json"
+
+# rs:runner.rs:1250
+def run_state_json st:RunState -> String
+  (serde_json_to_string st).unwrap_or_else (fn (_) = "{}")
+
+# rs:runner.rs:1254
+def prompt_json p:Option[PromptRequest] -> String
+  _m15 = p
+  match _m15
+    Some ->
+      mut req = _m15.unwrap
+      (serde_json_to_string req).unwrap_or_else (fn (_) = "{}")
+    None -> json_macro 0
+

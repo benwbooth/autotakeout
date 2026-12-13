@@ -1,0 +1,44 @@
+## Direct 1-to-1 port of autotakeout/qml/SettingsSheet.qml
+import ui
+import controller
+import ui_theme
+
+def _switch_row title:String sub:String checked:bool act:String th:ui_theme.AutotakeoutTheme -> ui.El
+  ui.Row spacing=10 height=34 children=[
+    ui.Column spacing=1 flex=1 children=[
+      ui.Label title size=13 bold=true height=17 fg=th.fg,
+      ui.Label sub size=11 height=14 fg=th.fg_muted
+    ],
+    ui.Switch "" checked=checked width=36 action=act
+  ]
+
+def qml_settings_sheet ctl:controller.AutotakeoutController th:ui_theme.AutotakeoutTheme -> ui.El
+  ui.Card pad=20 spacing=8 width=520 height=486 radius=14 bg=th.glass_bg border=th.glass_border children=[
+    ui.Row spacing=8 height=26 children=[
+      ui.Label "Autotakeout Settings" size=17 bold=true height=24 flex=1 fg=th.fg,
+      ui.Icon "window-close-symbolic|window-close" width=24 height=24 fg=th.fg_muted action="sheet:close"
+    ],
+    ui.Row spacing=6 height=34 children=[
+      ui.Column spacing=1 flex=1 children=[
+        ui.Label "Appearance" size=13 bold=true height=17 fg=th.fg,
+        ui.Label "Follow Hearth's light/dark theme or pick one." size=11 height=14 fg=th.fg_muted
+      ],
+      ui.Button "Hearth" width=72 height=26 pad=8 radius=13 primary=(ctl.set_appearance == "auto") action="settings:appearance:auto",
+      ui.Button "Dark" width=66 height=26 pad=8 radius=13 primary=(ctl.set_appearance == "dark") action="settings:appearance:dark",
+      ui.Button "Light" width=66 height=26 pad=8 radius=13 primary=(ctl.set_appearance == "light") action="settings:appearance:light"
+    ],
+    ui.Divider,
+    _switch_row "Close Window to System Tray" "Keep running in the Hearth menu bar while waiting for Takeout emails." ctl.set_close_tray "settings:close_tray" th,
+    _switch_row "Minimize to System Tray" "Hide window to the tray when minimized." ctl.set_min_tray "settings:min_tray" th,
+    ui.Divider,
+    _switch_row "Notify When Takeout Email Arrives" "Alert when Google sends your download links." ctl.set_notif_email "settings:notif_email" th,
+    _switch_row "Notify When Action Is Needed" "Alert when Google asks for re-authentication or verification." ctl.set_notif_attn "settings:notif_attn" th,
+    _switch_row "Notify on Backup Completion" "Show a summary when downloads, extraction, and verification finish." ctl.set_notif_done "settings:notif_done" th,
+    _switch_row "Notify on Errors" "Send an urgent notification if a run fails." ctl.set_notif_err "settings:notif_err" th,
+    ui.Spacer 1,
+    ui.Row spacing=8 height=30 children=[
+      ui.Spacer 1,
+      ui.Button "Cancel" width=84 height=28 pad=10 radius=14 action="sheet:close",
+      ui.Button "Save Settings" width=130 height=28 pad=12 radius=14 primary=true action="settings:save"
+    ]
+  ]

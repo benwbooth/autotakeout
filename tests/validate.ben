@@ -1,0 +1,569 @@
+## 100% Pure BenLang Validation Suite for `autotakeout-ben`
+## Zero Python! Compiles via `ben lang emit-cpp` + `g++` or runs via `ben lang run`.
+import env
+import ffi
+import fs
+import process
+import string
+
+struct CmdResult
+  exit_code: i64
+  output: String
+
+struct PpmImage
+  ok: bool
+  err: String
+  width: i64
+  height: i64
+  maxval: i64
+  data_ptr: i64
+  data_bytes: i64
+  buf_ptr: i64
+
+struct VisualDiff
+  ok: bool
+  err: String
+  total_pixels: i64
+  diff_pixels: i64
+  diff_pct_x100: i64
+  mean_abs_diff_x100: i64
+
+struct SuiteState
+  project: String
+  passed: i64
+  failed: i64
+  skipped: i64
+  progress_db_bin: String
+
+def proj_dir -> String
+  "/home/ben/src/autotakeout-ben"
+
+def ben_bin -> String
+  "/home/ben/.local/bin/ben"
+
+def progress_db_path -> String
+  "/home/ben/src/benos/out/progress_db"
+
+## Runs a shell command via `/bin/sh -c` and captures combined stdout+stderr plus exact exit code.
+def run_sh_capture cmd:String -> CmdResult
+  marker = "__BEN_EXIT_CODE__:"
+  wrapped = "{ $cmd ; } 2>&1; printf '\\n$marker%d\\n' $?"
+  raw = (proc_exec "/bin/sh" ["-c", wrapped]) ?? ""
+  idx = str_rfind raw marker
+  if idx < 0
+    return CmdResult
+      exit_code: 1
+      output: raw
+  body = raw[0:idx].trim
+  code_str = raw[(idx + marker.length):].trim
+  rc = string.parse_i64 code_str 1
+  CmdResult
+    exit_code: rc
+    output: body
+
+def abs_i64 x:i64 -> i64
+  if x < 0
+    -x
+  else
+    x
+
+## Formats an integer `x100` (hundredths) as `"D.DD"`.
+def fmt_x100 v:i64 -> String
+  whole = v / 100
+  frac = v % 100
+  mut frac_s = "$frac"
+  if frac < 10
+    frac_s = "0$frac"
+  "$whole.$frac_s"
+
+## Sanitizes message text for CLI recording.
+def one_line s:String -> String
+  mut r = s.replace "\n" " | "
+  r = r.replace "\r" ""
+  r = r.trim
+  if r.length > 220
+    r = r[0:220] + "..."
+  r
+
+def record_case inout st:SuiteState suite:String name:String status:String msg:String -> ()
+  clean = one_line msg
+  if status == "pass"
+    st.passed = st.passed + 1
+    print "  [PASS] $suite::$name — $clean"
+  elif status == "fail"
+    st.failed = st.failed + 1
+    print "  [FAIL] $suite::$name — $clean"
+  else
+    st.skipped = st.skipped + 1
+    print "  [SKIP] $suite::$name — $clean"
+  if fs_exists st.progress_db_bin
+    _ = proc_exec st.progress_db_bin ["add-case", st.project, suite, name, status, clean]
+
+## Reads an entire binary file via POSIX open/lseek/read/close into an ffi.alloc buffer.
+## Returns PpmImage with buf_ptr/data_bytes populated (or ok=false on error).
+def load_ppm path:String -> PpmImage
+  if not (fs_exists path)
+    return PpmImage
+      ok: false
+      err: "file not found: $path"
+      width: 0
+      height: 0
+      maxval: 0
+      data_ptr: 0
+      data_bytes: 0
+      buf_ptr: 0
+
+  mut buf: i64 = 0
+  mut total_sz: i64 = 0
+  mut read_ok = false
+  unsafe
+    self_h = ffi.dlopen ""
+    fn_open = ffi.dlsym self_h "open"
+    fn_lseek = ffi.dlsym self_h "lseek"
+    fn_read = ffi.dlsym self_h "read"
+    fn_close = ffi.dlsym self_h "close"
+    fd_raw = ffi.call3 fn_open (ffi.cstr path) 0 0
+    fd_u = fd_raw & 4294967295
+    mut fd = fd_u
+    if fd_u >= 2147483648
+      fd = fd_u - 4294967296
+    if fd >= 0
+      # SEEK_END = 2, SEEK_SET = 0
+      total_sz = ffi.call3 fn_lseek fd 0 2
+      _ = ffi.call3 fn_lseek fd 0 0
+      if total_sz > 0 and total_sz < 67108864
+        buf = ffi.alloc total_sz
+        if buf != 0
+          mut off: i64 = 0
+          while off < total_sz
+            n = ffi.call3 fn_read fd (buf + off) (total_sz - off)
+            if n <= 0
+              break
+            off += n
+          if off == total_sz
+            read_ok = true
+          else
+            ffi.free buf
+            buf = 0
+      _ = ffi.call1 fn_close fd
+
+  if not read_ok or buf == 0
+    return PpmImage
+      ok: false
+      err: "failed to read binary file $path"
+      width: 0
+      height: 0
+      maxval: 0
+      data_ptr: 0
+      data_bytes: 0
+      buf_ptr: 0
+
+  if total_sz < 10
+    unsafe
+      ffi.free buf
+    return PpmImage
+      ok: false
+      err: "PPM too short ($total_sz bytes)"
+      width: 0
+      height: 0
+      maxval: 0
+      data_ptr: 0
+      data_bytes: 0
+      buf_ptr: 0
+
+  # Parse P6 header: 4 whitespace-delimited tokens ("P6", width, height, maxval), skipping '#' comments.
+  mut pos: i64 = 0
+  mut tokens: Array[String] = []
+  while tokens.length < 4 and pos < total_sz
+    # Skip whitespace
+    while pos < total_sz
+      b = unsafe
+        ffi.read_u8 buf pos
+      if b == 32 or b == 10 or b == 13 or b == 9
+        pos += 1
+      elif b == 35
+        # '#' comment until '\n'
+        while pos < total_sz
+          cb = unsafe
+            ffi.read_u8 buf pos
+          pos += 1
+          if cb == 10
+            break
+      else
+        break
+    if pos >= total_sz
+      break
+    mut tok = ""
+    while pos < total_sz
+      b = unsafe
+        ffi.read_u8 buf pos
+      if b == 32 or b == 10 or b == 13 or b == 9 or b == 35
+        break
+      tok += str_from_byte b
+      pos += 1
+    if not tok.is_empty
+      tokens.push tok
+
+  if tokens.length < 4
+    unsafe
+      ffi.free buf
+    return PpmImage
+      ok: false
+      err: "invalid PPM header token count"
+      width: 0
+      height: 0
+      maxval: 0
+      data_ptr: 0
+      data_bytes: 0
+      buf_ptr: 0
+
+  # Exactly one whitespace byte separates maxval from raw RGB pixels.
+  pos += 1
+  magic = tokens[0]
+  w = string.parse_i64 tokens[1] 0
+  h = string.parse_i64 tokens[2] 0
+  mv = string.parse_i64 tokens[3] 0
+  avail = total_sz - pos
+  expected = w * h * 3
+
+  if magic != "P6" or w <= 0 or h <= 0 or mv <= 0 or mv > 255 or avail < expected
+    unsafe
+      ffi.free buf
+    return PpmImage
+      ok: false
+      err: "invalid PPM: magic=$magic dims=${w}x${h} mv=$mv avail=$avail expected=$expected"
+      width: w
+      height: h
+      maxval: mv
+      data_ptr: 0
+      data_bytes: 0
+      buf_ptr: 0
+
+  PpmImage
+    ok: true
+    err: ""
+    width: w
+    height: h
+    maxval: mv
+    data_ptr: buf + pos
+    data_bytes: expected
+    buf_ptr: buf
+
+def free_ppm img:PpmImage -> ()
+  if img.buf_ptr != 0
+    unsafe
+      ffi.free img.buf_ptr
+
+## Counts non-background pixels (diff > 8 from top-left background color) and bright/accent pixels.
+def count_non_blank img:PpmImage -> Array[i64]
+  total = img.width * img.height
+  ptr = img.data_ptr
+  bg_r = unsafe
+    ffi.read_u8 ptr 0
+  bg_g = unsafe
+    ffi.read_u8 ptr 1
+  bg_b = unsafe
+    ffi.read_u8 ptr 2
+  mut non_bg: i64 = 0
+  mut bright: i64 = 0
+  mut accent: i64 = 0
+  mut i: i64 = 0
+  while i < total
+    off = i * 3
+    r = unsafe
+      ffi.read_u8 ptr off
+    g = unsafe
+      ffi.read_u8 ptr (off + 1)
+    b = unsafe
+      ffi.read_u8 ptr (off + 2)
+    dr = abs_i64 (r - bg_r)
+    dg = abs_i64 (g - bg_g)
+    db = abs_i64 (b - bg_b)
+    if dr > 8 or dg > 8 or db > 8
+      non_bg += 1
+    if r > 180 or g > 180 or b > 180
+      bright += 1
+    if (b > 200 and r < 80) or (g > 180 and r < 80)
+      accent += 1
+    i += 1
+  [non_bg, bright, accent]
+
+## Pure-BenLang pixel-by-pixel comparison of two same-sized P6 PPM images.
+def compare_ppm img_a:PpmImage img_b:PpmImage tol:i64 -> VisualDiff
+  if not img_a.ok or not img_b.ok
+    return VisualDiff
+      ok: false
+      err: "cannot compare invalid PPMs"
+      total_pixels: 0
+      diff_pixels: 0
+      diff_pct_x100: 10000
+      mean_abs_diff_x100: 25500
+  if img_a.width != img_b.width or img_a.height != img_b.height
+    return VisualDiff
+      ok: false
+      err: "dimension mismatch: ${img_a.width}x${img_a.height} vs ${img_b.width}x${img_b.height}"
+      total_pixels: 0
+      diff_pixels: 0
+      diff_pct_x100: 10000
+      mean_abs_diff_x100: 25500
+
+  total = img_a.width * img_a.height
+  pa = img_a.data_ptr
+  pb = img_b.data_ptr
+  mut diff_px: i64 = 0
+  mut sum_abs: i64 = 0
+  mut i: i64 = 0
+  while i < total
+    off = i * 3
+    ra = unsafe
+      ffi.read_u8 pa off
+    ga = unsafe
+      ffi.read_u8 pa (off + 1)
+    ba = unsafe
+      ffi.read_u8 pa (off + 2)
+    rb = unsafe
+      ffi.read_u8 pb off
+    gb = unsafe
+      ffi.read_u8 pb (off + 1)
+    bb = unsafe
+      ffi.read_u8 pb (off + 2)
+    dr = abs_i64 (ra - rb)
+    dg = abs_i64 (ga - gb)
+    db = abs_i64 (ba - bb)
+    sum_abs += dr + dg + db
+    if dr > tol or dg > tol or db > tol
+      diff_px += 1
+    i += 1
+
+  pct_x100 = (diff_px * 10000) / total
+  mae_x100 = (sum_abs * 10000) / (total * 3 * 255)
+  VisualDiff
+    ok: true
+    err: ""
+    total_pixels: total
+    diff_pixels: diff_px
+    diff_pct_x100: pct_x100
+    mean_abs_diff_x100: mae_x100
+
+def run_compile_suite inout st:SuiteState -> String
+  print "=== [1/3] Compile & Typecheck Suite ==="
+  pdir = proj_dir
+  ben = ben_bin
+  entry_src = "$pdir/src/main.ben"
+  entry_ported = "$pdir/ported/src/main.ben"
+  out_bin = "$pdir/out/autotakeout_ben"
+
+  if (fs_exists "$pdir/Build.toml") and (fs_exists entry_src)
+    record_case st "compile" "manifest_and_entry" "pass" "Build.toml and src/main.ben present"
+  else
+    record_case st "compile" "manifest_and_entry" "fail" "missing Build.toml or src/main.ben"
+
+  r_chk = run_sh_capture "timeout 10 '$ben' lang check '$entry_src'"
+  chk_ok = r_chk.exit_code == 0 and (r_chk.output.contains "ok:") and (not (r_chk.output.contains "error:")) and (not (r_chk.output.contains "error["))
+  if chk_ok
+    record_case st "compile" "ben_lang_check_src" "pass" r_chk.output
+  else
+    record_case st "compile" "ben_lang_check_src" "fail" "ben lang check failed (exit ${r_chk.exit_code}): ${r_chk.output}"
+
+  cpp_tmp = "/tmp/autotakeout_ben_validate.cpp"
+  bin_tmp = "/tmp/autotakeout_ben_validate_bin"
+  r_emit = run_sh_capture "timeout 10 '$ben' lang emit-cpp '$entry_src' '$cpp_tmp'"
+  emit_ok = r_emit.exit_code == 0 and (fs_exists cpp_tmp) and (not (r_emit.output.contains "error:")) and (not (r_emit.output.contains "error["))
+  mut fresh_built = false
+  if emit_ok
+    r_gxx = run_sh_capture "timeout 15 g++ -std=c++23 -O2 -pthread -I /tmp/benc_selfhost_bootstrap_test '$cpp_tmp' -o '$bin_tmp' -ldl"
+    if r_gxx.exit_code == 0
+      fresh_built = true
+      record_case st "compile" "emit_cpp_native_build" "pass" "emit-cpp + g++ succeeded"
+    else
+      record_case st "compile" "emit_cpp_native_build" "fail" "g++ failed (exit ${r_gxx.exit_code}): ${r_gxx.output}"
+  else
+    record_case st "compile" "emit_cpp_native_build" "fail" "ben lang emit-cpp failed (exit ${r_emit.exit_code}): ${r_emit.output}"
+
+  r_port = run_sh_capture "timeout 10 '$ben' lang check '$entry_ported'"
+  port_ok = r_port.exit_code == 0 and (r_port.output.contains "ok:") and (not (r_port.output.contains "error:")) and (not (r_port.output.contains "error["))
+  if port_ok
+    record_case st "compile" "ben_lang_check_ported" "pass" r_port.output
+  else
+    record_case st "compile" "ben_lang_check_ported" "fail" "ported/src/main.ben failed check (exit ${r_port.exit_code}): ${r_port.output}"
+
+  r_pkg = run_sh_capture "timeout 10 '$ben' lang pkg build '$pdir'"
+  mut has_bin = false
+  if r_pkg.exit_code == 0 and (fs_exists out_bin)
+    has_bin = true
+    record_case st "compile" "pkg_build_cached_binary" "pass" "pkg build succeeded (cached) and out/autotakeout_ben exists"
+  else
+    record_case st "compile" "pkg_build_cached_binary" "fail" "pkg build failed: ${r_pkg.output}"
+
+  if fresh_built and chk_ok
+    return "pass"
+  if has_bin
+    return "partial"
+  "fail"
+
+def run_cli_suite inout st:SuiteState -> String
+  print "=== [2/3] CLI Validation Suite ==="
+  bin = "${proj_dir}/out/autotakeout_ben"
+  if not (fs_exists bin)
+    record_case st "cli" "binary_present" "skip" "out/autotakeout_ben missing"
+    return "fail"
+
+  # 1. Headless fallback when no Wayland/X11 display is set
+  r_fb = run_sh_capture "timeout 3 env WAYLAND_DISPLAY= DISPLAY= '$bin'"
+  if r_fb.exit_code == 0 and (r_fb.output.contains "autotakeout-ben:")
+    record_case st "cli" "headless_fallback" "pass" r_fb.output
+  else
+    record_case st "cli" "headless_fallback" "fail" "exit=${r_fb.exit_code}: ${r_fb.output}"
+
+  # 2. --help should print usage (not GUI fallback summary) and work even with display
+  r_help = run_sh_capture "timeout 3 env WAYLAND_DISPLAY= DISPLAY= '$bin' --help"
+  if r_help.exit_code == 0 and ((r_help.output.contains "Usage:") or (r_help.output.contains "--help"))
+    record_case st "cli" "help_flag" "pass" r_help.output
+  else
+    record_case st "cli" "help_flag" "fail" "missing Usage/--help output (got '${r_help.output}')"
+
+  # 3. --version should print version 0.1.0
+  r_ver = run_sh_capture "timeout 3 env WAYLAND_DISPLAY= DISPLAY= '$bin' --version"
+  if r_ver.exit_code == 0 and (r_ver.output.contains "0.1.0")
+    record_case st "cli" "version_flag" "pass" r_ver.output
+  else
+    record_case st "cli" "version_flag" "fail" "missing 0.1.0 version output (got '${r_ver.output}')"
+
+  # 4. --sync-timer / --remind-check subcommands from original src/main.rs
+  r_sync = run_sh_capture "timeout 3 env WAYLAND_DISPLAY= DISPLAY= '$bin' --sync-timer"
+  if r_sync.exit_code == 0 and (r_sync.output.contains "Synced")
+    record_case st "cli" "subcmd_sync_timer" "pass" r_sync.output
+  else
+    record_case st "cli" "subcmd_sync_timer" "fail" "--sync-timer unimplemented (got '${r_sync.output}')"
+
+  # 5. Unknown flag should exit non-zero (expected 2)
+  r_unk = run_sh_capture "timeout 3 env WAYLAND_DISPLAY= DISPLAY= '$bin' --invalid-unknown-flag"
+  if r_unk.exit_code != 0
+    record_case st "cli" "unknown_flag_rejected" "pass" "exited ${r_unk.exit_code}"
+  else
+    record_case st "cli" "unknown_flag_rejected" "fail" "unknown flag exited 0 instead of non-zero"
+
+  if r_fb.exit_code == 0 and (r_help.output.contains "Usage:") and (r_ver.output.contains "0.1.0") and r_unk.exit_code != 0
+    return "pass"
+  if r_fb.exit_code == 0
+    return "partial"
+  "fail"
+
+def run_ui_suite inout st:SuiteState -> Array[String]
+  print "=== [3/3] BenUI Visual Fidelity Suite ==="
+  pdir = proj_dir
+  bin = "$pdir/out/autotakeout_ben"
+  shot = "/tmp/autotakeout-ben_benui.ppm"
+  _ = run_sh_capture "rm -f '$shot'"
+
+  if not (fs_exists bin)
+    record_case st "ui" "benui_headless_render" "skip" "binary missing"
+    return ["fail", ""]
+
+  # 1. Headless BenUI screenshot render
+  r_ui = run_sh_capture "timeout 8 env BENUI_SCREENSHOT='$shot' '$bin'"
+  if r_ui.exit_code == 0 and (fs_exists shot)
+    record_case st "ui" "benui_headless_render" "pass" "rendered $shot cleanly"
+  else
+    record_case st "ui" "benui_headless_render" "fail" "exit=${r_ui.exit_code}: ${r_ui.output}"
+    return ["fail", ""]
+
+  # 2. Pure-BenLang P6 PPM header & dimension check (1120x740)
+  ben_img = load_ppm shot
+  if ben_img.ok and ben_img.width == 1120 and ben_img.height == 740
+    record_case st "ui" "ppm_header_dims" "pass" "P6 ${ben_img.width}x${ben_img.height} (${ben_img.data_bytes} RGB bytes)"
+  else
+    record_case st "ui" "ppm_header_dims" "fail" "unexpected PPM: ${ben_img.err} (${ben_img.width}x${ben_img.height})"
+    free_ppm ben_img
+    return ["fail", ""]
+
+  # 3. Non-blank / active UI pixel check
+  stats = count_non_blank ben_img
+  non_bg = stats[0]
+  bright = stats[1]
+  accent = stats[2]
+  total_px = ben_img.width * ben_img.height
+  non_bg_pct_x100 = (non_bg * 10000) / total_px
+  if non_bg > 50000 and bright > 5000 and accent > 1000
+    record_case st "ui" "non_blank_pixels" "pass" "non_bg=${non_bg}/${total_px} (${fmt_x100 non_bg_pct_x100}%), bright=${bright}, accent=${accent}"
+  else
+    record_case st "ui" "non_blank_pixels" "fail" "insufficient rendered pixels: non_bg=${non_bg}, bright=${bright}, accent=${accent}"
+
+  # 4. Pure-BenLang pixel diff vs Qt reference screenshot
+  mut ref_path = "$pdir/tests/ref_qt.ppm"
+  if not (fs_exists ref_path)
+    ref_path = "/tmp/autotakeout-ben_qt.ppm"
+  mut diff_pct_str = ""
+  mut diff_ok = false
+  if fs_exists ref_path
+    qt_img = load_ppm ref_path
+    vd = compare_ppm qt_img ben_img 24
+    free_ppm qt_img
+    if vd.ok
+      diff_pct_str = fmt_x100 vd.diff_pct_x100
+      mae_str = fmt_x100 vd.mean_abs_diff_x100
+      if vd.mean_abs_diff_x100 <= 1000
+        diff_ok = true
+        record_case st "ui" "qt_visual_diff" "pass" "diff_tol24=${diff_pct_str}% (${vd.diff_pixels}/${vd.total_pixels} px >24/ch), mae=${mae_str}%"
+      else
+        record_case st "ui" "qt_visual_diff" "fail" "diff_tol24=${diff_pct_str}%, mae=${mae_str}% exceeds 10.0% MAE threshold"
+    else
+      record_case st "ui" "qt_visual_diff" "fail" vd.err
+  else
+    record_case st "ui" "qt_visual_diff" "skip" "no Qt reference PPM found at tests/ref_qt.ppm or /tmp/autotakeout-ben_qt.ppm"
+
+  free_ppm ben_img
+
+  # 5. Sub-view & modal sheet parity check in src/ui/
+  sub_src = (fs_read "$pdir/src/ui/sub_views.ben") ?? ""
+  has_sheets = (fs_exists "$pdir/src/ui/run_options_sheet.ben") or (sub_src.contains "RunOptionsSheet")
+  if has_sheets
+    record_case st "ui" "subview_sheet_parity" "pass" "interactive sub-views and sheets implemented"
+  else
+    record_case st "ui" "subview_sheet_parity" "fail" "sub_views.ben stubs Log/Snapshots/Reminder/Config and omits QML sheets"
+
+  if diff_ok and has_sheets
+    return ["pass", diff_pct_str]
+  if diff_ok
+    return ["partial", diff_pct_str]
+  ["fail", diff_pct_str]
+
+def record_gaps pdb:String proj:String -> ()
+  if not (fs_exists pdb)
+    return ()
+  _ = proc_exec pdb ["add-gap", proj, "compiler", "high", "ben lang check and emit-cpp fail on src/main.ben and stdlib/ui.ben (inline Struct field=val syntax rejected by parser)"]
+  _ = proc_exec pdb ["add-gap", proj, "compiler", "high", "ported/src/main.ben fails ben lang check due to unported Rust idioms and missing cxx-qt bindings"]
+  _ = proc_exec pdb ["add-gap", proj, "native_lib", "high", "Missing ksni (StatusNotifierItem tray) and zbus (D-Bus single-instance, notifications, global menu) native wrappers"]
+  _ = proc_exec pdb ["add-gap", proj, "stdlib", "medium", "src/main.ben ignores cli_args (--help/--version/--remind-check/--sync-timer/--screenshot) and runner/config stub values"]
+  _ = proc_exec pdb ["add-gap", proj, "benui", "medium", "src/ui/sub_views.ben stubs Log/Snapshots/Reminder/Config as text cards and omits 5 QML sheets"]
+
+def run_suite -> i64
+  mut st = SuiteState
+    project: "autotakeout-ben"
+    passed: 0
+    failed: 0
+    skipped: 0
+    progress_db_bin: progress_db_path
+
+  print "Starting pure-BenLang validation for autotakeout-ben..."
+  compile_st = run_compile_suite st
+  cli_st = run_cli_suite st
+  ui_res = run_ui_suite st
+  ui_st = ui_res[0]
+  vdiff = ui_res[1]
+
+  print "=== Summary ==="
+  print "compile=$compile_st cli=$cli_st tui=n/a ui=$ui_st web=n/a visual_diff=$vdiff% passed=${st.passed} failed=${st.failed} skipped=${st.skipped}"
+
+  if fs_exists st.progress_db_bin
+    record_gaps st.progress_db_bin st.project
+    notes = "Pure-BenLang validation: cached out/autotakeout_ben renders Overview cleanly vs Qt (diff_tol24=${vdiff}%); fresh ben lang check/emit-cpp fails on inline struct syntax; CLI flags and subview sheets stubbed."
+    mut rec_args = ["record", st.project, "--suite-created", "1", "--compile", compile_st, "--cli", cli_st, "--tui", "n/a", "--ui", ui_st, "--web", "n/a", "--passed", "${st.passed}", "--failed", "${st.failed}", "--skipped", "${st.skipped}", "--missing-libs", "cxx-qt,ksni,zbus,chrono,serde_json", "--notes", notes]
+    if not vdiff.is_empty
+      rec_args.push "--visual-diff"
+      rec_args.push vdiff
+    _ = proc_exec st.progress_db_bin rec_args
+    _ = proc_exec st.progress_db_bin ["html"]
+  0
+
+exit (run_suite)

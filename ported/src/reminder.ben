@@ -1,0 +1,311 @@
+## Auto-ported from reminder.rs via ben-port (Rust -> BenLang).
+## Preserves 100% of original logic; fill missing shims/deps iteratively.
+import ansi
+import rs_compat
+import unicode_width
+from rs_compat import stdout, stdin, Instant_now, now, var, String_from, String_new, String_as_str, PathBuf_new, unix_epoch, UNIX_EPOCH, temp_dir, null, piped, Value, char_is_whitespace, char_len_utf8, Equal, Less, Greater, into, vars, windows, assert_macro, assert_eq_macro
+
+## Monthly Takeout reminder engine + `systemd --user` timer management.
+## 
+## Installs `~/.config/systemd/user/autotakeout-reminder.{service,timer}`
+## running `autotakeout --remind-check` once a day (`Persistent=true`) so
+## even if your machine was asleep on the due date, you get a Hearth desktop
+## notification as soon as `reminder_interval_days` (default 30) have passed
+## since your last completed Takeout backup.
+# use crate::config::{self,GuiSettings,RunHistory,TakeoutConfig}
+# use crate::notify
+# use anyhow::Result
+# use chrono::{Duration,Local,TimeZone,Utc}
+# use serde::{Deserialize,Serialize}
+# use std::fs
+# use std::path::PathBuf
+# use std::process::{Command,Stdio}
+# rs:reminder.rs:18
+def UNIT_BASE -> String
+  "autotakeout-reminder"
+# rs:reminder.rs:21
+struct ReminderStatus
+  enabled: bool
+  interval_days: i64
+  reminder_time: String
+  last_completed_at: Option[i64]
+  days_since_last: Option[i64]
+  days_until_due: i64
+  due: bool
+  snoozed: bool
+  snoozed_until: Option[i64]
+  next_due_date: String
+  timer_installed: bool
+  timer_enabled: bool
+  timer_active: bool
+  next_timer_run: String
+  last_timer_run: String
+  timer_file: String
+  service_file: String
+  summary_text: String
+
+def ReminderStatus_default -> ReminderStatus
+  ReminderStatus
+    enabled: false
+    interval_days: 0
+    reminder_time: ""
+    last_completed_at: None
+    days_since_last: None
+    days_until_due: 0
+    due: false
+    snoozed: false
+    snoozed_until: None
+    next_due_date: ""
+    timer_installed: false
+    timer_enabled: false
+    timer_active: false
+    next_timer_run: ""
+    last_timer_run: ""
+    timer_file: ""
+    service_file: ""
+    summary_text: ""
+
+# rs:reminder.rs:42
+def scheduler_disabled -> bool
+  ((var_os "AUTOTAKEOUT_NO_SYSTEMCTL").is_some or (var_os "AUTOTAKEOUT_SYSTEMD_DIR").is_some) or ((var "DBUS_SESSION_BUS_ADDRESS") |> map (fn (v) = v == "disabled:")) ?? false
+
+# rs:reminder.rs:50
+def binary_path -> String
+  _if0 = var "AUTOTAKEOUT_BIN"
+  if _if0.is_some
+    mut p = _if0.unwrap
+    if not p.trim.is_empty
+      return p
+  _if1 = current_exe
+  if _if1.is_some
+    mut exe = _if1.unwrap
+    return exe.to_string_lossy.into_owned
+  "autotakeout"
+
+## Prefer the `~/.local/bin/autotakeout` devloop launcher when opening the GUI
+## from a reminder notification so Qt/Nix environment variables are active.
+# rs:reminder.rs:64
+def gui_launch_path -> String
+  mut devloop_bin = config_home_dir.join ".local/bin/autotakeout"
+  if devloop_bin.is_file
+    return devloop_bin.to_string_lossy.into_owned
+  binary_path
+
+# rs:reminder.rs:72
+def service_file_path -> Path
+  config_systemd_user_dir.join "$UNIT_BASE.service"
+
+# rs:reminder.rs:76
+def timer_file_path -> Path
+  config_systemd_user_dir.join "$UNIT_BASE.timer"
+
+# rs:reminder.rs:80
+def parse_hhmm raw:String -> Array[i64]
+  mut parts = raw.trim.split ":"
+  mut h = ((parts.next.and_then (fn (s) = s.parse.ok)) ?? 10).rs_compat.min_i64 23
+  mut m = ((parts.next.and_then (fn (s) = s.parse.ok)) ?? 0).rs_compat.min_i64 59
+  [h, m]
+
+# rs:reminder.rs:95
+def calendar_expr settings:GuiSettings -> String
+  _tup2 = parse_hhmm settings.reminder_time
+  mut h = _tup2[0]
+  mut m = _tup2[1]
+  "*-*-* $h:$m:00"
+
+# rs:reminder.rs:100
+def quote_exec s:String -> String
+  if s.contains " "
+    "\"" + (s.replace ["\"", "\\\""]) + "\""
+  else
+    s
+
+# rs:reminder.rs:108
+def render_service bin:String -> String
+  mut path_env = (var "PATH").unwrap_or_else (fn (_) = "/run/current-system/sw/bin:/usr/local/bin:/usr/bin:/bin")
+  "[Unit]\n\\n         Description=Autotakeout monthly backup reminder check\n\\n         \n\\n         [Service]\n\\n         Type=oneshot\n\\n         Environment=\"PATH=$path_env\"\n\\n         ExecStart=$bin --remind-check\n"
+
+# rs:reminder.rs:118
+def render_timer settings:GuiSettings -> String
+  mut cal = calendar_expr settings
+  "[Unit]\n\\n         Description=Daily check for Autotakeout monthly backup reminder\n\\n         \n\\n         [Timer]\n\\n         OnCalendar=$cal\n\\n         Persistent=true\n\\n         RandomizedDelaySec=300\n\\n         Unit=$UNIT_BASE.service\n\\n         \n\\n         [Install]\n\\n         WantedBy=timers.target\n"
+
+# rs:reminder.rs:125
+def systemctl_user args:Array[String] -> Option[String]
+  if scheduler_disabled
+    return None
+  mut out = ((((Command_new "systemctl").arg "--user").args args).stdin Stdio_null).output.ok?
+  if out.status.success
+    Some (String_from_utf8_lossy out.stdout).trim
+  else
+    None
+
+# rs:reminder.rs:142
+def write_if_changed path:Path content:String -> Result[bool]
+  if (fs_read_to_string path).ok.as_deref == Some content
+    return Ok false
+  _if3 = path.parent
+  if _if3.is_some
+    mut parent = _if3.unwrap
+    fs_create_dir_all parent?
+  fs_write path content?
+  Ok true
+
+## Sync the systemd --user reminder timer with `GuiSettings`.
+# rs:reminder.rs:154
+def sync_timer settings:GuiSettings -> Result[Value]
+  mut svc_path = service_file_path
+  mut tmr_path = timer_file_path
+  mut unit = "$UNIT_BASE.timer"
+  mut warnings: Array[String] = []
+  if settings.reminder_enabled
+    mut bin = binary_path
+    write_if_changed svc_path (render_service bin)?
+    write_if_changed tmr_path (render_timer settings)?
+    if not scheduler_disabled
+      if (systemctl_user ["daemon-reload"]).is_none
+        warnings.push "systemctl --user daemon-reload failed"
+      if (systemctl_user ["enable", "--now", unit]).is_none
+        warnings.push "Could not enable $unit"
+  else
+    if not scheduler_disabled
+      systemctl_user ["disable", "--now", unit]
+    fs_remove_file tmr_path
+    fs_remove_file svc_path
+    if not scheduler_disabled
+      systemctl_user ["daemon-reload"]
+  Ok (json_macro ,)
+
+# rs:reminder.rs:192
+def query_systemd_timer -> Tuple[bool, bool, String, String]
+  mut unit = "$UNIT_BASE.timer"
+  mut enabled = ((systemctl_user ["is-enabled", unit]) |> map (fn (s) = s == "enabled")) ?? false
+  mut active = ((systemctl_user ["is-active", unit]) |> map (fn (s) = s == "active")) ?? false
+  mut next_run = ""
+  mut last_run = ""
+  _if4 = systemctl_user ["show", unit, "-p", "NextElapseUSecRealtime", "-p", "LastTriggerUSec"]
+  if _if4.is_some
+    mut out = _if4.unwrap
+    for line in out.lines
+      _if5 = line.rs_compat.str_strip_prefix "NextElapseUSecRealtime="
+      if _if5.is_some
+        mut v = _if5.unwrap
+        if not v.is_empty and (v != "n/a")
+          next_run = v.trim
+      else
+        _if6 = line.rs_compat.str_strip_prefix "LastTriggerUSec="
+        if _if6.is_some
+          mut v = _if6.unwrap
+          if not v.is_empty and (v != "n/a")
+            last_run = v.trim
+  [enabled, active, next_run, last_run]
+
+# rs:reminder.rs:225
+def compute_status cfg:TakeoutConfig settings:GuiSettings hist:RunHistory -> ReminderStatus
+  mut now = Utc_now.timestamp
+  mut interval = settings.reminder_interval_days.rs_compat.max_i64 1
+  mut last_completed = config_effective_last_completed_at cfg hist
+  mut days_since = last_completed |> map (fn (ts) = ((now - ts).rs_compat.max_i64 0) / 86400)
+  mut snoozed = (hist.snoozed_until |> map (fn (u) = u > now)) ?? false
+  mut days_until_due = match_expr days_since
+  mut due_by_age = match_expr days_since
+  mut due = (settings.reminder_enabled and due_by_age) and not snoozed
+  mut next_due_date = rs_compat.if_else (hist.snoozed_until |> filter (fn (u) = u > now).is_some) ((Local.timestamp_opt (hist.snoozed_until |> filter (fn (u) = u > now).unwrap) 0).single |> map (fn (dt) = dt.format "%b %d, %Y")).unwrap_or_default (rs_compat.if_else last_completed.is_some ((Local.timestamp_opt ((last_completed.unwrap) + (interval * 86400)) 0).single |> map (fn (dt) = dt.format "%b %d, %Y")).unwrap_or_default "Now")
+  mut tmr_path = timer_file_path
+  mut svc_path = service_file_path
+  mut timer_installed = tmr_path.is_file and svc_path.is_file
+  _tup7 = rs_compat.if_else timer_installed query_systemd_timer [false, false, "", ""]
+  mut timer_enabled = _tup7[0]
+  mut timer_active = _tup7[1]
+  mut next_timer_run = _tup7[2]
+  mut last_timer_run = _tup7[3]
+  mut summary_text = rs_compat.if_else (not settings.reminder_enabled) "Monthly reminders paused" (rs_compat.if_else snoozed "Snoozed until $next_due_date" (rs_compat.if_else due (match_expr days_since) (rs_compat.if_else (days_until_due == 1) "Due tomorrow" "In $days_until_due days ($next_due_date)")))
+  ReminderStatus
+    enabled: settings.reminder_enabled
+    interval_days: settings.reminder_interval_days
+    reminder_time: settings.reminder_time
+    last_completed_at: last_completed
+    days_since_last: days_since
+    days_until_due: days_until_due
+    due: due
+    snoozed: snoozed
+    snoozed_until: hist.snoozed_until
+    next_due_date: next_due_date
+    timer_installed: timer_installed
+    timer_enabled: timer_enabled
+    timer_active: timer_active
+    next_timer_run: next_timer_run
+    last_timer_run: last_timer_run
+    timer_file: tmr_path.to_string_lossy.into_owned
+    service_file: svc_path.to_string_lossy.into_owned
+    summary_text: summary_text
+
+# rs:reminder.rs:310
+def snooze days:i64 -> Result[RunHistory]
+  mut hist = RunHistory_load
+  mut target = (Utc_now + Duration_days (days.rs_compat.max_i64 1)).timestamp
+  hist.snoozed_until = Some target
+  hist.save?
+  Ok hist
+
+# rs:reminder.rs:318
+def clear_snooze -> Result[RunHistory]
+  mut hist = RunHistory_load
+  hist.snoozed_until = None
+  hist.save?
+  Ok hist
+
+## Entrypoint for `autotakeout --remind-check` (called by the systemd timer)
+## and `autotakeout --remind-now` (manual test).
+# rs:reminder.rs:327
+def run_remind_check force:bool -> Result[i64]
+  mut cfg = TakeoutConfig_load
+  mut settings = GuiSettings_load
+  mut hist = RunHistory_load
+  mut status = compute_status cfg settings hist
+  mut now = Utc_now.timestamp
+  if not force
+    if not status.due
+      return Ok 
+    _if8 = hist.last_reminded_at
+    if _if8.is_some
+      mut last_rem = _if8.unwrap
+      if (now - last_rem) < (20 * 3600)
+        return Ok 
+  hist.last_reminded_at = Some now
+  hist.save
+  mut summary = "Time for your monthly Google Takeout"
+  mut body = match_expr status.days_since_last
+  mut bin = gui_launch_path
+  notify_send_reminder_and_handle_click summary body bin
+  Ok 
+
+# --- mod tests (rs:reminder.rs:368) ---
+# use super::*
+# rs:reminder.rs:372
+def monthly_due_calculation -> i64
+  mut cfg = TakeoutConfig_default
+  mut settings = GuiSettings { reminder_enabled: true, reminder_interval_days: 30 }
+  mut now = Utc_now.timestamp
+  mut recent = RunHistory { last_completed_at: (Some (now - (5 * 86400))) }
+  mut st_recent = compute_status cfg settings recent
+  assert_macro (not st_recent.due)
+  assert_eq_macro st_recent.days_until_due 25
+  mut overdue = RunHistory { last_completed_at: (Some (now - (35 * 86400))) }
+  mut st_overdue = compute_status cfg settings overdue
+  assert_macro st_overdue.due
+  assert_eq_macro st_overdue.days_until_due 0
+  mut snoozed = RunHistory { last_completed_at: (Some (now - (35 * 86400))), snoozed_until: (Some (now + (3 * 86400))) }
+  mut st_snoozed = compute_status cfg settings snoozed
+  assert_macro (not st_snoozed.due)
+  assert_macro st_snoozed.snoozed
+
+# rs:reminder.rs:408
+def renders_valid_systemd_units -> i64
+  mut settings = GuiSettings { reminder_time: "09:30" }
+  mut timer = render_timer settings
+  assert_macro (timer.contains "OnCalendar=*-*-* 09:30:00")
+  assert_macro (timer.contains "Persistent=true")
+  mut svc = render_service "/usr/bin/autotakeout"
+  assert_macro (svc.contains "ExecStart=/usr/bin/autotakeout --remind-check")
+

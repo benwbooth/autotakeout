@@ -1,0 +1,84 @@
+## Direct 1-to-1 port of autotakeout/qml/Theme.qml
+import ui
+
+struct AutotakeoutTheme
+  dark: bool
+  bg: Color
+  sidebar_bg: Color
+  header_bg: Color
+  card_bg: Color
+  card_border: Color
+  divider: Color
+  accent: Color
+  green: Color
+  warn: Color
+  danger: Color
+  fg: Color
+  fg_muted: Color
+  fg_dim: Color
+  glass_bg: Color
+  glass_border: Color
+  term_bg: Color
+  field_bg: Color
+
+def autotakeout_theme_dark -> AutotakeoutTheme
+  AutotakeoutTheme {
+    dark: true,
+    bg: ui.rgb 28 29 31,
+    sidebar_bg: ui.rgb 39 41 44,
+    header_bg: ui.rgb 28 29 31,
+    card_bg: ui.rgb 39 40 43,
+    card_border: ui.rgb 56 58 62,
+    divider: ui.rgb 52 54 58,
+    accent: ui.rgb 10 132 255,
+    green: ui.rgb 48 209 88,
+    warn: ui.rgb 255 159 10,
+    danger: ui.rgb 255 69 58,
+    fg: ui.rgb 242 242 246,
+    fg_muted: ui.rgb 152 156 164,
+    fg_dim: ui.rgb 115 118 126,
+    glass_bg: ui.rgba 34 36 42 246,
+    glass_border: ui.rgba 255 255 255 44,
+    term_bg: ui.rgb 21 21 23,
+    field_bg: ui.rgb 30 31 34
+  }
+
+def autotakeout_theme_light -> AutotakeoutTheme
+  AutotakeoutTheme {
+    dark: false,
+    bg: ui.rgb 245 245 247,
+    sidebar_bg: ui.rgb 235 236 240,
+    header_bg: ui.rgb 245 245 247,
+    card_bg: ui.rgb 255 255 255,
+    card_border: ui.rgb 216 218 224,
+    divider: ui.rgb 222 224 229,
+    accent: ui.rgb 10 132 255,
+    green: ui.rgb 40 180 78,
+    warn: ui.rgb 218 130 0,
+    danger: ui.rgb 224 52 44,
+    fg: ui.rgb 24 25 28,
+    fg_muted: ui.rgb 98 102 110,
+    fg_dim: ui.rgb 136 140 148,
+    glass_bg: ui.rgba 248 249 252 246,
+    glass_border: ui.rgba 0 0 0 28,
+    term_bg: ui.rgb 245 245 247,
+    field_bg: ui.rgb 255 255 255
+  }
+
+def theme_for_appearance app:String -> AutotakeoutTheme
+  if app == "light"
+    return autotakeout_theme_light
+  autotakeout_theme_dark
+
+def to_ui_theme th:AutotakeoutTheme -> ui.Theme
+  mut base = ui.hearth_dark
+  if not th.dark
+    base = ui.hearth_light
+  base.bg = th.bg
+  base.panel = th.sidebar_bg
+  base.surface = th.card_bg
+  base.border = th.card_border
+  base.text = th.fg
+  base.muted = th.fg_muted
+  base.accent = th.accent
+  base

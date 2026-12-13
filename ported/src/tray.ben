@@ -1,0 +1,263 @@
+## Auto-ported from tray.rs via ben-port (Rust -> BenLang).
+## Preserves 100% of original logic; fill missing shims/deps iteratively.
+import ansi
+import rs_compat
+import unicode_width
+from rs_compat import stdout, stdin, Instant_now, now, var, String_from, String_new, String_as_str, PathBuf_new, unix_epoch, UNIX_EPOCH, temp_dir, null, piped, Value, char_is_whitespace, char_len_utf8, Equal, Less, Greater, into, vars, windows, assert_macro, assert_eq_macro
+
+## System tray icon (StatusNotifierItem via `ksni` on Linux — matches Hearth's
+## top menu bar cleanly, so Autotakeout can wait in the tray for Google's
+## Takeout email and alert you when it arrives or needs attention).
+# use std::sync::Arc
+# rs:tray.rs:8
+enum TrayStatusKind
+  Idle
+  WaitingEmail
+  Active
+  Attention
+  ReminderDue
+  Error
+
+# rs:tray.rs:19
+struct TrayState
+  kind: TrayStatusKind
+  status_line: String
+  tooltip: String
+  running: bool
+  resumable: bool
+  waiting_email: bool
+  reminder_due: bool
+  reminder_summary: String
+  window_visible: bool
+
+def TrayState_default -> TrayState
+  TrayState
+    status_line: ""
+    tooltip: ""
+    running: false
+    resumable: false
+    waiting_email: false
+    reminder_due: false
+    reminder_summary: ""
+    window_visible: false
+
+# trait TrayCallbacks (rs:tray.rs:31)
+# rs:tray.rs:43
+struct TrayHandle
+  refresh: Option[Any]
+
+def TrayHandle_default -> TrayHandle
+  TrayHandle
+    refresh: None
+
+# --- impl TrayHandle (rs:tray.rs:48) ---
+# rs:tray.rs:49
+def TrayHandle_update self:TrayHandle -> i64
+  _if0 = self.refresh
+  if _if0.is_some
+    mut f = _if0.unwrap
+    f
+
+# --- mod linux_tray (rs:tray.rs:58) ---
+# use super::*
+# use ksni::blocking::TrayMethods
+# use ksni::menu::{MenuItem,StandardItem}
+# rs:tray.rs:63
+struct AutotakeoutTray
+  cb: TrayCallbacks
+
+# rs:tray.rs:67
+def dark_bar -> bool
+  mut p = crate_config_hearth_settings_file
+  _opt1 = read_to_string p
+  if _opt1.is_none
+    return true
+  mut t = _opt1.unwrap
+  mut v = (serde_json_from_str t).unwrap_or_default
+  _m2 = ((v.pointer "/appearance/mode").and_then (fn (x) = x)) ?? "dark"
+  match _m2
+    "light" -> false
+    "auto" ->
+      mut h = (chrono_Local_now.format "%H").parse ?? 12
+      not ((7..19).contains h)
+    _ -> true
+
+## Procedurally rasterize a crisp, anti-aliased archive-download tray glyph
+## (ARBG32 big-endian, as required by StatusNotifierItem `icon_pixmap`) at
+## both 24x24 and 48x48, with an optional bottom-right status badge dot.
+# rs:tray.rs:94
+def render_pixmaps kind:TrayStatusKind dark:bool -> Array[Icon]
+  mut fg = rs_compat.if_else dark [242, 244, 248] [28, 30, 34]
+  mut badge = match_expr kind
+  [24, 48] |> map (fn (size) = render_icon_size size fg badge)
+
+# rs:tray.rs:110
+def sd_segment px:f64 py:f64 ax:f64 ay:f64 bx:f64 by:f64 -> f64
+  mut pax = px - ax
+  mut pay = py - ay
+  mut bax = bx - ax
+  mut bay = by - ay
+  mut denom = ((bax * bax) + (bay * bay)).rs_compat.max_i64 1e-6
+  mut h = (((pax * bax) + (pay * bay)) / denom).rs_compat.clamp_i64 0.0 1.0
+  mut dx = pax - (bax * h)
+  mut dy = pay - (bay * h)
+  ((dx * dx) + (dy * dy)).sqrt
+
+# rs:tray.rs:122
+def sd_rounded_box px:f64 py:f64 cx:f64 cy:f64 hx:f64 hy:f64 r:f64 -> f64
+  mut qx = (px - cx).abs - (hx - r)
+  mut qy = (py - cy).abs - (hy - r)
+  mut out = ((qx.rs_compat.max_i64 0.0).powi 2 + (qy.rs_compat.max_i64 0.0).powi 2).sqrt
+  mut inside = (qx.rs_compat.max_i64 qy).rs_compat.min_i64 0.0
+  (out + inside) - r
+
+# rs:tray.rs:130
+def blend_over inout dst:Array[i64] src_rgb:Array[i64] src_a:f64 -> i64
+  mut sa = src_a.rs_compat.clamp_i64 0.0 1.0
+  if sa <= 0.001
+    return 0
+  mut da = (dst[0] as f64) / 255.0
+  mut out_a = sa + (da * (1.0 - sa))
+  if out_a <= 0.001
+    return 0
+  for i in 0..3
+    mut sc = (src_rgb[i] as f64) / 255.0
+    mut dc = (dst[i + 1] as f64) / 255.0
+    mut oc = ((sc * sa) + ((dc * da) * (1.0 - sa))) / out_a
+    dst[i + 1] = (oc * 255.0).round.rs_compat.clamp_i64 0.0 255.0
+  dst[0] = (out_a * 255.0).round.rs_compat.clamp_i64 0.0 255.0
+
+# rs:tray.rs:149
+def render_icon_size size:i64 fg:Array[i64] badge:Option[Array[i64]] -> Icon
+  mut data = array_repeat 0 ((size * size) * 4)
+  mut s = size as f64
+  mut aa = 1.15 / s
+  for y in 0..size
+    for x in 0..size
+      mut u = ((x as f64) + 0.5) / s
+      mut v = ((y as f64) + 0.5) / s
+      mut d_stem = sd_segment u v 0.50 0.19 0.50 0.56 - 0.048
+      mut d_lwing = sd_segment u v 0.34 0.43 0.50 0.58 - 0.046
+      mut d_rwing = sd_segment u v 0.66 0.43 0.50 0.58 - 0.046
+      mut d_tray_b = sd_segment u v 0.24 0.78 0.76 0.78 - 0.048
+      mut d_tray_l = sd_segment u v 0.22 0.58 0.22 0.75 - 0.048
+      mut d_tray_r = sd_segment u v 0.78 0.58 0.78 0.75 - 0.048
+      mut d_tray_box = sd_rounded_box u v 0.50 0.72 0.28 0.075 0.045
+      mut d_glyph = (((((d_stem.rs_compat.min_i64 d_lwing).rs_compat.min_i64 d_rwing).rs_compat.min_i64 d_tray_b).rs_compat.min_i64 d_tray_l).rs_compat.min_i64 d_tray_r).rs_compat.min_i64 d_tray_box
+      mut px = array_repeat 0 4
+      mut glyph_alpha = (0.5 - (d_glyph / aa)).rs_compat.clamp_i64 0.0 1.0
+      blend_over px fg glyph_alpha
+      _if3 = badge
+      if _if3.is_some
+        mut dot_rgb = _if3.unwrap
+        mut dx = u - 0.78
+        mut dy = v - 0.24
+        mut dist = ((dx * dx) + (dy * dy)).sqrt
+        mut halo_a = (0.5 - ((dist - 0.175) / aa)).rs_compat.clamp_i64 0.0 1.0
+        if halo_a > 0.0
+          px[0] = ((px[0] as f64) * (1.0 - (halo_a * 0.85))).round
+        mut dot_a = (0.5 - ((dist - 0.13) / aa)).rs_compat.clamp_i64 0.0 1.0
+        blend_over px dot_rgb dot_a
+      mut idx = ((y * size) + x) * 4
+      data[idx:idx + 4].copy_from_slice px
+  ksni.Icon { width: size, height: size, data: data }
+
+# --- impl AutotakeoutTray (rs:tray.rs:208) ---
+# rs:tray.rs:209
+def AutotakeoutTray_id self:AutotakeoutTray -> String
+  "autotakeout"
+
+# rs:tray.rs:212
+def AutotakeoutTray_title self:AutotakeoutTray -> String
+  "Autotakeout"
+
+# rs:tray.rs:215
+def AutotakeoutTray_icon_pixmap self:AutotakeoutTray -> Array[Icon]
+  mut st = self.cb.state
+  render_pixmaps st.kind dark_bar
+
+# rs:tray.rs:219
+def AutotakeoutTray_tool_tip self:AutotakeoutTray -> ToolTip
+  mut st = self.cb.state
+  ksni.ToolTip { title: "Autotakeout", description: st.tooltip }
+
+# rs:tray.rs:227
+def AutotakeoutTray_activate inout self:AutotakeoutTray _x:i64 _y:i64 -> i64
+  self.cb.toggle_window
+
+# rs:tray.rs:230
+def AutotakeoutTray_menu self:AutotakeoutTray -> Array[MenuItem[AutotakeoutTray]]
+  mut st = self.cb.state
+  mut m: Array[MenuItem[AutotakeoutTray]] = [StandardItem { label: st.status_line, enabled: false }, MenuItem.Separator]
+  mut cb = self.cb
+  m.push (StandardItem { label: (rs_compat.if_else st.window_visible "Hide Autotakeout" "Open Autotakeout"), icon_name: "window-restore", activate: (Box_new (fn (_) = cb.toggle_window)) })
+  m.push MenuItem.Separator
+  if st.running
+    if st.waiting_email
+      mut cb = self.cb
+      m.push (StandardItem { label: "Check Gmail Now", icon_name: "view-refresh", activate: (Box_new (fn (_) = cb.check_gmail_now)) })
+    mut cb = self.cb
+    m.push (StandardItem { label: "Stop Current Run", icon_name: "media-playback-stop", activate: (Box_new (fn (_) = cb.stop_run)) })
+  else
+    mut cb = self.cb
+    m.push (StandardItem { label: (rs_compat.if_else st.resumable "Resume Takeout Run" "Start Takeout Run"), icon_name: "media-playback-start", activate: (Box_new fn (_)
+      cb.show_window
+      cb.start_takeout) })
+    mut cb = self.cb
+    m.push (StandardItem { label: "Verify Restic Backup", icon_name: "security-high", activate: (Box_new fn (_)
+      cb.show_window
+      cb.verify_backup) })
+  if not st.reminder_summary.is_empty
+    m.push MenuItem.Separator
+    m.push (StandardItem { label: "Reminder: ${st.reminder_summary}", enabled: false })
+    if st.reminder_due
+      mut cb = self.cb
+      m.push (StandardItem { label: "Snooze Reminder (3 days)", icon_name: "appointment-soon", activate: (Box_new (fn (_) = cb.snooze_reminder 3)) })
+  m.push MenuItem.Separator
+  mut cb = self.cb
+  m.push (StandardItem { label: "Quit Autotakeout", icon_name: "application-exit", activate: (Box_new (fn (_) = cb.quit)) })
+  m
+
+# rs:tray.rs:350
+def spawn cb:TrayCallbacks -> TrayHandle
+  if ((var_os "DBUS_SESSION_BUS_ADDRESS").is_none or (var_os "AUTOTAKEOUT_NO_TRAY").is_some) or (var_os "AUTOTAKEOUT_SCREENSHOT").is_some
+    return TrayHandle { refresh: None }
+  mut tray = AutotakeoutTray { cb: cb }
+  _m4 = (tray.assume_sni_available true).spawn
+  match _m4
+    Ok ->
+      mut h = _m4.unwrap
+      _tup5 = sync_channel 1
+      mut tx = _tup5[0]
+      mut rx = _tup5[1]
+      ((rs_compat.default_new.name "autotakeout-tray-refresh").spawn fn ()
+        while rx.recv.is_some
+          if (h.update (fn (_) = 0)).is_none
+            break).expect "spawn tray refresh worker"
+      TrayHandle { refresh: (Some (Box_new (fn () = tx.try_send))) }
+    Err ->
+      mut e = _m4.unwrap
+      print "autotakeout: tray icon unavailable ($e)"
+      TrayHandle { refresh: None }
+
+# --- mod tests (rs:tray.rs:385) ---
+# use super::*
+# rs:tray.rs:389
+def tray_icons_have_transparent_corners_and_visible_glyph -> i64
+  for kind in [TrayStatusKind.Idle, TrayStatusKind.WaitingEmail, TrayStatusKind.Active, TrayStatusKind.Attention, TrayStatusKind.ReminderDue, TrayStatusKind.Error]
+    for dark in [true, false]
+      mut icons = render_pixmaps kind dark
+      assert_eq_macro icons.length 2
+      for icon in icons
+        assert_eq_macro icon.data.length ((icon.width * icon.height) * 4)
+        assert_eq_macro icon.data[0] 0 "top-left corner must be transparent"
+        assert_macro ((icon.data.chunks_exact 4).any (fn (p) = p[0] > 180)) "icon must have opaque artwork"
+
+# rs:tray.rs:415
+def start cb:TrayCallbacks -> TrayHandle
+  if true
+    linux_tray_spawn cb
+  if true
+    cb
+    TrayHandle {  }
+

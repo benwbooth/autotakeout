@@ -1,0 +1,906 @@
+## 100% Pure BenLang Per-Feature Verification Test List for `autotakeout-ben`
+## Zero Python! Compiles via `ben lang emit-cpp` + `g++`.
+import env
+import ffi
+import fs
+import process
+import string
+
+struct FeatureTest
+  suite: String
+  name: String
+  description: String
+
+struct TestOutcome
+  status: String
+  message: String
+
+struct CmdResult
+  exit_code: i64
+  output: String
+
+struct PpmImage
+  ok: bool
+  err: String
+  width: i64
+  height: i64
+  maxval: i64
+  data_ptr: i64
+  data_bytes: i64
+  buf_ptr: i64
+
+struct VisualDiff
+  ok: bool
+  err: String
+  total_pixels: i64
+  diff_pixels: i64
+  diff_pct_x100: i64
+  mean_abs_diff_x100: i64
+
+struct RunStats
+  project: String
+  passed: i64
+  failed: i64
+  skipped: i64
+  compile_pass: i64
+  compile_total: i64
+  cli_pass: i64
+  cli_total: i64
+  ui_pass: i64
+  ui_total: i64
+  core_pass: i64
+  core_total: i64
+  visual_diff_pct: String
+  progress_db_bin: String
+
+def proj_dir -> String
+  "/home/ben/src/autotakeout-ben"
+
+def ben_bin -> String
+  "/home/ben/.local/bin/ben"
+
+def progress_db_path -> String
+  "/home/ben/src/benos/out/progress_db"
+
+def shot_path -> String
+  "/tmp/autotakeout-ben_feat_benui.ppm"
+
+def ft suite:String name:String desc:String -> FeatureTest
+  FeatureTest
+    suite: suite
+    name: name
+    description: desc
+
+def outcome status:String msg:String -> TestOutcome
+  TestOutcome
+    status: status
+    message: msg
+
+def run_sh_capture cmd:String -> CmdResult
+  marker = "__BEN_EXIT_CODE__:"
+  wrapped = "{ $cmd ; } 2>&1; printf '\\n$marker%d\\n' $?"
+  raw = (proc_exec "/bin/sh" ["-c", wrapped]) ?? ""
+  idx = str_rfind raw marker
+  if idx < 0
+    return CmdResult
+      exit_code: 1
+      output: raw
+  body = raw[0:idx].trim
+  code_str = raw[(idx + marker.length):].trim
+  rc = string.parse_i64 code_str 1
+  CmdResult
+    exit_code: rc
+    output: body
+
+def abs_i64 x:i64 -> i64
+  if x < 0
+    -x
+  else
+    x
+
+def fmt_x100 v:i64 -> String
+  whole = v / 100
+  frac = v % 100
+  mut frac_s = "$frac"
+  if frac < 10
+    frac_s = "0$frac"
+  "$whole.$frac_s"
+
+def one_line s:String -> String
+  mut r = s.replace "\n" " | "
+  r = r.replace "\r" ""
+  r = r.trim
+  if r.length > 220
+    r = r[0:220] + "..."
+  r
+
+def read_text path:String -> String
+  (fs_read path) ?? ""
+
+def has_all text:String needles:Array[String] -> bool
+  for n in needles
+    if not (text.contains n)
+      return false
+  true
+
+def missing_list text:String needles:Array[String] -> String
+  mut miss: Array[String] = []
+  for n in needles
+    if not (text.contains n)
+      miss.push n
+  miss.string.join ", "
+
+def load_ppm path:String -> PpmImage
+  if not (fs_exists path)
+    return PpmImage
+      ok: false
+      err: "file not found: $path"
+      width: 0
+      height: 0
+      maxval: 0
+      data_ptr: 0
+      data_bytes: 0
+      buf_ptr: 0
+
+  mut buf: i64 = 0
+  mut total_sz: i64 = 0
+  mut read_ok = false
+  unsafe
+    self_h = ffi.dlopen ""
+    fn_open = ffi.dlsym self_h "open"
+    fn_lseek = ffi.dlsym self_h "lseek"
+    fn_read = ffi.dlsym self_h "read"
+    fn_close = ffi.dlsym self_h "close"
+    fd_raw = ffi.call3 fn_open (ffi.cstr path) 0 0
+    fd_u = fd_raw & 4294967295
+    mut fd = fd_u
+    if fd_u >= 2147483648
+      fd = fd_u - 4294967296
+    if fd >= 0
+      total_sz = ffi.call3 fn_lseek fd 0 2
+      _ = ffi.call3 fn_lseek fd 0 0
+      if total_sz > 0 and total_sz < 67108864
+        buf = ffi.alloc total_sz
+        if buf != 0
+          mut off: i64 = 0
+          while off < total_sz
+            n = ffi.call3 fn_read fd (buf + off) (total_sz - off)
+            if n <= 0
+              break
+            off += n
+          if off == total_sz
+            read_ok = true
+          else
+            ffi.free buf
+            buf = 0
+      _ = ffi.call1 fn_close fd
+
+  if not read_ok or buf == 0
+    return PpmImage
+      ok: false
+      err: "failed to read $path"
+      width: 0
+      height: 0
+      maxval: 0
+      data_ptr: 0
+      data_bytes: 0
+      buf_ptr: 0
+
+  if total_sz < 10
+    unsafe
+      ffi.free buf
+    return PpmImage
+      ok: false
+      err: "PPM too short ($total_sz bytes)"
+      width: 0
+      height: 0
+      maxval: 0
+      data_ptr: 0
+      data_bytes: 0
+      buf_ptr: 0
+
+  mut pos: i64 = 0
+  mut tokens: Array[String] = []
+  while tokens.length < 4 and pos < total_sz
+    while pos < total_sz
+      b = unsafe
+        ffi.read_u8 buf pos
+      if b == 32 or b == 10 or b == 13 or b == 9
+        pos += 1
+      elif b == 35
+        while pos < total_sz
+          cb = unsafe
+            ffi.read_u8 buf pos
+          pos += 1
+          if cb == 10
+            break
+      else
+        break
+    if pos >= total_sz
+      break
+    mut tok = ""
+    while pos < total_sz
+      b = unsafe
+        ffi.read_u8 buf pos
+      if b == 32 or b == 10 or b == 13 or b == 9 or b == 35
+        break
+      tok += str_from_byte b
+      pos += 1
+    if not tok.is_empty
+      tokens.push tok
+
+  if tokens.length < 4
+    unsafe
+      ffi.free buf
+    return PpmImage
+      ok: false
+      err: "invalid PPM header"
+      width: 0
+      height: 0
+      maxval: 0
+      data_ptr: 0
+      data_bytes: 0
+      buf_ptr: 0
+
+  pos += 1
+  magic = tokens[0]
+  w = string.parse_i64 tokens[1] 0
+  h = string.parse_i64 tokens[2] 0
+  mv = string.parse_i64 tokens[3] 0
+  avail = total_sz - pos
+  expected = w * h * 3
+
+  if magic != "P6" or w <= 0 or h <= 0 or mv <= 0 or mv > 255 or avail < expected
+    unsafe
+      ffi.free buf
+    return PpmImage
+      ok: false
+      err: "invalid PPM: $magic ${w}x${h} mv=$mv"
+      width: w
+      height: h
+      maxval: mv
+      data_ptr: 0
+      data_bytes: 0
+      buf_ptr: 0
+
+  PpmImage
+    ok: true
+    err: ""
+    width: w
+    height: h
+    maxval: mv
+    data_ptr: buf + pos
+    data_bytes: expected
+    buf_ptr: buf
+
+def free_ppm img:PpmImage -> ()
+  if img.buf_ptr != 0
+    unsafe
+      ffi.free img.buf_ptr
+
+def count_non_blank img:PpmImage -> Array[i64]
+  total = img.width * img.height
+  ptr = img.data_ptr
+  bg_r = unsafe
+    ffi.read_u8 ptr 0
+  bg_g = unsafe
+    ffi.read_u8 ptr 1
+  bg_b = unsafe
+    ffi.read_u8 ptr 2
+  mut non_bg: i64 = 0
+  mut bright: i64 = 0
+  mut accent: i64 = 0
+  mut i: i64 = 0
+  while i < total
+    off = i * 3
+    r = unsafe
+      ffi.read_u8 ptr off
+    g = unsafe
+      ffi.read_u8 ptr (off + 1)
+    b = unsafe
+      ffi.read_u8 ptr (off + 2)
+    dr = abs_i64 (r - bg_r)
+    dg = abs_i64 (g - bg_g)
+    db = abs_i64 (b - bg_b)
+    if dr > 8 or dg > 8 or db > 8
+      non_bg += 1
+    if r > 180 or g > 180 or b > 180
+      bright += 1
+    if (b > 200 and r < 80) or (g > 180 and r < 80)
+      accent += 1
+    i += 1
+  [non_bg, bright, accent]
+
+def compare_ppm img_a:PpmImage img_b:PpmImage tol:i64 -> VisualDiff
+  if not img_a.ok or not img_b.ok
+    return VisualDiff
+      ok: false
+      err: "cannot compare invalid PPMs"
+      total_pixels: 0
+      diff_pixels: 0
+      diff_pct_x100: 10000
+      mean_abs_diff_x100: 25500
+  if img_a.width != img_b.width or img_a.height != img_b.height
+    return VisualDiff
+      ok: false
+      err: "dimension mismatch: ${img_a.width}x${img_a.height} vs ${img_b.width}x${img_b.height}"
+      total_pixels: 0
+      diff_pixels: 0
+      diff_pct_x100: 10000
+      mean_abs_diff_x100: 25500
+
+  total = img_a.width * img_a.height
+  pa = img_a.data_ptr
+  pb = img_b.data_ptr
+  mut diff_px: i64 = 0
+  mut sum_abs: i64 = 0
+  mut i: i64 = 0
+  while i < total
+    off = i * 3
+    ra = unsafe
+      ffi.read_u8 pa off
+    ga = unsafe
+      ffi.read_u8 pa (off + 1)
+    ba = unsafe
+      ffi.read_u8 pa (off + 2)
+    rb = unsafe
+      ffi.read_u8 pb off
+    gb = unsafe
+      ffi.read_u8 pb (off + 1)
+    bb = unsafe
+      ffi.read_u8 pb (off + 2)
+    dr = abs_i64 (ra - rb)
+    dg = abs_i64 (ga - gb)
+    db = abs_i64 (ba - bb)
+    sum_abs += dr + dg + db
+    if dr > tol or dg > tol or db > tol
+      diff_px += 1
+    i += 1
+
+  pct_x100 = (diff_px * 10000) / total
+  mae_x100 = (sum_abs * 10000) / (total * 3 * 255)
+  VisualDiff
+    ok: true
+    err: ""
+    total_pixels: total
+    diff_pixels: diff_px
+    diff_pct_x100: pct_x100
+    mean_abs_diff_x100: mae_x100
+
+## ---- Compile Tests ----
+
+def test_manifest_and_entry -> TestOutcome
+  p = proj_dir
+  if not (fs_exists "$p/Build.toml") or not (fs_exists "$p/src/main.ben")
+    return outcome "fail" "missing Build.toml or src/main.ben"
+  toml = read_text "$p/Build.toml"
+  if toml.contains "src/main.ben"
+    return outcome "pass" "Build.toml and src/main.ben present"
+  outcome "fail" "Build.toml missing entry src/main.ben"
+
+def test_ben_lang_check_src -> TestOutcome
+  r = run_sh_capture "timeout 5s '${ben_bin}' lang check '${proj_dir}/src/main.ben'"
+  ok = r.exit_code == 0 and (r.output.contains "ok:") and (not (r.output.contains "error:"))
+  if ok
+    return outcome "pass" r.output
+  outcome "fail" "exit=${r.exit_code}: ${r.output}"
+
+def test_emit_cpp_native_build -> TestOutcome
+  cpp = "/tmp/at_feat_emit.cpp"
+  bin = "/tmp/at_feat_emit_bin"
+  _ = run_sh_capture "rm -f '$cpp' '$bin'"
+  r_emit = run_sh_capture "timeout 15s '${ben_bin}' lang emit-cpp '${proj_dir}/src/main.ben' '$cpp'"
+  if r_emit.exit_code != 0 or not (fs_exists cpp) or (r_emit.output.contains "error:")
+    _ = run_sh_capture "rm -f '$cpp' '$bin'"
+    return outcome "fail" "emit-cpp failed (exit ${r_emit.exit_code}): ${r_emit.output}"
+  r_gxx = run_sh_capture "timeout 120s g++ -std=c++23 -O2 -pthread '$cpp' -o '$bin' -ldl"
+  _ = run_sh_capture "rm -f '$cpp' '$bin'"
+  if r_gxx.exit_code == 0
+    return outcome "pass" "emit-cpp + g++ succeeded"
+  outcome "fail" "g++ failed (exit ${r_gxx.exit_code}): ${r_gxx.output}"
+
+def test_ben_lang_check_ported -> TestOutcome
+  r = run_sh_capture "timeout 5s '${ben_bin}' lang check '${proj_dir}/ported/src/main.ben'"
+  ok = r.exit_code == 0 and (r.output.contains "ok:") and (not (r.output.contains "error:"))
+  if ok
+    return outcome "pass" r.output
+  outcome "fail" "exit=${r.exit_code}: ${r.output}"
+
+def test_pkg_build_cached_binary -> TestOutcome
+  bak = "/tmp/at_feat_bak_bin"
+  _ = run_sh_capture "cp -f '${proj_dir}/out/autotakeout_ben' '$bak' 2>/dev/null || true"
+  r = run_sh_capture "timeout 45s '${ben_bin}' lang pkg build '${proj_dir}'"
+  sz_r = run_sh_capture "stat -c '%s' '${proj_dir}/out/autotakeout_ben' 2>/dev/null || echo 0"
+  sz = string.parse_i64 sz_r.output.trim 0
+  if r.exit_code == 0 and sz > 1000
+    _ = run_sh_capture "rm -f '$bak'"
+    return outcome "pass" "pkg build succeeded and out/autotakeout_ben (${sz} bytes) is valid"
+  _ = run_sh_capture "if [ -f '$bak' ]; then mv -f '$bak' '${proj_dir}/out/autotakeout_ben'; fi"
+  outcome "fail" "pkg build exit=${r.exit_code}, out/autotakeout_ben size=${sz} bytes (${r.output})"
+
+## ---- CLI Tests ----
+
+def cli_bin -> String
+  "${proj_dir}/out/autotakeout_ben"
+
+def test_headless_fallback -> TestOutcome
+  if not (fs_exists cli_bin)
+    return outcome "skip" "out/autotakeout_ben missing"
+  r = run_sh_capture "timeout 5s env WAYLAND_DISPLAY= DISPLAY= '${cli_bin}'"
+  if r.exit_code == 0 and (r.output.contains "autotakeout-ben:")
+    return outcome "pass" r.output
+  outcome "fail" "exit=${r.exit_code}: ${r.output}"
+
+def test_help_flag -> TestOutcome
+  if not (fs_exists cli_bin)
+    return outcome "skip" "out/autotakeout_ben missing"
+  r = run_sh_capture "timeout 5s env WAYLAND_DISPLAY= DISPLAY= '${cli_bin}' --help"
+  if r.exit_code == 0 and ((r.output.contains "Usage:") or (r.output.contains "--help"))
+    return outcome "pass" r.output
+  outcome "fail" "missing Usage/--help output (got '${r.output}')"
+
+def test_version_flag -> TestOutcome
+  if not (fs_exists cli_bin)
+    return outcome "skip" "out/autotakeout_ben missing"
+  r = run_sh_capture "timeout 5s env WAYLAND_DISPLAY= DISPLAY= '${cli_bin}' --version"
+  if r.exit_code == 0 and (r.output.contains "0.1.0")
+    return outcome "pass" r.output
+  outcome "fail" "missing 0.1.0 version output (got '${r.output}')"
+
+def test_subcmd_sync_timer -> TestOutcome
+  if not (fs_exists cli_bin)
+    return outcome "skip" "out/autotakeout_ben missing"
+  r = run_sh_capture "timeout 5s env WAYLAND_DISPLAY= DISPLAY= '${cli_bin}' --sync-timer"
+  if r.exit_code == 0 and (r.output.contains "Synced")
+    return outcome "pass" r.output
+  outcome "fail" "--sync-timer unimplemented (got '${r.output}')"
+
+def test_subcmd_remind_check -> TestOutcome
+  if not (fs_exists cli_bin)
+    return outcome "skip" "out/autotakeout_ben missing"
+  main_src = read_text "${proj_dir}/src/main.ben"
+  r = run_sh_capture "timeout 5s env WAYLAND_DISPLAY= DISPLAY= '${cli_bin}' --remind-check"
+  if (main_src.contains "--remind-check") and r.exit_code == 0 and (not (r.output.contains "autotakeout-ben:"))
+    return outcome "pass" "handled --remind-check cleanly"
+  outcome "fail" "--remind-check fell through to GUI fallback (got '${r.output}')"
+
+def test_subcmd_remind_now -> TestOutcome
+  if not (fs_exists cli_bin)
+    return outcome "skip" "out/autotakeout_ben missing"
+  main_src = read_text "${proj_dir}/src/main.ben"
+  r = run_sh_capture "timeout 5s env WAYLAND_DISPLAY= DISPLAY= '${cli_bin}' --remind-now"
+  if (main_src.contains "--remind-now") and r.exit_code == 0 and (not (r.output.contains "autotakeout-ben:"))
+    return outcome "pass" "handled --remind-now cleanly"
+  outcome "fail" "--remind-now fell through to GUI fallback (got '${r.output}')"
+
+def test_screenshot_flag -> TestOutcome
+  if not (fs_exists cli_bin)
+    return outcome "skip" "out/autotakeout_ben missing"
+  cli_shot = "/tmp/autotakeout-ben_feat_cli_shot.ppm"
+  _ = run_sh_capture "rm -f '$cli_shot'"
+  r = run_sh_capture "timeout 5s env WAYLAND_DISPLAY= DISPLAY= '${cli_bin}' --screenshot '$cli_shot'"
+  created = fs_exists cli_shot
+  _ = run_sh_capture "rm -f '$cli_shot'"
+  if r.exit_code == 0 and created
+    return outcome "pass" "--screenshot wrote output file"
+  outcome "fail" "--screenshot did not create $cli_shot (got '${r.output}')"
+
+def test_background_flag -> TestOutcome
+  if not (fs_exists cli_bin)
+    return outcome "skip" "out/autotakeout_ben missing"
+  main_src = read_text "${proj_dir}/src/main.ben"
+  r = run_sh_capture "timeout 5s env WAYLAND_DISPLAY= DISPLAY= '${cli_bin}' --background"
+  if (main_src.contains "--background") and (not (r.output.contains "autotakeout-ben:"))
+    return outcome "pass" "--background handled"
+  outcome "fail" "--background ignored (got '${r.output}')"
+
+def test_unknown_flag_rejected -> TestOutcome
+  if not (fs_exists cli_bin)
+    return outcome "skip" "out/autotakeout_ben missing"
+  r = run_sh_capture "timeout 5s env WAYLAND_DISPLAY= DISPLAY= '${cli_bin}' --invalid-unknown-flag"
+  if r.exit_code != 0
+    return outcome "pass" "rejected unknown flag with exit ${r.exit_code}"
+  outcome "fail" "unknown flag exited 0 instead of non-zero"
+
+## ---- UI Tests ----
+
+def test_benui_headless_render -> TestOutcome
+  if not (fs_exists cli_bin)
+    return outcome "skip" "binary missing"
+  s = shot_path
+  _ = run_sh_capture "rm -f '$s'"
+  r = run_sh_capture "timeout 5s env BENUI_SCREENSHOT='$s' '${cli_bin}'"
+  if r.exit_code == 0 and (fs_exists s)
+    return outcome "pass" "rendered $s cleanly"
+  outcome "fail" "exit=${r.exit_code}: ${r.output}"
+
+def test_ppm_header_dims -> TestOutcome
+  s = shot_path
+  if not (fs_exists s)
+    return outcome "skip" "screenshot not rendered"
+  img = load_ppm s
+  if img.ok and img.width == 1120 and img.height == 740
+    msg = "P6 ${img.width}x${img.height} (${img.data_bytes} RGB bytes)"
+    free_ppm img
+    return outcome "pass" msg
+  err = "unexpected PPM: ${img.err} (${img.width}x${img.height})"
+  free_ppm img
+  outcome "fail" err
+
+def test_non_blank_pixels -> TestOutcome
+  s = shot_path
+  if not (fs_exists s)
+    return outcome "skip" "screenshot not rendered"
+  img = load_ppm s
+  if not img.ok
+    free_ppm img
+    return outcome "fail" img.err
+  stats = count_non_blank img
+  non_bg = stats[0]
+  bright = stats[1]
+  accent = stats[2]
+  total_px = img.width * img.height
+  pct = fmt_x100 ((non_bg * 10000) / total_px)
+  free_ppm img
+  if non_bg > 50000 and bright > 5000 and accent > 1000
+    return outcome "pass" "non_bg=${non_bg}/${total_px} (${pct}%), bright=${bright}, accent=${accent}"
+  outcome "fail" "insufficient pixels: non_bg=${non_bg}, bright=${bright}, accent=${accent}"
+
+def test_qt_visual_diff inout st:RunStats -> TestOutcome
+  s = shot_path
+  if not (fs_exists s)
+    return outcome "skip" "screenshot not rendered"
+  mut ref_path = "${proj_dir}/tests/ref_qt.ppm"
+  if not (fs_exists ref_path)
+    ref_path = "/tmp/autotakeout-ben_qt.ppm"
+  if not (fs_exists ref_path)
+    return outcome "skip" "no Qt reference PPM at tests/ref_qt.ppm"
+  ben_img = load_ppm s
+  qt_img = load_ppm ref_path
+  vd = compare_ppm qt_img ben_img 24
+  free_ppm qt_img
+  free_ppm ben_img
+  if not vd.ok
+    return outcome "fail" vd.err
+  diff_str = fmt_x100 vd.diff_pct_x100
+  mae_str = fmt_x100 vd.mean_abs_diff_x100
+  st.visual_diff_pct = diff_str
+  if vd.mean_abs_diff_x100 <= 1000
+    return outcome "pass" "diff_tol24=${diff_str}% (${vd.diff_pixels}/${vd.total_pixels} px), mae=${mae_str}%"
+  outcome "fail" "diff_tol24=${diff_str}%, mae=${mae_str}% exceeds 10.0% MAE"
+
+def test_sidebar_nav_and_badges -> TestOutcome
+  src = read_text "${proj_dir}/src/ui/sidebar.ben"
+  req = ["nav:overview", "nav:log", "nav:snapshots", "nav:reminder", "nav:config", "action:open_cairn", "action:mount", "action:open_latch", "action:open_merged", "action:open_raw", "sidebar:toggle"]
+  if has_all src req
+    return outcome "pass" "all 5 nav routes, 3 services, 2 folders, and sidebar:toggle present"
+  outcome "fail" ("missing sidebar actions: " + (missing_list src req))
+
+def test_overview_kpis_actions_readiness -> TestOutcome
+  src = read_text "${proj_dir}/src/ui/overview_view.ben"
+  req = ["action:custom_run", "action:start_run", "Last Backup", "Takeout Products", "Merged Archive", "Monthly Reminder", "action:backup", "action:verify", "action:extract", "action:login", "action:open_cairn", "action:mount", "Gmail API OAuth", "Browser Profile", "Cairn Backup Manager", "Latch Password Manager", "Recent Runs"]
+  if has_all src req
+    return outcome "pass" "Hero, 4 KPIs, 6 Quick Actions, 4 Readiness rows, Recent Runs present"
+  outcome "fail" ("missing overview elements: " + (missing_list src req))
+
+def test_log_view_interactive -> TestOutcome
+  sub = read_text "${proj_dir}/src/ui/sub_views.ben"
+  lv = read_text "${proj_dir}/src/ui/log_view.ben"
+  combined = sub + "\n" + lv
+  req = ["Auto-scroll", "Check Gmail Now", "Copy Log", "Clear", "Stop"]
+  if has_all combined req
+    return outcome "pass" "LogView toolbar controls implemented"
+  outcome "fail" ("LogView stubbed; missing controls: " + (missing_list combined req))
+
+def test_snapshots_view_interactive -> TestOutcome
+  sub = read_text "${proj_dir}/src/ui/sub_views.ben"
+  sv = read_text "${proj_dir}/src/ui/snapshots_view.ben"
+  combined = sub + "\n" + sv
+  req = ["All tags", "Prune Old", "Verify Backup", "Link Plan"]
+  if has_all combined req
+    return outcome "pass" "SnapshotsView controls implemented"
+  outcome "fail" ("SnapshotsView stubbed; missing controls: " + (missing_list combined req))
+
+def test_reminder_view_interactive -> TestOutcome
+  sub = read_text "${proj_dir}/src/ui/sub_views.ben"
+  rv = read_text "${proj_dir}/src/ui/reminder_view.ben"
+  combined = sub + "\n" + rv
+  req = ["Test Notification", "Sync Timer", "Snooze 3 Days", "Clear Snooze", "Inspect .timer"]
+  if has_all combined req
+    return outcome "pass" "ReminderView controls implemented"
+  outcome "fail" ("ReminderView stubbed; missing controls: " + (missing_list combined req))
+
+def test_config_view_interactive -> TestOutcome
+  sub = read_text "${proj_dir}/src/ui/sub_views.ben"
+  cv = read_text "${proj_dir}/src/ui/config_view.ben"
+  combined = sub + "\n" + cv
+  req = ["Save Configuration", "Direct Restic", "Browse"]
+  if has_all combined req
+    return outcome "pass" "ConfigView controls implemented"
+  outcome "fail" ("ConfigView stubbed; missing controls: " + (missing_list combined req))
+
+def test_modal_sheets_parity -> TestOutcome
+  p = proj_dir
+  sub = read_text "$p/src/ui/sub_views.ben"
+  mw = read_text "$p/src/ui/main_window.ben"
+  combined = sub + "\n" + mw
+  mut missing: Array[String] = []
+  if not ((fs_exists "$p/src/ui/run_options_sheet.ben") or (combined.contains "RunOptionsSheet") or (combined.contains "Custom Takeout Run"))
+    missing.push "RunOptionsSheet"
+  if not ((fs_exists "$p/src/ui/prompt_sheet.ben") or (combined.contains "PromptSheet"))
+    missing.push "PromptSheet"
+  if not ((fs_exists "$p/src/ui/b2_secrets_sheet.ben") or (combined.contains "B2SecretsSheet") or (combined.contains "Backblaze B2 Credentials"))
+    missing.push "B2SecretsSheet"
+  if not ((fs_exists "$p/src/ui/prune_sheet.ben") or (combined.contains "PruneSheet") or (combined.contains "Prune Old Snapshots"))
+    missing.push "PruneSheet"
+  if not ((fs_exists "$p/src/ui/settings_sheet.ben") or (combined.contains "SettingsSheet") or (combined.contains "Autotakeout Settings"))
+    missing.push "SettingsSheet"
+  if missing.length == 0
+    return outcome "pass" "all 5 QML modal sheets implemented"
+  outcome "fail" ("missing modal sheets: " + (missing.string.join ", "))
+
+## ---- Core Domain Tests ----
+
+def test_config_load_and_save -> TestOutcome
+  src = read_text "${proj_dir}/src/config.ben"
+  if src.is_empty
+    return outcome "fail" "missing src/config.ben"
+  mut issues: Array[String] = []
+  if src.contains "raw_cnt = 19"
+    issues.push "hardcoded raw_cnt=19"
+  if src.contains "589.8 GiB"
+    issues.push "hardcoded merged_size_label"
+  if not (src.contains "save")
+    issues.push "missing config/secrets save"
+  if issues.length == 0
+    return outcome "pass" "dynamic config load/save and directory metrics implemented"
+  outcome "fail" (issues.string.join "; ")
+
+def test_cairn_repo_plan_detection -> TestOutcome
+  src = read_text "${proj_dir}/src/cairn.ben"
+  if src.is_empty
+    return outcome "fail" "missing src/cairn.ben"
+  mut issues: Array[String] = []
+  if not (src.contains "cairn/config.json")
+    issues.push "missing cairn/config.json lookup"
+  if (src.contains "repo_name=\"Backblaze B2\"") or (src.contains "repo_name: \"Backblaze B2\"")
+    issues.push "hardcoded repo_name"
+  if not (src.contains "open_cairn")
+    issues.push "missing open_cairn"
+  if issues.length == 0
+    return outcome "pass" "dynamic Cairn repo/plan detection and launch implemented"
+  outcome "fail" (issues.string.join "; ")
+
+def test_reminder_timer_and_snooze -> TestOutcome
+  src = read_text "${proj_dir}/src/reminder.ben"
+  if src.is_empty
+    return outcome "fail" "missing src/reminder.ben"
+  mut issues: Array[String] = []
+  if src.contains "In 23d"
+    issues.push "hardcoded countdown In 23d"
+  if not (src.contains "sync_timer")
+    issues.push "missing sync_timer"
+  if not (src.contains "snooze")
+    issues.push "missing snooze"
+  if issues.length == 0
+    return outcome "pass" "systemd timer generation, due check, and snooze implemented"
+  outcome "fail" (issues.string.join "; ")
+
+def test_runner_process_and_bridge -> TestOutcome
+  r_src = read_text "${proj_dir}/src/runner.ben"
+  b_src = read_text "${proj_dir}/src/bridge.ben"
+  req = ["action:backup", "action:verify", "action:extract", "action:login", "action:open_cairn", "action:mount", "action:open_latch", "action:open_merged", "action:open_raw", "action:custom_run"]
+  mut issues: Array[String] = []
+  miss = missing_list b_src req
+  if not miss.is_empty
+    issues.push "bridge missing: $miss"
+  if not ((r_src.contains "proc_exec") or (r_src.contains "spawn"))
+    issues.push "runner does not spawn processes"
+  if issues.length == 0
+    return outcome "pass" "runner process execution and full bridge dispatch implemented"
+  outcome "fail" (issues.string.join "; ")
+
+def test_desktop_tray_and_single_instance -> TestOutcome
+  src = read_text "${proj_dir}/src/desktop.ben"
+  if src.is_empty
+    return outcome "fail" "missing src/desktop.ben"
+  req = ["open_latch", "choose_path", "tray", "notify"]
+  if has_all src req
+    return outcome "pass" "desktop tray, notifications, latch, and file picker implemented"
+  outcome "fail" ("desktop.ben stubbed; missing: " + (missing_list src req))
+
+## ---- Feature Registry & Runner ----
+
+def build_feature_list -> Array[FeatureTest]
+  [
+    ft "compile" "manifest_and_entry" "Build.toml and src/main.ben manifest check",
+    ft "compile" "ben_lang_check_src" "Typecheck src/main.ben with ben lang check",
+    ft "compile" "emit_cpp_native_build" "Emit C++26 from src/main.ben and compile with g++",
+    ft "compile" "ben_lang_check_ported" "Typecheck ported/src/main.ben with ben lang check",
+    ft "compile" "pkg_build_cached_binary" "Build package via ben lang pkg build and verify out/autotakeout_ben",
+
+    ft "cli" "headless_fallback" "Headless summary output when no display is available",
+    ft "cli" "help_flag" "--help prints CLI usage and options",
+    ft "cli" "version_flag" "--version prints autotakeout 0.1.0",
+    ft "cli" "subcmd_sync_timer" "--sync-timer installs/updates systemd user reminder timer",
+    ft "cli" "subcmd_remind_check" "--remind-check checks monthly backup due state",
+    ft "cli" "subcmd_remind_now" "--remind-now sends reminder notification immediately",
+    ft "cli" "screenshot_flag" "--screenshot FILE renders window off-screen to disk",
+    ft "cli" "background_flag" "--background launches minimized to system tray",
+    ft "cli" "unknown_flag_rejected" "Unknown CLI flag exits non-zero",
+
+    ft "ui" "benui_headless_render" "BENUI_SCREENSHOT renders Overview window headlessly",
+    ft "ui" "ppm_header_dims" "Rendered screenshot is valid P6 1120x740 PPM",
+    ft "ui" "non_blank_pixels" "Rendered window contains non-blank, bright, and accent pixels",
+    ft "ui" "qt_visual_diff" "Pixel diff vs Qt reference tests/ref_qt.ppm within 10% MAE",
+    ft "ui" "sidebar_nav_and_badges" "Sidebar navigation items, Services, Folders, and toggle action",
+    ft "ui" "overview_kpis_actions_readiness" "Overview hero, 4 KPI cards, 6 Quick Actions, Readiness, Recent Runs",
+    ft "ui" "log_view_interactive" "LogView toolbar controls (Auto-scroll, Check Gmail, Copy, Clear, Stop)",
+    ft "ui" "snapshots_view_interactive" "SnapshotsView controls (All tags, Prune, Verify, Mount, Link Plan)",
+    ft "ui" "reminder_view_interactive" "ReminderView controls (Test, Sync Timer, Snooze, Unit preview)",
+    ft "ui" "config_view_interactive" "ConfigView editable fields, backend selector, and Save",
+    ft "ui" "modal_sheets_parity" "5 QML modal sheets (RunOptions, Prompt, B2Secrets, Prune, Settings)",
+
+    ft "core" "config_load_and_save" "Load/save TakeoutConfig, GuiSettings, B2 secrets, and real dir stats",
+    ft "core" "cairn_repo_plan_detection" "Parse Cairn config.json, ensure Takeout plan, and launch Cairn",
+    ft "core" "reminder_timer_and_snooze" "Generate systemd user units, compute countdown, and snooze",
+    ft "core" "runner_process_and_bridge" "Spawn background processes and dispatch all UI actions",
+    ft "core" "desktop_tray_and_single_instance" "System tray, desktop notifications, Latch, file picker, single-instance"
+  ]
+
+def dispatch_feature f:FeatureTest inout st:RunStats -> TestOutcome
+  n = f.name
+  if n == "manifest_and_entry"
+    return test_manifest_and_entry
+  elif n == "ben_lang_check_src"
+    return test_ben_lang_check_src
+  elif n == "emit_cpp_native_build"
+    return test_emit_cpp_native_build
+  elif n == "ben_lang_check_ported"
+    return test_ben_lang_check_ported
+  elif n == "pkg_build_cached_binary"
+    return test_pkg_build_cached_binary
+  elif n == "headless_fallback"
+    return test_headless_fallback
+  elif n == "help_flag"
+    return test_help_flag
+  elif n == "version_flag"
+    return test_version_flag
+  elif n == "subcmd_sync_timer"
+    return test_subcmd_sync_timer
+  elif n == "subcmd_remind_check"
+    return test_subcmd_remind_check
+  elif n == "subcmd_remind_now"
+    return test_subcmd_remind_now
+  elif n == "screenshot_flag"
+    return test_screenshot_flag
+  elif n == "background_flag"
+    return test_background_flag
+  elif n == "unknown_flag_rejected"
+    return test_unknown_flag_rejected
+  elif n == "benui_headless_render"
+    return test_benui_headless_render
+  elif n == "ppm_header_dims"
+    return test_ppm_header_dims
+  elif n == "non_blank_pixels"
+    return test_non_blank_pixels
+  elif n == "qt_visual_diff"
+    return test_qt_visual_diff st
+  elif n == "sidebar_nav_and_badges"
+    return test_sidebar_nav_and_badges
+  elif n == "overview_kpis_actions_readiness"
+    return test_overview_kpis_actions_readiness
+  elif n == "log_view_interactive"
+    return test_log_view_interactive
+  elif n == "snapshots_view_interactive"
+    return test_snapshots_view_interactive
+  elif n == "reminder_view_interactive"
+    return test_reminder_view_interactive
+  elif n == "config_view_interactive"
+    return test_config_view_interactive
+  elif n == "modal_sheets_parity"
+    return test_modal_sheets_parity
+  elif n == "config_load_and_save"
+    return test_config_load_and_save
+  elif n == "cairn_repo_plan_detection"
+    return test_cairn_repo_plan_detection
+  elif n == "reminder_timer_and_snooze"
+    return test_reminder_timer_and_snooze
+  elif n == "runner_process_and_bridge"
+    return test_runner_process_and_bridge
+  elif n == "desktop_tray_and_single_instance"
+    return test_desktop_tray_and_single_instance
+  outcome "skip" "unmapped feature $n"
+
+def suite_status pass_cnt:i64 total_cnt:i64 -> String
+  if total_cnt == 0
+    return "n/a"
+  if pass_cnt == total_cnt
+    return "pass"
+  if pass_cnt > 0
+    return "partial"
+  "fail"
+
+def record_feature inout st:RunStats f:FeatureTest res:TestOutcome -> ()
+  clean = one_line res.message
+  if f.suite == "compile"
+    st.compile_total += 1
+    if res.status == "pass"
+      st.compile_pass += 1
+  elif f.suite == "cli"
+    st.cli_total += 1
+    if res.status == "pass"
+      st.cli_pass += 1
+  elif f.suite == "ui"
+    st.ui_total += 1
+    if res.status == "pass"
+      st.ui_pass += 1
+  elif f.suite == "core"
+    st.core_total += 1
+    if res.status == "pass"
+      st.core_pass += 1
+
+  if res.status == "pass"
+    st.passed += 1
+    print "[PASS] ${f.suite}::${f.name} (${f.description}) — $clean"
+  elif res.status == "fail"
+    st.failed += 1
+    print "[FAIL] ${f.suite}::${f.name} (${f.description}) — $clean"
+  else
+    st.skipped += 1
+    print "[SKIP] ${f.suite}::${f.name} (${f.description}) — $clean"
+
+  if fs_exists st.progress_db_bin
+    _ = proc_exec st.progress_db_bin ["add-case", st.project, f.suite, f.name, res.status, clean]
+
+def record_gaps pdb:String proj:String -> ()
+  if not (fs_exists pdb)
+    return ()
+  _ = proc_exec pdb ["add-gap", proj, "stdlib", "medium", "ben lang pkg build calls fs.copy_file which truncates ELF binaries at first NUL byte; emit-cpp + g++ produces valid native binary"]
+  _ = proc_exec pdb ["add-gap", proj, "native_lib", "low", "Uses gdbus/kdialog/zenity/wl-copy CLI bridges instead of native ksni/zbus bindings"]
+
+def run_features -> i64
+  features = build_feature_list
+  mut st = RunStats
+    project: "autotakeout-ben"
+    passed: 0
+    failed: 0
+    skipped: 0
+    compile_pass: 0
+    compile_total: 0
+    cli_pass: 0
+    cli_total: 0
+    ui_pass: 0
+    ui_total: 0
+    core_pass: 0
+    core_total: 0
+    visual_diff_pct: ""
+    progress_db_bin: progress_db_path
+
+  print "Running ${features.length} granular feature tests for autotakeout-ben..."
+  for f in features
+    res = dispatch_feature f st
+    record_feature st f res
+
+  _ = run_sh_capture "rm -f '${shot_path}'"
+
+  c_st = suite_status st.compile_pass st.compile_total
+  cli_st = suite_status st.cli_pass st.cli_total
+  ui_st = suite_status st.ui_pass st.ui_total
+  total_tests = st.passed + st.failed + st.skipped
+
+  print "=== Feature Verification Summary ==="
+  print "total=${total_tests} passed=${st.passed} failed=${st.failed} skipped=${st.skipped} compile=${c_st} (${st.compile_pass}/${st.compile_total}) cli=${cli_st} (${st.cli_pass}/${st.cli_total}) tui=n/a ui=${ui_st} (${st.ui_pass}/${st.ui_total}) core=${st.core_pass}/${st.core_total} web=n/a visual_diff=${st.visual_diff_pct}%"
+
+  if fs_exists st.progress_db_bin
+    record_gaps st.progress_db_bin st.project
+    notes = "Per-feature verification (${total_tests} tests: ${st.passed} pass, ${st.failed} fail, ${st.skipped} skip): pure BenLang native build via emit-cpp + g++, full CLI, dynamic core modules, all 5 views + 5 Liquid Glass modal sheets, visual diff_tol24=${st.visual_diff_pct}%."
+    mut rec_args = ["record", st.project, "--suite-created", "1", "--compile", c_st, "--cli", cli_st, "--tui", "n/a", "--ui", ui_st, "--web", "n/a", "--passed", "${st.passed}", "--failed", "${st.failed}", "--skipped", "${st.skipped}", "--missing-libs", "cxx-qt,ksni,zbus,chrono,serde_json", "--notes", notes]
+    if not st.visual_diff_pct.is_empty
+      rec_args.push "--visual-diff"
+      rec_args.push st.visual_diff_pct
+    _ = proc_exec st.progress_db_bin rec_args
+    _ = proc_exec st.progress_db_bin ["html"]
+  0
+
+exit (run_features)

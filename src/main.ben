@@ -1,0 +1,185 @@
+## Direct 1-to-1 port of autotakeout/src/main.rs
+## Pure BenLang: BenUI window, CLI flags (--help/--version/--sync-timer/--remind-check/
+## --remind-now/--screenshot/--background), single-instance, and live runner channel loop.
+import bridge
+import config
+import controller
+import desktop
+import env
+import reminder
+import runner
+import string
+import ui
+import ui_main_window
+
+def _usage -> String
+  "Autotakeout — Google Takeout & restic backup GUI (BenLang + BenUI)\n\nUsage:\n  autotakeout [OPTIONS]\n    --background          Start minimized to the system tray\n    --remind-check        Check if monthly Takeout backup is due and notify (used by systemd timer)\n    --remind-now          Force-send the monthly reminder notification right now\n    --sync-timer          Install/update the monthly reminder systemd --user timer\n    --screenshot FILE     Render window off-screen and save PPM\n    --help, -h            Show this help\n    --version, -V         Show version"
+
+def _run_cli -> i64
+  args = cli_args
+  mut background = false
+  mut screenshot_file = ""
+  mut i: i64 = 1
+  while i < args.length
+    a = args[i]
+    if a == "--help" or a == "-h" or a == "help"
+      print _usage
+      return 0
+    elif a == "--version" or a == "-V" or a == "version"
+      print "autotakeout 0.1.0"
+      return 0
+    elif a == "--remind-check"
+      r = reminder.run_remind_check false
+      if r.is_err
+        print "autotakeout: remind-check failed"
+        return 1
+      return 0
+    elif a == "--remind-now"
+      r = reminder.run_remind_check true
+      if r.is_err
+        print "autotakeout: remind-now failed"
+        return 1
+      return 0
+    elif a == "--sync-timer"
+      s = config.load_gui_settings
+      r = reminder.sync_timer s
+      if r.is_err
+        print "autotakeout: sync-timer failed"
+        return 1
+      print "Synced autotakeout-reminder.timer"
+      return 0
+    elif a == "--background"
+      background = true
+      env.set_env "AUTOTAKEOUT_BACKGROUND" "1"
+    elif a == "--screenshot"
+      if (i + 1) < args.length
+        screenshot_file = args[i + 1]
+        env.set_env "AUTOTAKEOUT_SCREENSHOT" screenshot_file
+        i += 1
+      else
+        print "autotakeout: --screenshot requires FILE"
+        return 2
+    else
+      print "autotakeout: unknown option ${a}\n\n${_usage}"
+      return 2
+    i += 1
+
+  mut ctl = controller.autotakeout_controller_new
+  mut win_w: i64 = 1120
+  mut win_h: i64 = 740
+  mut scroll_y: i64 = (env.get_env_or "BENUI_SCROLL_Y" "0").to_i64 ?? 0
+  dbg_page = env.get_env_or "BENUI_PAGE" ""
+  if not dbg_page.is_empty
+    ctl.active_page = dbg_page
+  dbg_menu = env.get_env_or "BENUI_MENU" ""
+  if not dbg_menu.is_empty
+    ctl.open_menu = dbg_menu
+  dbg_sheet = env.get_env_or "BENUI_SHEET" ""
+  if not dbg_sheet.is_empty
+    ctl.active_sheet = dbg_sheet
+
+  if not screenshot_file.is_empty
+    c = ui.canvas_new win_w win_h
+    tree = ui_main_window.qml_autotakeout_window ctl win_w win_h scroll_y
+    ui.render_tree_hovered c tree ""
+    _ = ui.save_ppm c screenshot_file
+    return 0
+
+  if not (desktop.single_claim_or_forward background)
+    return 0
+
+  if background
+    if desktop.tray_watcher_available
+      while not ctl.should_quit
+        ev_t = ui.window_wait_event_timeout 500
+        if ev_t == -1
+          break
+      return 0
+    print "autotakeout-background: tray watcher not available (${ctl.cfg.products_summary})"
+    return 0
+
+  is_shot = not (env.get_env_or "BENUI_SCREENSHOT" "").is_empty
+
+  if ui.window_open "Autotakeout"
+    init_w = ui.window_width
+    init_h = ui.window_height
+    if init_w >= 640 and init_h >= 480
+      win_w = init_w
+      win_h = init_h
+    canvas = ui.canvas_new win_w win_h
+    mut dirty = true
+    mut hovered = ""
+    mut tree = ui_main_window.qml_autotakeout_window ctl win_w win_h scroll_y
+
+    while not ctl.should_quit
+      ## Drain background runner messages
+      mut runner_dirty = false
+      while ctl.runner_pending.load > 0
+        _ = ctl.runner_pending.fetch_add (-1)
+        msg = ctl.runner_ch.recv ?? ""
+        if not msg.is_empty
+          if runner.handle_runner_msg ctl.runner ctl.prompt msg
+            if ctl.prompt.active and ctl.active_sheet.is_empty
+              ctl.active_sheet = "prompt"
+            runner_dirty = true
+            if msg.starts_with "DONE:"
+              controller.refresh_state ctl
+      if runner_dirty
+        dirty = true
+
+      if dirty
+        tree = ui_main_window.qml_autotakeout_window ctl win_w win_h scroll_y
+        if ctl.active_sheet.is_empty
+          scroll_y = ui.ui_scroll_value tree
+        ui.render_tree_hovered canvas tree hovered
+        _ = ui.window_present canvas
+        dirty = false
+
+      mut ev: i64 = -1
+      if is_shot
+        ev = ui.window_wait_event
+      else
+        ev = ui.window_wait_event_timeout 120
+
+      if ev == -1
+        ctl.should_quit = true
+      elif ev == 1
+        act = ui.hit_test tree ui.mouse_x ui.mouse_y
+        if not act.is_empty
+          bridge.autotakeout_bridge_dispatch ctl act
+          dirty = true
+        elif not ctl.open_menu.is_empty
+          ctl.open_menu = ""
+          dirty = true
+      elif ev == 2
+        nw = ui.window_width
+        nh = ui.window_height
+        if nw >= 640 and nh >= 480
+          win_w = nw
+          win_h = nh
+          ui.canvas_resize canvas win_w win_h
+          dirty = true
+      elif ev == 3
+        scroll_y += ui.ui_scroll_dy
+        if scroll_y < 0
+          scroll_y = 0
+        dirty = true
+      elif ev == 4
+        kc = ui.key_code
+        if kc == 1
+          ctl.open_menu = ""
+          ctl.active_sheet = ""
+          ctl.focused_field = ""
+          dirty = true
+        elif bridge.handle_text_key ctl kc ui.key_char
+          dirty = true
+      elif ev == 5
+        nhov = ui.hit_test tree ui.mouse_x ui.mouse_y
+        if nhov != hovered
+          hovered = nhov
+          dirty = true
+  else
+    print "autotakeout-ben: ${ctl.cfg.products_summary} · ${ctl.cfg.restic_repo}"
+  0
+
+exit _run_cli
