@@ -1,185 +1,208 @@
-## Direct 1-to-1 port of autotakeout/src/main.rs
-## Pure BenLang: BenUI window, CLI flags (--help/--version/--sync-timer/--remind-check/
-## --remind-now/--screenshot/--background), single-instance, and live runner channel loop.
+## Autotakeout entry point: CLI dispatch, single-instance forwarding,
+## --screenshot / --headless support, and retained BenUI QML window.
 import bridge
 import config
-import controller
-import desktop
 import env
+import fs
+import json
+import libc
+import path
+import process
+import qml.qml_registry
 import reminder
-import runner
+import single
 import string
-import ui
-import ui_main_window
+import ui_controls_basic
+import ui_core
+import ui_items
+import ui_js
+import ui_scene
 
-def _usage -> String
-  "Autotakeout — Google Takeout & restic backup GUI (BenLang + BenUI)\n\nUsage:\n  autotakeout [OPTIONS]\n    --background          Start minimized to the system tray\n    --remind-check        Check if monthly Takeout backup is due and notify (used by systemd timer)\n    --remind-now          Force-send the monthly reminder notification right now\n    --sync-timer          Install/update the monthly reminder systemd --user timer\n    --screenshot FILE     Render window off-screen and save PPM\n    --help, -h            Show this help\n    --version, -V         Show version"
+def usage_text -> String
+  """
+Autotakeout — Google Takeout & restic backup GUI (BenLang + BenUI)
 
-def _run_cli -> i64
+Usage:
+  autotakeout [OPTIONS]
+    --background          Start minimized to the system tray
+    --remind-check        Check if monthly Takeout backup is due and notify (used by systemd timer)
+    --remind-now          Force-send the monthly reminder notification right now
+    --sync-timer          Install/update the monthly reminder systemd --user timer
+    --screenshot FILE     Render window off-screen and save PNG
+    --headless            Render visible UI text from the retained QML scene and exit
+    --help, -h            Show this help
+    --version, -V         Show version
+"""
+
+def _eprintln msg:String -> ()
+  _ = libc.write_str 2 "$msg\n"
+
+def _resolve_abs_path raw:String -> String
+  if raw.starts_with "/"
+    return raw
+  cwd = env.current_dir ?? ""
+  if cwd.is_empty
+    return raw
+  ((path.new cwd).join raw).str
+
+def _parse_wh spec:String def_w:i64 def_h:i64 -> (i64, i64)
+  parts = spec.trim.string.split "x"
+  if parts.length != 2
+    return (def_w, def_h)
+  w = (string.try_parse_i64 parts[0].trim) ?? def_w
+  h = (string.try_parse_i64 parts[1].trim) ?? def_h
+  (w, h)
+
+def _parse_xy spec:String -> (i64, i64)
+  parts = spec.trim.string.split ","
+  if parts.length != 2
+    return (-1, -1)
+  x = (string.try_parse_i64 parts[0].trim) ?? -1
+  y = (string.try_parse_i64 parts[1].trim) ?? -1
+  (x, y)
+
+def _collect_visible_text item:i64 inout out:Array[String] -> ()
+  if item < 0 or not (ui_core.alive item)
+    return ()
+  if not (ui_core.peek_bool item "visible")
+    return ()
+  if (ui_core.peek_num item "opacity") <= 0.001
+    return ()
+  t = ui_core.peek_str item "text"
+  if not t.trim.is_empty
+    out.push t.trim
+  ci = ui_core.peek_ref item "contentItem"
+  if ci >= 0 and ci != item
+    _collect_visible_text ci out
+  kids = ui_core.children_of item
+  for k in kids
+    if k != ci
+      _collect_visible_text k out
+
+def main -> ()
   args = cli_args
-  mut background = false
-  mut screenshot_file = ""
+  mut headless = false
+  mut tui_cols: i64 = 120
+  mut tui_rows: i64 = 40
+  mut headless_clicks: Array[String] = []
   mut i: i64 = 1
   while i < args.length
     a = args[i]
     if a == "--help" or a == "-h" or a == "help"
-      print _usage
-      return 0
+      print usage_text
+      return ()
     elif a == "--version" or a == "-V" or a == "version"
       print "autotakeout 0.1.0"
-      return 0
+      return ()
     elif a == "--remind-check"
-      r = reminder.run_remind_check false
-      if r.is_err
-        print "autotakeout: remind-check failed"
-        return 1
-      return 0
+      match reminder.run_remind_check false
+        Ok(_) -> return ()
+        Err(e) ->
+          _eprintln "autotakeout: $e"
+          process.exit 1
     elif a == "--remind-now"
-      r = reminder.run_remind_check true
-      if r.is_err
-        print "autotakeout: remind-now failed"
-        return 1
-      return 0
+      match reminder.run_remind_check true
+        Ok(_) -> return ()
+        Err(e) ->
+          _eprintln "autotakeout: $e"
+          process.exit 1
     elif a == "--sync-timer"
-      s = config.load_gui_settings
-      r = reminder.sync_timer s
-      if r.is_err
-        print "autotakeout: sync-timer failed"
-        return 1
-      print "Synced autotakeout-reminder.timer"
-      return 0
+      settings = config.load_gui_settings
+      match reminder.sync_timer settings
+        Ok(_) ->
+          print "Synced autotakeout-reminder.timer"
+          return ()
+        Err(e) ->
+          _eprintln "autotakeout: $e"
+          process.exit 1
     elif a == "--background"
-      background = true
       env.set_env "AUTOTAKEOUT_BACKGROUND" "1"
     elif a == "--screenshot"
       if (i + 1) < args.length
-        screenshot_file = args[i + 1]
-        env.set_env "AUTOTAKEOUT_SCREENSHOT" screenshot_file
+        abs = _resolve_abs_path args[i + 1]
+        env.set_env "AUTOTAKEOUT_SCREENSHOT" abs
+        env.set_env "BENUI_SCREENSHOT" abs
         i += 1
       else
-        print "autotakeout: --screenshot requires FILE"
-        return 2
+        _eprintln "autotakeout: --screenshot requires FILE"
+        process.exit 2
+    elif a == "--headless"
+      headless = true
+      env.set_env "AUTOTAKEOUT_HEADLESS" "1"
+    elif a == "--size" and (i + 1) < args.length
+      wh = _parse_wh args[i + 1] tui_cols tui_rows
+      tui_cols = wh.0
+      tui_rows = wh.1
+      i += 1
+    elif a == "--click" and (i + 1) < args.length
+      headless_clicks.push args[i + 1]
+      i += 1
     else
-      print "autotakeout: unknown option ${a}\n\n${_usage}"
-      return 2
+      _eprintln "autotakeout: unknown option $a\n\n$usage_text"
+      process.exit 2
     i += 1
 
-  mut ctl = controller.autotakeout_controller_new
-  mut win_w: i64 = 1120
-  mut win_h: i64 = 740
-  mut scroll_y: i64 = (env.get_env_or "BENUI_SCROLL_Y" "0").to_i64 ?? 0
-  dbg_page = env.get_env_or "BENUI_PAGE" ""
-  if not dbg_page.is_empty
-    ctl.active_page = dbg_page
-  dbg_menu = env.get_env_or "BENUI_MENU" ""
-  if not dbg_menu.is_empty
-    ctl.open_menu = dbg_menu
-  dbg_sheet = env.get_env_or "BENUI_SHEET" ""
-  if not dbg_sheet.is_empty
-    ctl.active_sheet = dbg_sheet
+  has_shot = (not (env.get_env_or "AUTOTAKEOUT_SCREENSHOT" "").is_empty) or (not (env.get_env_or "BENUI_SCREENSHOT" "").is_empty)
+  has_test = (not (env.get_env_or "AUTOTAKEOUT_TEST" "").is_empty) or (not (env.get_env_or "UIPROBE_SCRIPT" "").is_empty)
 
-  if not screenshot_file.is_empty
-    c = ui.canvas_new win_w win_h
-    tree = ui_main_window.qml_autotakeout_window ctl win_w win_h scroll_y
-    ui.render_tree_hovered c tree ""
-    _ = ui.save_ppm c screenshot_file
-    return 0
+  ## Single GUI instance at a time; tests, screenshots, and headless launch isolated.
+  if (not headless) and (not has_shot) and (not has_test)
+    token = env.get_env_or "XDG_ACTIVATION_TOKEN" ""
+    background = env.has_env "AUTOTAKEOUT_BACKGROUND"
+    req = json.obj [
+      json.kv "token" token,
+      json.kv_bool "background" background,
+      json.kv_bool "show" (not background)
+    ]
+    claimed = single.claim_or_forward req
+    if not claimed.0
+      return ()
+    bridge.set_single_instance claimed.1
 
-  if not (desktop.single_claim_or_forward background)
-    return 0
+  ## Match Hearth's appearance (light/dark/accent/reduceMotion) live.
+  hearth = config.hearth_settings_file
+  if hearth.is_file
+    if let Some(t) = hearth.read
+      v = json.parse t
+      app = v.get "appearance"
+      if app.is_object
+        env.set_env "AUTOTAKEOUT_HEARTH" app.stringify
 
-  if background
-    if desktop.tray_watcher_available
-      while not ctl.should_quit
-        ev_t = ui.window_wait_event_timeout 500
-        if ev_t == -1
-          break
-      return 0
-    print "autotakeout-background: tray watcher not available (${ctl.cfg.products_summary})"
-    return 0
+  ui_controls_basic.init ()
+  bridge.register_autotakeout ()
+  qml.qml_registry.register_all ()
 
-  is_shot = not (env.get_env_or "BENUI_SCREENSHOT" "").is_empty
+  win = ui_core.create "Main" (ui_core.root_ctx ()) -1
+  ui_items.polish_all
+  bridge.pump ()
+  ui_items.polish_all
 
-  if ui.window_open "Autotakeout"
-    init_w = ui.window_width
-    init_h = ui.window_height
-    if init_w >= 640 and init_h >= 480
-      win_w = init_w
-      win_h = init_h
-    canvas = ui.canvas_new win_w win_h
-    mut dirty = true
-    mut hovered = ""
-    mut tree = ui_main_window.qml_autotakeout_window ctl win_w win_h scroll_y
+  if headless
+    win_w = ui_core.peek_num win "width"
+    win_h = ui_core.peek_num win "height"
+    for clk in headless_clicks
+      xy = _parse_xy clk
+      if xy.0 >= 0 and xy.1 >= 0 and tui_cols > 0 and tui_rows > 0
+        px = ((xy.0 as f64) * win_w) / (tui_cols as f64)
+        py = ((xy.1 as f64) * win_h) / (tui_rows as f64)
+        ui_scene.dispatch_click win px py
+        ui_items.polish_all
+        bridge.pump ()
+        ui_items.polish_all
+    mut lines: Array[String] = []
+    _collect_visible_text win lines
+    print (lines.string.join "\n")
+    return ()
 
-    while not ctl.should_quit
-      ## Drain background runner messages
-      mut runner_dirty = false
-      while ctl.runner_pending.load > 0
-        _ = ctl.runner_pending.fetch_add (-1)
-        msg = ctl.runner_ch.recv ?? ""
-        if not msg.is_empty
-          if runner.handle_runner_msg ctl.runner ctl.prompt msg
-            if ctl.prompt.active and ctl.active_sheet.is_empty
-              ctl.active_sheet = "prompt"
-            runner_dirty = true
-            if msg.starts_with "DONE:"
-              controller.refresh_state ctl
-      if runner_dirty
-        dirty = true
+  pump_timer = ui_core.create "Timer" (ui_core.root_ctx ()) win
+  ui_core.write_raw pump_timer "interval" (ui_js.num 100.0)
+  ui_core.write_raw pump_timer "repeat" (ui_js.bool true)
+  ui_core.write_raw pump_timer "running" (ui_js.bool true)
+  _ = ui_core.connect pump_timer "triggered" (fn (_a:Array[ui_js.Val]) -> ui_js.Val
+    bridge.pump ()
+    ui_js.Val.Undef
+  ) false
 
-      if dirty
-        tree = ui_main_window.qml_autotakeout_window ctl win_w win_h scroll_y
-        if ctl.active_sheet.is_empty
-          scroll_y = ui.ui_scroll_value tree
-        ui.render_tree_hovered canvas tree hovered
-        _ = ui.window_present canvas
-        dirty = false
-
-      mut ev: i64 = -1
-      if is_shot
-        ev = ui.window_wait_event
-      else
-        ev = ui.window_wait_event_timeout 120
-
-      if ev == -1
-        ctl.should_quit = true
-      elif ev == 1
-        act = ui.hit_test tree ui.mouse_x ui.mouse_y
-        if not act.is_empty
-          bridge.autotakeout_bridge_dispatch ctl act
-          dirty = true
-        elif not ctl.open_menu.is_empty
-          ctl.open_menu = ""
-          dirty = true
-      elif ev == 2
-        nw = ui.window_width
-        nh = ui.window_height
-        if nw >= 640 and nh >= 480
-          win_w = nw
-          win_h = nh
-          ui.canvas_resize canvas win_w win_h
-          dirty = true
-      elif ev == 3
-        scroll_y += ui.ui_scroll_dy
-        if scroll_y < 0
-          scroll_y = 0
-        dirty = true
-      elif ev == 4
-        kc = ui.key_code
-        if kc == 1
-          ctl.open_menu = ""
-          ctl.active_sheet = ""
-          ctl.focused_field = ""
-          dirty = true
-        elif bridge.handle_text_key ctl kc ui.key_char
-          dirty = true
-      elif ev == 5
-        nhov = ui.hit_test tree ui.mouse_x ui.mouse_y
-        if nhov != hovered
-          hovered = nhov
-          dirty = true
-  else
-    print "autotakeout-ben: ${ctl.cfg.products_summary} · ${ctl.cfg.restic_repo}"
-  0
-
-exit _run_cli
+  code = ui_scene.run win
+  if code != 0
+    process.exit code

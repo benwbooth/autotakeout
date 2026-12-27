@@ -1,0 +1,158 @@
+## Ported from src/single.rs via ben-port v3 (AST-based Rust -> BenLang LLVM 21).
+## Single-instance D-Bus service (`io.github.benwbooth.Autotakeout` at `/io/github/benwbooth/Autotakeout`).
+import dbus
+import env
+import ffi
+import libc
+
+def BUS_NAME -> String = "io.github.benwbooth.Autotakeout"
+def OBJ_PATH -> String = "/io/github/benwbooth/Autotakeout"
+
+struct SingleInstance
+  conn: i64
+  active: bool
+
+## Claims `io.github.benwbooth.Autotakeout` on a dedicated private D-Bus session connection.
+## Returns `(true, handle)` if we are the primary owner (or D-Bus is unavailable),
+## or `(false, inactive_handle)` after forwarding `Activate(request_json)` to the running owner.
+def claim_or_forward request_json:String -> (bool, SingleInstance)
+  inactive = SingleInstance
+    conn: 0
+    active: false
+  addr = env.get_env_or "DBUS_SESSION_BUS_ADDRESS" ""
+  if addr.is_empty or addr == "disabled:"
+    return (true, inactive)
+
+  mut h: i64 = 0
+  mut fn_get_priv: i64 = 0
+  mut fn_get: i64 = 0
+  mut fn_req_name: i64 = 0
+  mut fn_err_init: i64 = 0
+  mut fn_err_free: i64 = 0
+  mut fn_err_set: i64 = 0
+  unsafe
+    h = ffi.dlopen "libdbus-1.so.3"
+    if h == 0
+      h = ffi.dlopen "libdbus-1.so"
+    if h != 0
+      fn_get_priv = ffi.dlsym h "dbus_bus_get_private"
+      fn_get = ffi.dlsym h "dbus_bus_get"
+      fn_req_name = ffi.dlsym h "dbus_bus_request_name"
+      fn_err_init = ffi.dlsym h "dbus_error_init"
+      fn_err_free = ffi.dlsym h "dbus_error_free"
+      fn_err_set = ffi.dlsym h "dbus_error_is_set"
+
+  if h == 0 or fn_req_name == 0
+    return (true, inactive)
+
+  mut conn: i64 = 0
+  mut reply_code: i64 = -1
+  unsafe
+    ep = ffi.alloc 64
+    if ep != 0
+      ffi.memset ep 0 64
+      if fn_err_init != 0
+        _ = ffi.call1 fn_err_init ep
+      if fn_get_priv != 0
+        conn = ffi.call2 fn_get_priv 0 ep
+      elif fn_get != 0
+        conn = ffi.call2 fn_get 0 ep
+      if fn_err_set != 0 and (libc.c_i32 (ffi.call1 fn_err_set ep)) != 0
+        if fn_err_free != 0
+          _ = ffi.call1 fn_err_free ep
+        ffi.memset ep 0 64
+        if fn_err_init != 0
+          _ = ffi.call1 fn_err_init ep
+      if conn != 0
+        ## Do not exit process if private D-Bus connection disconnects
+        fn_set_exit = ffi.dlsym h "dbus_connection_set_exit_on_disconnect"
+        if fn_set_exit != 0
+          _ = ffi.call2 fn_set_exit conn 0
+        name_cs = ffi.cstr BUS_NAME
+        ## DBUS_NAME_FLAG_DO_NOT_QUEUE = 4
+        reply_code = libc.c_i32 (ffi.call4 fn_req_name conn name_cs 4 ep)
+        ffi.free name_cs
+      if fn_err_free != 0
+        _ = ffi.call1 fn_err_free ep
+      ffi.free ep
+
+  if conn == 0
+    return (true, inactive)
+
+  ## DBUS_REQUEST_NAME_REPLY_PRIMARY_OWNER = 1, ALREADY_OWNER = 4
+  if reply_code == 1 or reply_code == 4
+    return (true, SingleInstance { conn, active: true })
+
+  ## Another instance owns the bus name: forward `Activate(request_json)`
+  fwd_ok = (dbus.call_method dbus.BUS_SESSION BUS_NAME OBJ_PATH BUS_NAME "Activate" [request_json] 2000).is_ok
+  if fwd_ok
+    return (false, inactive)
+  (true, inactive)
+
+impl SingleInstance
+  ## Non-blockingly drains incoming `Activate(request_json)` method calls on our private bus connection.
+  def poll_activate self -> Array[String]
+    mut out: Array[String] = []
+    if not self.active or self.conn == 0
+      return out
+    unsafe
+      mut h = ffi.dlopen "libdbus-1.so.3"
+      if h == 0
+        h = ffi.dlopen "libdbus-1.so"
+      if h != 0
+        fn_rw = ffi.dlsym h "dbus_connection_read_write"
+        fn_pop = ffi.dlsym h "dbus_connection_pop_message"
+        fn_type = ffi.dlsym h "dbus_message_get_type"
+        fn_path = ffi.dlsym h "dbus_message_get_path"
+        fn_iface = ffi.dlsym h "dbus_message_get_interface"
+        fn_memb = ffi.dlsym h "dbus_message_get_member"
+        fn_ret = ffi.dlsym h "dbus_message_new_method_return"
+        fn_send = ffi.dlsym h "dbus_connection_send"
+        fn_flush = ffi.dlsym h "dbus_connection_flush"
+        fn_unref = ffi.dlsym h "dbus_message_unref"
+        fn_iinit = ffi.dlsym h "dbus_message_iter_init"
+        fn_atype = ffi.dlsym h "dbus_message_iter_get_arg_type"
+        fn_gbasic = ffi.dlsym h "dbus_message_iter_get_basic"
+        if fn_rw != 0 and fn_pop != 0
+          _ = ffi.call2 fn_rw self.conn 0
+          mut msg = ffi.call1 fn_pop self.conn
+          while msg != 0
+            mtype = libc.c_i32 (ffi.call1 fn_type msg)
+            if mtype == 1
+              mpath = ffi.read_cstr (ffi.call1 fn_path msg)
+              miface = ffi.read_cstr (ffi.call1 fn_iface msg)
+              mmemb = ffi.read_cstr (ffi.call1 fn_memb msg)
+              if mpath == OBJ_PATH and (mmemb == "Activate" or mmemb == "activate") and (miface.is_empty or miface == BUS_NAME)
+                mut req_str = "{}"
+                iit = ffi.alloc 128
+                if iit != 0
+                  if (libc.c_i32 (ffi.call2 fn_iinit msg iit)) != 0
+                    if (libc.c_i32 (ffi.call1 fn_atype iit)) == 115
+                      sbox = ffi.alloc 8
+                      if sbox != 0
+                        _ = ffi.call2 fn_gbasic iit sbox
+                        sp = ffi.read_i64 sbox 0
+                        if sp != 0
+                          req_str = ffi.read_cstr sp
+                        ffi.free sbox
+                  ffi.free iit
+                out.push req_str
+                if fn_ret != 0 and fn_send != 0
+                  rep = ffi.call1 fn_ret msg
+                  if rep != 0
+                    _ = ffi.call3 fn_send self.conn rep 0
+                    if fn_flush != 0
+                      _ = ffi.call1 fn_flush self.conn
+                    _ = ffi.call1 fn_unref rep
+              elif miface == "org.freedesktop.DBus.Peer" and mmemb == "Ping"
+                if fn_ret != 0 and fn_send != 0
+                  rep = ffi.call1 fn_ret msg
+                  if rep != 0
+                    _ = ffi.call3 fn_send self.conn rep 0
+                    if fn_flush != 0
+                      _ = ffi.call1 fn_flush self.conn
+                    _ = ffi.call1 fn_unref rep
+            if fn_unref != 0
+              _ = ffi.call1 fn_unref msg
+            msg = ffi.call1 fn_pop self.conn
+    out

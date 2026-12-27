@@ -1,255 +1,224 @@
-## Direct 1-to-1 port of autotakeout/src/{desktop,notify,single,tray}.rs
-## Desktop integration: Latch password manager, file/folder picker (portal/kdialog/zenity),
-## D-Bus notifications, StatusNotifierItem tray readiness, clipboard, and single-instance.
+## Ported from src/desktop.rs via ben-port v3 (AST-based Rust -> BenLang LLVM 21).
+## File manager reveal, Latch password manager D-Bus activation, and XDG Desktop Portal FileChooser.
 import config
+import datetime
+import dbus
 import env
 import fs
 import json
-import net
+import libc
+import path
 import process
 import string
 
-def autotakeout_app_title -> String
-  "Autotakeout"
+def _hex_digit b:i64 -> i64
+  if b >= 48 and b <= 57
+    return b - 48
+  if b >= 97 and b <= 102
+    return (b - 97) + 10
+  if b >= 65 and b <= 70
+    return (b - 65) + 10
+  -1
 
-def _notifications_disabled -> bool
-  no_n = env.get_env_or "AUTOTAKEOUT_NO_NOTIFY" ""
-  if not no_n.is_empty
-    return true
-  dbus = env.get_env_or "DBUS_SESSION_BUS_ADDRESS" ""
-  dbus == "disabled:"
+def percent_decode s:String -> String
+  raw = libc.string_to_bytes s
+  mut out: Array[u8] = []
+  n = raw.length
+  mut i: i64 = 0
+  while i < n
+    b = raw[i] as i64
+    if b == 37 and (i + 2) < n
+      h1 = _hex_digit (raw[i + 1] as i64)
+      h2 = _hex_digit (raw[i + 2] as i64)
+      if h1 >= 0 and h2 >= 0
+        out.push (trunc_u8 ((h1 * 16) + h2))
+        i += 3
+        continue
+    out.push raw[i]
+    i += 1
+  libc.bytes_to_string out
 
-def notify summary:String body:String urgent:bool -> ()
-  if _notifications_disabled
+def show_in_file_manager target_path:String -> ()
+  if target_path.trim.is_empty
     return ()
-  mut urg_byte = "byte 1"
-  mut timeout = "int32 8000"
-  if urgent
-    urg_byte = "byte 2"
-    timeout = "int32 0"
-  _ = spawn fn () -> ()
-    r = process.run_cmd "gdbus" [
-      "call", "--session",
-      "--dest", "org.freedesktop.Notifications",
-      "--object-path", "/org/freedesktop/Notifications",
-      "--method", "org.freedesktop.Notifications.Notify",
-      "Autotakeout", "0", "autotakeout", summary, body,
-      "['default', 'Open Autotakeout', 'open', 'Open Autotakeout']",
-      "{'urgency': <${urg_byte}>, 'desktop-entry': <'autotakeout'>}",
-      timeout
-    ]
-    if r.is_err
-      ns = process.which "notify-send"
-      if not ns.is_empty
-        mut u = "normal"
-        if urgent
-          u = "critical"
-        _ = process.run_cmd ns ["-a", "Autotakeout", "-u", u, summary, body]
-
-def send_reminder_notification summary:String body:String -> ()
-  if _notifications_disabled
+  grove_bin = process.which "grove"
+  if not grove_bin.is_empty
+    if (process.spawn_detached grove_bin ["--select", target_path]) > 0
+      return ()
+  if dbus.dbus_open_file_in_manager target_path
     return ()
-  r = process.run_cmd "gdbus" [
-    "call", "--session",
-    "--dest", "org.freedesktop.Notifications",
-    "--object-path", "/org/freedesktop/Notifications",
-    "--method", "org.freedesktop.Notifications.Notify",
-    "Autotakeout", "0", "autotakeout", summary, body,
-    "['default', 'Open Autotakeout', 'open', 'Open Autotakeout']",
-    "{'urgency': <byte 1>, 'desktop-entry': <'autotakeout'>}",
-    "0"
-  ]
-  if r.is_err
-    ns = process.which "notify-send"
-    if not ns.is_empty
-      _ = process.run_cmd ns ["-a", "Autotakeout", summary, body]
+  p = path.new target_path
+  mut dir = target_path
+  if not p.is_dir and not p.parent.str.is_empty
+    dir = p.parent.str
+  _ = dbus.dbus_portal_open_uri "file://$dir"
 
-def find_latch_binary -> String
-  ov = env.get_env_or "AUTOTAKEOUT_LATCH_BIN" ""
-  if not ov.trim.is_empty and fs_exists ov.trim
-    return ov.trim
-  home = config.home_dir
-  cands = [
-    "${home}/.local/bin/latch",
-    "${home}/.local/state/devloop/latch/bin/latch"
-  ]
-  for c in cands
-    if fs_exists c
-      return c
-  process.which "latch"
+def open_file target:String -> ()
+  t = target.trim
+  if t.is_empty
+    return ()
+  if (t.starts_with "http://") or (t.starts_with "https://") or (t.starts_with "file://")
+    _ = dbus.dbus_portal_open_uri t
+    return ()
+  if (path.new t).is_dir
+    grove_bin = process.which "grove"
+    if not grove_bin.is_empty
+      if (process.spawn_detached grove_bin [t]) > 0
+        return ()
+    if dbus.dbus_open_file_in_manager t
+      return ()
+  _ = dbus.dbus_portal_open_uri "file://$t"
+
+def find_latch_binary -> Option[String]
+  ov = (env.get_env_or "AUTOTAKEOUT_LATCH_BIN" "").trim
+  if not ov.is_empty and (path.new ov).is_file
+    return Some ov
+  local_latch = config.home_dir.join ".local/bin/latch"
+  if local_latch.is_file
+    return Some local_latch.str
+  w = process.which "latch"
+  if not w.is_empty
+    return Some w
+  None
 
 def latch_available -> bool
-  if not find_latch_binary.is_empty
+  if find_latch_binary.is_some
     return true
-  r = process.run_cmd "gdbus" [
-    "call", "--session",
-    "--dest", "org.freedesktop.DBus",
-    "--object-path", "/org/freedesktop/DBus",
-    "--method", "org.freedesktop.DBus.NameHasOwner",
-    "io.github.benwbooth.Latch"
-  ]
-  if not r.is_err
-    out = r.unwrap_or ""
-    if out.contains "true"
+  if let Ok(vals) = dbus.call_method dbus.BUS_SESSION "org.freedesktop.DBus" "/org/freedesktop/DBus" "org.freedesktop.DBus" "NameHasOwner" ["io.github.benwbooth.Latch"] 1500
+    if not vals.is_empty and vals[0] == "true"
       return true
   false
 
-def open_latch autotype_query:String password_only:bool -> Result[String, String]
-  mut payload = ""
-  if not autotype_query.is_empty
-    if password_only
-      payload = json.obj [json.kv_bool "autotype" true, json.kv "search" autotype_query, json.kv "mode" "pass"]
-    else
-      payload = json.obj [json.kv_bool "autotype" true, json.kv "search" autotype_query]
-  else
-    payload = json.obj [json.kv_bool "quickUnlock" true]
-
-  db = process.run_cmd "gdbus" [
-    "call", "--session",
-    "--dest", "io.github.benwbooth.Latch",
-    "--object-path", "/io/github/benwbooth/Latch",
-    "--method", "io.github.benwbooth.Latch.Activate",
-    payload
-  ]
-  if not db.is_err
-    return Ok "activated"
-
-  bin = find_latch_binary
-  if bin.is_empty
-    return Err "Latch was not found on PATH (~/.local/bin/latch)."
-  mut args: Array[String] = []
-  if not autotype_query.is_empty
-    args = ["--autotype", autotype_query]
-  _ = spawn fn () -> ()
-    _ = process.run_cmd bin args
-  Ok "launched"
-
-def open_path path:String -> ()
-  if path.trim.is_empty
-    return ()
-  _ = spawn fn () -> ()
-    gr = process.which "grove"
-    if not gr.is_empty
-      _ = process.run_cmd gr [path]
-    else
-      _ = process.run_cmd "xdg-open" [path]
-
-def show_in_file_manager path:String -> ()
-  if path.trim.is_empty
-    return ()
-  _ = spawn fn () -> ()
-    gr = process.which "grove"
-    mut done = false
-    if not gr.is_empty
-      r = process.run_cmd gr ["--select", path]
-      if not r.is_err
-        done = true
-    if not done
-      uri = "file://${path}"
-      db = process.run_cmd "gdbus" [
-        "call", "--session",
-        "--dest", "org.freedesktop.FileManager1",
-        "--object-path", "/org/freedesktop/FileManager1",
-        "--method", "org.freedesktop.FileManager1.ShowItems",
-        "['${uri}']", ""
+## Open/raise Latch, optionally opening its Quick Auto-Type picker pre-filtered
+## with `autotype_query` (e.g. `"google"`). `password_only` makes the
+## picker's Enter type just the password. A locked Latch starts quick unlock
+## (fingerprint) right away either way.
+def open_latch autotype_query:Option[String] password_only:bool -> Result[(), String]
+  mut req = ""
+  match autotype_query
+    Some(q) ->
+      if password_only
+        req = json.obj [
+          json.kv_bool "autotype" true,
+          json.kv "search" q,
+          json.kv "mode" "pass"
+        ]
+      else
+        req = json.obj [
+          json.kv_bool "autotype" true,
+          json.kv "search" q
+        ]
+    None ->
+      req = json.obj [
+        json.kv_bool "quickUnlock" true
       ]
-      if db.is_err
-        pdir = fs.parent_dir path
-        mut target = pdir
-        if target.is_empty
-          target = path
-        _ = process.run_cmd "xdg-open" [target]
+  if (dbus.call_method dbus.BUS_SESSION "io.github.benwbooth.Latch" "/io/github/benwbooth/Latch" "io.github.benwbooth.Latch" "Activate" [req] 1500).is_ok
+    return Ok ()
+  bin_opt = find_latch_binary
+  if bin_opt.is_none
+    return Err "Latch was not found on PATH (~/.local/bin/latch)."
+  bin = bin_opt.unwrap
+  mut args: Array[String] = []
+  if let Some(q) = autotype_query
+    args.push "--autotype"
+    if not q.is_empty
+      args.push q
+  if (process.spawn_detached bin args) <= 0
+    return Err "Failed to launch Latch ($bin)."
+  Ok ()
 
-def choose_path current:String directory:bool title:String -> String
-  mut start_dir = config.expand_tilde current
-  if start_dir.is_empty
-    start_dir = config.home_dir
-  kd = process.which "kdialog"
-  if not kd.is_empty
-    mut args: Array[String] = []
-    if directory
-      args = ["--title", title, "--getexistingdirectory", start_dir]
-    else
-      args = ["--title", title, "--getopenfilename", start_dir]
-    r = process.run_cmd kd args
-    if not r.is_err
-      p = (r.unwrap_or "").trim
-      if not p.is_empty
-        return p
-  zn = process.which "zenity"
-  if not zn.is_empty
-    mut args = ["--file-selection", "--title=${title}", "--filename=${start_dir}/"]
-    if directory
-      args.push "--directory"
-    r = process.run_cmd zn args
-    if not r.is_err
-      p = (r.unwrap_or "").trim
-      if not p.is_empty
-        return p
-  ""
+def _sanitize_sender raw_name:String -> String
+  mut cur = raw_name
+  while cur.starts_with ":"
+    cur = cur[1:]
+  cur.string.replace "." "_"
 
-def copy_text text:String -> ()
-  if text.is_empty
-    return ()
-  wc = process.which "wl-copy"
-  if not wc.is_empty
-    _ = process.run_sh "printf '%s' ${json.quote text} | '${wc}'"
-    return ()
-  xc = process.which "xclip"
-  if not xc.is_empty
-    _ = process.run_sh "printf '%s' ${json.quote text} | '${xc}' -selection clipboard"
+def choose_path current:String directory:bool title:String -> Result[Option[String], String]
+  conn = dbus.connect dbus.BUS_SESSION
+  if conn == 0
+    return Err "D-Bus session bus is unavailable."
+  uname = dbus.unique_name dbus.BUS_SESSION
+  if uname.is_empty
+    return Err "No D-Bus unique name."
+  ns = datetime.now_unix_secs_nanos
+  stamp = (ns[0] * 1000) + (ns[1] / 1000000)
+  token = "autotakeout${libc.getpid}_$stamp"
+  sender = _sanitize_sender uname
+  req_path = "/org/freedesktop/portal/desktop/request/$sender/$token"
+  rule = "type='signal',interface='org.freedesktop.portal.Request',path='$req_path',member='Response'"
+  _ = dbus.add_match dbus.BUS_SESSION rule
 
-def clipboard_text -> String
-  wp = process.which "wl-paste"
-  if not wp.is_empty
-    r = process.run_cmd wp ["--no-newline"]
-    if not r.is_err
-      return r.unwrap_or ""
-  xc = process.which "xclip"
-  if not xc.is_empty
-    r = process.run_cmd xc ["-o", "-selection", "clipboard"]
-    if not r.is_err
-      return r.unwrap_or ""
-  ""
+  mut msg = dbus.new_method_call "org.freedesktop.portal.Desktop" "/org/freedesktop/portal/desktop" "org.freedesktop.portal.FileChooser" "OpenFile"
+  if msg.ptr == 0
+    _ = dbus.remove_match dbus.BUS_SESSION rule
+    return Err "Failed to construct FileChooser D-Bus request."
+  mut it = dbus.iter_init_append msg
+  _ = it.append_string ""
+  _ = it.append_string title
+  mut opts = it.open_container dbus.TYPE_ARRAY "{sv}" true
 
-def tray_watcher_available -> bool
-  r = process.run_cmd "gdbus" [
-    "call", "--session",
-    "--dest", "org.kde.StatusNotifierWatcher",
-    "--object-path", "/StatusNotifierWatcher",
-    "--method", "org.freedesktop.DBus.Peer.Ping"
-  ]
-  not r.is_err
+  mut e_tok = opts.open_container dbus.TYPE_DICT_ENTRY "" false
+  _ = e_tok.append_string "handle_token"
+  _ = e_tok.append_variant_string token
+  _ = opts.close_container e_tok
 
-def tray_status_line running:bool waiting_email:bool due:bool days_since:i64 -> String
-  if waiting_email
-    return "Waiting for Takeout email from Google…"
-  if running
-    return "Autotakeout · Running"
-  if due
-    return "Monthly Takeout due"
-  if days_since == 0
-    return "Up to date · Backed up today"
-  if days_since > 0
-    return "Up to date · Last backup ${days_since}d ago"
-  "Autotakeout · Ready"
+  mut e_dir = opts.open_container dbus.TYPE_DICT_ENTRY "" false
+  _ = e_dir.append_string "directory"
+  mut v_dir = e_dir.open_container dbus.TYPE_VARIANT "b" true
+  _ = v_dir.append_bool directory
+  _ = e_dir.close_container v_dir
+  _ = opts.close_container e_dir
 
-def _sock_path -> String
-  rt = env.get_env_or "XDG_RUNTIME_DIR" "/tmp"
-  "${rt}/autotakeout-ben.sock"
+  mut e_lbl = opts.open_container dbus.TYPE_DICT_ENTRY "" false
+  _ = e_lbl.append_string "accept_label"
+  _ = e_lbl.append_variant_string "Choose"
+  _ = opts.close_container e_lbl
 
-def single_claim_or_forward background:bool -> bool
-  is_test = not (env.get_env_or "AUTOTAKEOUT_TEST" "").is_empty
-  is_shot = (not (env.get_env_or "AUTOTAKEOUT_SCREENSHOT" "").is_empty) or (not (env.get_env_or "BENUI_SCREENSHOT" "").is_empty)
-  if is_test or is_shot
-    return true
-  sp = _sock_path
-  fd = net.unix_connect sp 250
-  if fd >= 0
-    mut msg = "show\n"
-    if background
-      msg = "ping\n"
-    _ = net.unix_write fd msg
-    net.unix_close fd
-    return false
-  true
+  if not current.trim.is_empty
+    mut dir_str = current.trim
+    cp = path.new dir_str
+    if not directory and not cp.parent.str.is_empty
+      dir_str = cp.parent.str
+    if (path.new dir_str).exists
+      mut cur_bytes = libc.string_to_bytes dir_str
+      cur_bytes.push (trunc_u8 0)
+      mut e_cf = opts.open_container dbus.TYPE_DICT_ENTRY "" false
+      _ = e_cf.append_string "current_folder"
+      mut v_cf = e_cf.open_container dbus.TYPE_VARIANT "ay" true
+      _ = v_cf.append_bytes cur_bytes
+      _ = e_cf.close_container v_cf
+      _ = opts.close_container e_cf
+
+  _ = it.close_container opts
+  it.free
+
+  rep_res = dbus.send_and_block conn msg 5000
+  dbus.msg_unref msg
+  if let Err(e) = rep_res
+    _ = dbus.remove_match dbus.BUS_SESSION rule
+    return Err "The desktop's file chooser isn't available ($e)."
+  if let Ok(r) = rep_res
+    mut rep = r
+    dbus.msg_unref rep
+
+  mut waited_ms: i64 = 0
+  while waited_ms < 120000
+    if let Some(sig) = dbus.poll_signal dbus.BUS_SESSION 200
+      if sig.path == req_path and sig.member == "Response"
+        _ = dbus.remove_match dbus.BUS_SESSION rule
+        if sig.args.is_empty
+          return Ok None
+        code = (string.try_parse_i64 sig.args[0]) ?? 1
+        if code != 0
+          return Ok None
+        for a in sig.args
+          if a.starts_with "file://"
+            return Ok (Some (percent_decode a[7:]))
+        return Ok None
+    waited_ms += 200
+  _ = dbus.remove_match dbus.BUS_SESSION rule
+  Err "The file chooser closed unexpectedly."
+
+test "desktop_percent_decode_and_sender_sanitize"
+  assert_eq (percent_decode "/mnt/stuff/Google%20Takeout/archive%2B1.tgz") "/mnt/stuff/Google Takeout/archive+1.tgz"
+  assert_eq (_sanitize_sender ":1.428") "1_428"

@@ -1,0 +1,78 @@
+{
+  "name": "autotakeout",
+  "entry": "src/main.ben",
+  "launcher": "~/.local/bin/autotakeout",
+  "study_cmd": "QT_QPA_PLATFORM=offscreen /run/current-system/sw/bin/autotakeout --screenshot {REF_PNG}",
+  "screenshot_args": [],
+  "min_layout_similarity": 75.0,
+  "max_stubs": {
+    "match_expr": 0,
+    "matches_pat": 0,
+    "array_str_find": 0
+  },
+  "claims": [
+    {
+      "title": "CLI --help prints full usage with all flags",
+      "args": ["--help"],
+      "expect_contains": [
+        "Autotakeout",
+        "--background",
+        "--remind-check",
+        "--remind-now",
+        "--sync-timer",
+        "--screenshot FILE",
+        "--help, -h",
+        "--version, -V"
+      ]
+    },
+    {
+      "title": "CLI --version prints autotakeout 0.1.0",
+      "args": ["--version"],
+      "expect_contains": ["autotakeout 0.1.0"]
+    },
+    {
+      "title": "CLI --remind-check evaluates monthly backup schedule cleanly",
+      "args": ["--remind-check"],
+      "expect_not_contains": ["panic", "Segmentation fault"]
+    },
+    {
+      "title": "Headless GUI renders Overview with sidebar, metric cards, Quick Actions, and Setup Readiness",
+      "args": ["--headless", "--size", "140x100"],
+      "expect_contains": [
+        "Autotakeout",
+        "Overview",
+        "Start Takeout Run",
+        "Quick Actions",
+        "Setup Readiness",
+        "Gmail API OAuth",
+        "Browser Profile",
+        "Latch Password Manager",
+        "Recent Runs"
+      ]
+    },
+    {
+      "title": "Clicking Snapshots in sidebar navigates to Restic Snapshots view",
+      "args": ["--headless", "--size", "140x100", "--click", "10,23"],
+      "expect_contains": [
+        "Restic Snapshots",
+        "FUSE Snapshot Mount",
+        "Verify Backup",
+        "No snapshots loaded yet.",
+        "Load Snapshots"
+      ]
+    },
+    {
+      "title": "Clicking Configuration in sidebar navigates to Configuration editor",
+      "args": ["--headless", "--size", "140x100", "--click", "10,31"],
+      "expect_contains": [
+        "Configuration",
+        "Save Changes",
+        "Google Takeout Products",
+        "Google Photos",
+        "Gmail / Mail",
+        "Google Drive",
+        "Gmail OAuth & Browser"
+      ]
+    }
+  ]
+}

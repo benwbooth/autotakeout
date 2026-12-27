@@ -1,10 +1,12 @@
-## Direct 1-to-1 port of autotakeout/src/cairn.rs
-## Discovers Cairn repositories & backup plans from ~/.config/cairn/config.json,
-## creates/links "Google Takeout" plan, lists snapshots, and launches Cairn.
+## Ported from src/cairn.rs via ben-port v3 (AST-based Rust -> BenLang LLVM 21).
+## Cairn backup manager discovery, config matching, snapshot fetching, and D-Bus activation.
 import config
+import dbus
 import env
 import fs
 import json
+import libc
+import path
 import process
 import string
 
@@ -23,15 +25,7 @@ struct CairnPlanSummary
   paths: Array[String]
   tags: Array[String]
 
-struct SnapshotItem
-  id: String
-  short_id: String
-  time: String
-  hostname: String
-  paths_str: String
-  tags_str: String
-
-struct CairnStatus
+struct CairnInfo
   available: bool
   gui_available: bool
   cli_path: String
@@ -45,281 +39,361 @@ struct CairnStatus
   effective_plan_id: String
   effective_plan_name: String
   using_cairn: bool
-  repo_name: String
-  plan_name: String
 
-def cairn_config_path -> String
-  "${config.xdg_config_home}/cairn/config.json"
+def default_cairn_info -> CairnInfo
+  CairnInfo
+    available: false
+    gui_available: false
+    cli_path: ""
+    repos: []
+    plans: []
+    matched_repo_id: ""
+    matched_plan_id: ""
+    effective_repo_id: ""
+    effective_repo_name: ""
+    effective_repo_uri: ""
+    effective_plan_id: ""
+    effective_plan_name: ""
+    using_cairn: false
 
-def find_cairn_gui -> String
-  ov = env.get_env_or "AUTOTAKEOUT_CAIRN_BIN" ""
-  if not ov.trim.is_empty and fs_exists ov.trim
-    return ov.trim
-  local = "${config.home_dir}/.local/bin/cairn"
-  if fs_exists local
-    return local
-  process.which "cairn"
+def cairn_config_path -> path.Path
+  xdg = env.get_env_or "XDG_CONFIG_HOME" ""
+  if not xdg.is_empty
+    return (path.new xdg).join "cairn/config.json"
+  (config.home_dir.join ".config").join "cairn/config.json"
 
-def find_cairn_cli -> String
-  ov = env.get_env_or "AUTOTAKEOUT_CAIRN_CLI" ""
-  if not ov.trim.is_empty and fs_exists ov.trim
-    return ov.trim
+def find_cairn_gui -> Option[path.Path]
+  ov = (env.get_env_or "AUTOTAKEOUT_CAIRN_BIN" "").trim
+  if not ov.is_empty
+    pb = path.new ov
+    if pb.is_file
+      return Some pb
+  local_bin = config.home_dir.join ".local/bin/cairn"
+  if local_bin.is_file
+    return Some local_bin
+  w = process.which "cairn"
+  if not w.is_empty
+    return Some (path.new w)
+  None
+
+def find_cairn_cli -> Option[path.Path]
+  ov = (env.get_env_or "AUTOTAKEOUT_CAIRN_CLI" "").trim
+  if not ov.is_empty
+    pb = path.new ov
+    if pb.is_file
+      return Some pb
   home = config.home_dir
-  st = config.xdg_state_home
-  cands = [
-    "${st}/devloop/cairn/bin/cairn-cli",
-    "${home}/src/cairn/target/debug/cairn-cli",
-    "${home}/src/cairn/target/release/cairn-cli",
-    "${st}/devloop/cairn/bin/cairn",
-    "${home}/src/cairn/target/debug/cairn"
+  xdg_state = env.get_env_or "XDG_STATE_HOME" ""
+  mut state_base = home.join ".local/state"
+  if not xdg_state.is_empty
+    state_base = path.new xdg_state
+  for cand in [
+    state_base.join "devloop/cairn/bin/cairn-cli",
+    home.join "src/cairn/target/debug/cairn-cli",
+    home.join "src/cairn/target/release/cairn-cli",
+    state_base.join "devloop/cairn/bin/cairn",
+    home.join "src/cairn/target/debug/cairn"
   ]
-  for c in cands
-    if fs_exists c
-      return c
-  p1 = process.which "cairn-cli"
-  if not p1.is_empty
-    return p1
-  p2 = process.which "cairn"
-  if not p2.is_empty
-    return p2
+    if cand.is_file
+      return Some cand
+  for nm in ["cairn-cli", "cairn"]
+    w = process.which nm
+    if not w.is_empty
+      return Some (path.new w)
   find_cairn_gui
 
-def _norm_path p:String -> String
-  mut s = config.expand_tilde p
-  while s.length > 1 and s.ends_with "/"
-    s = s[0:(s.length - 1)]
-  s
+def _utf8_first_n s:String max_chars:i64 -> String
+  n = s.length
+  mut i: i64 = 0
+  mut count: i64 = 0
+  while i < n and count < max_chars
+    b = str_byte_at s i
+    mut step: i64 = 1
+    if (b & 248) == 240
+      step = 4
+    elif (b & 240) == 224
+      step = 3
+    elif (b & 224) == 192
+      step = 2
+    i += step
+    if i > n
+      i = n
+    count += 1
+  s[0:i]
 
-def _match_repo cfg:config.AutotakeoutConfig repos:Array[CairnRepoSummary] -> String
-  uri = cfg.restic_repo.trim
+def _trim_end_slash s_in:String -> String
+  mut cur = s_in
+  while cur.length > 1 and (cur.ends_with "/")
+    cur = cur[0:(cur.length - 1)]
+  cur
+
+def parse_cairn_repos_and_plans raw_text:String -> (Array[CairnRepoSummary], Array[CairnPlanSummary])
+  mut repos: Array[CairnRepoSummary] = []
+  mut plans: Array[CairnPlanSummary] = []
+  val = json.parse raw_text
+  if not val.is_object
+    return (repos, plans)
+  if let Some(rarr) = (val.get "repos").as_array
+    for r in rarr
+      id = (r.get "id").str_or ""
+      if not id.is_empty
+        repos.push CairnRepoSummary
+          id
+          name: (r.get "name").str_or ""
+          kind: (r.get "kind").str_or ""
+          uri: (r.get "uri").str_or ""
+          rclone_remote: (r.get "rclone_remote").str_or ""
+          rclone_path: (r.get "rclone_path").str_or ""
+  if let Some(parr) = (val.get "plans").as_array
+    for p in parr
+      id = (p.get "id").str_or ""
+      if not id.is_empty
+        mut ps: Array[String] = []
+        if let Some(pa) = (p.get "paths").as_array
+          for x in pa
+            if let Some(xs) = x.as_str
+              ps.push xs
+        mut ts: Array[String] = []
+        if let Some(ta) = (p.get "tags").as_array
+          for x in ta
+            if let Some(xs) = x.as_str
+              ts.push xs
+        plans.push CairnPlanSummary
+          id
+          name: (p.get "name").str_or ""
+          repo_id: (p.get "repo_id").str_or ""
+          paths: ps
+          tags: ts
+  (repos, plans)
+
+def read_cairn_repos_and_plans -> (Array[CairnRepoSummary], Array[CairnPlanSummary])
+  cp = cairn_config_path
+  if not cp.is_file
+    return ([], [])
+  raw_text = cp.read ?? ""
+  if raw_text.is_empty
+    return ([], [])
+  parse_cairn_repos_and_plans raw_text
+
+def norm_path p:String -> String
+  pb = config.expand_tilde p
+  rp = fs.realpath pb.str
+  mut eff = pb.str
+  if not rp.is_empty
+    eff = rp
+  _trim_end_slash eff
+
+def match_repo cfg:config.TakeoutConfig repos:Array[CairnRepoSummary] -> Option[String]
   bucket = cfg.b2_bucket.trim
-  if not uri.is_empty
+  repo_uri = cfg.restic_repo.trim
+  if not repo_uri.is_empty
     for r in repos
-      if r.uri == uri
-        return r.id
+      if r.uri == repo_uri
+        return Some r.id
   if not bucket.is_empty
     for r in repos
       if (r.rclone_path.contains bucket) or (r.uri.contains bucket)
-        return r.id
+        return Some r.id
   for r in repos
-    nl = r.name.to_lower
+    nl = r.name.string.to_ascii_lower
     if (r.rclone_path.contains "autotakeout") or (r.uri.contains "autotakeout") or (nl.contains "takeout")
-      return r.id
-  ""
+      return Some r.id
+  None
 
-def _match_plan cfg:config.AutotakeoutConfig repo_id:String plans:Array[CairnPlanSummary] -> String
-  merged_norm = _norm_path (config.resolve_path cfg.script_dir cfg.merged_dir)
+def match_plan cfg:config.TakeoutConfig repo_id:String plans:Array[CairnPlanSummary] -> Option[String]
+  merged_norm = norm_path cfg.resolved_merged_path.str
   for p in plans
     if repo_id.is_empty or p.repo_id == repo_id
       for pp in p.paths
-        if (_norm_path pp) == merged_norm
-          return p.id
+        if (norm_path pp) == merged_norm
+          return Some p.id
   for p in plans
     if repo_id.is_empty or p.repo_id == repo_id
       mut has_tag = false
-      for tg in p.tags
-        if tg == "autotakeout"
+      for t in p.tags
+        if t == "autotakeout"
           has_tag = true
-      nl = p.name.to_lower
+      nl = p.name.string.to_ascii_lower
       if has_tag or p.id == "google-takeout" or p.id == "autotakeout" or (nl.contains "takeout")
-        return p.id
-  ""
+        return Some p.id
+  None
 
-def cairn_detect_with cfg:config.AutotakeoutConfig settings:config.GuiSettings -> CairnStatus
-  cli = find_cairn_cli
-  gui = find_cairn_gui
-  raw = (fs_read cairn_config_path) ?? ""
+def inspect cfg:config.TakeoutConfig settings:config.GuiSettings -> CairnInfo
+  cli_opt = find_cairn_cli
+  gui_opt = find_cairn_gui
+  pair = read_cairn_repos_and_plans
+  repos = pair.0
+  plans = pair.1
+  matched_repo_id = (match_repo cfg repos) ?? ""
 
-  mut repos: Array[CairnRepoSummary] = []
-  mut plans: Array[CairnPlanSummary] = []
-  if not raw.is_empty
-    for robj in config.json_extract_array raw "repos"
-      rid = config.json_str robj "id" ""
-      if not rid.is_empty
-        repos.push (CairnRepoSummary {
-          id: rid,
-          name: config.json_str robj "name" "",
-          kind: config.json_str robj "kind" "",
-          uri: config.json_str robj "uri" "",
-          rclone_remote: config.json_str robj "rclone_remote" "",
-          rclone_path: config.json_str robj "rclone_path" ""
-        })
-    for pobj in config.json_extract_array raw "plans"
-      pid = config.json_str pobj "id" ""
-      if not pid.is_empty
-        plans.push (CairnPlanSummary {
-          id: pid,
-          name: config.json_str pobj "name" "",
-          repo_id: config.json_str pobj "repo_id" "",
-          paths: config.json_extract_array pobj "paths",
-          tags: config.json_extract_array pobj "tags"
-        })
-
-  matched_repo = _match_repo cfg repos
-  mut eff_repo_id = ""
+  mut explicit_repo_ok = false
   want_repo = settings.cairn_repo_id.trim
   if not want_repo.is_empty
     for r in repos
       if r.id == want_repo
-        eff_repo_id = want_repo
-  if eff_repo_id.is_empty
-    if not matched_repo.is_empty
-      eff_repo_id = matched_repo
-    elif repos.length == 1
-      eff_repo_id = repos[0].id
+        explicit_repo_ok = true
 
-  matched_plan = _match_plan cfg eff_repo_id plans
-  mut eff_plan_id = ""
+  mut effective_repo_id = ""
+  if explicit_repo_ok
+    effective_repo_id = want_repo
+  elif not matched_repo_id.is_empty
+    effective_repo_id = matched_repo_id
+  elif repos.length == 1
+    effective_repo_id = repos[0].id
+
+  matched_plan_id = (match_plan cfg effective_repo_id plans) ?? ""
+  mut explicit_plan_ok = false
   want_plan = settings.cairn_plan_id.trim
   if not want_plan.is_empty
     for p in plans
       if p.id == want_plan
-        eff_plan_id = want_plan
-  if eff_plan_id.is_empty
-    eff_plan_id = matched_plan
+        explicit_plan_ok = true
+  mut effective_plan_id = matched_plan_id
+  if explicit_plan_ok
+    effective_plan_id = want_plan
 
-  mut eff_repo_name = ""
-  mut eff_repo_uri = ""
+  mut effective_repo_name = ""
+  mut effective_repo_uri = ""
   for r in repos
-    if r.id == eff_repo_id
-      eff_repo_name = r.name
-      eff_repo_uri = r.uri
+    if r.id == effective_repo_id
+      effective_repo_name = r.name
+      effective_repo_uri = r.uri
 
-  mut eff_plan_name = ""
+  mut effective_plan_name = ""
   for p in plans
-    if p.id == eff_plan_id
-      eff_plan_name = p.name
+    if p.id == effective_plan_id
+      effective_plan_name = p.name
 
-  avail = (not cli.is_empty) or (not gui.is_empty)
-  mut using_c = false
-  if settings.backup_backend != "direct"
-    using_c = avail and (not eff_repo_id.is_empty)
+  available = cli_opt.is_some or gui_opt.is_some
+  using_cairn = match settings.backup_backend
+    "direct" -> false
+    _ -> available and (not effective_repo_id.is_empty)
 
-  mut disp_repo = eff_repo_name
-  if disp_repo.is_empty
-    disp_repo = eff_repo_id
-  if disp_repo.is_empty
-    disp_repo = "Unconfigured"
-  mut disp_plan = eff_plan_name
-  if disp_plan.is_empty
-    disp_plan = "Auto on first backup"
+  mut cli_path = ""
+  if let Some(cp) = cli_opt
+    cli_path = cp.str
 
-  CairnStatus {
-    available: avail,
-    gui_available: not gui.is_empty,
-    cli_path: cli,
-    repos: repos,
-    plans: plans,
-    matched_repo_id: matched_repo,
-    matched_plan_id: matched_plan,
-    effective_repo_id: eff_repo_id,
-    effective_repo_name: eff_repo_name,
-    effective_repo_uri: eff_repo_uri,
-    effective_plan_id: eff_plan_id,
-    effective_plan_name: eff_plan_name,
-    using_cairn: using_c,
-    repo_name: disp_repo,
-    plan_name: disp_plan
-  }
+  CairnInfo
+    available
+    gui_available: gui_opt.is_some
+    cli_path
+    repos
+    plans
+    matched_repo_id
+    matched_plan_id
+    effective_repo_id
+    effective_repo_name
+    effective_repo_uri
+    effective_plan_id
+    effective_plan_name
+    using_cairn
 
-def cairn_detect -> CairnStatus
-  cfg = config.autotakeout_load_config
-  settings = config.load_gui_settings
-  cairn_detect_with cfg settings
-
-def ensure_takeout_plan repo_id:String merged_path:String -> Result[String, String]
-  rid = repo_id.trim
-  if rid.is_empty
+def ensure_takeout_plan repo_id:String merged_path:path.Path -> Result[String, String]
+  if repo_id.trim.is_empty
     return Err "Select a Cairn repository first."
-  cli = find_cairn_cli
-  if cli.is_empty
+  cli_opt = find_cairn_cli
+  if cli_opt.is_none
     return Err "Cairn CLI was not found. Install or build ~/src/cairn first."
-  r = process.run_cmd cli [
-    "plan", "add",
-    "--name", "Google Takeout",
-    "--repo", rid,
-    "--path", merged_path,
-    "--schedule", "manual",
-    "--tag", "autotakeout"
-  ]
-  if r.is_err
-    return Err "Failed to create Cairn backup plan."
-  Ok "google-takeout"
+  bin = (cli_opt.unwrap).str
+  args = ["plan", "add", "--name", "Google Takeout", "--repo", repo_id.trim, "--path", merged_path.str, "--schedule", "manual", "--tag", "autotakeout"]
+  match process.run_cmd bin args
+    Ok(_) -> Ok "google-takeout"
+    Err(e) -> Err "Failed to create Cairn backup plan: ${e.message}"
 
-def fetch_snapshots repo_id:String all_tags:bool -> Result[Array[SnapshotItem], String]
-  rid = repo_id.trim
-  if rid.is_empty
-    return Err "No Cairn repository selected."
-  cli = find_cairn_cli
-  if cli.is_empty
-    return Err "Cairn CLI was not found."
-  r = process.run_cmd cli ["snapshots", rid, "--json"]
-  if r.is_err
-    return Err "Failed to list snapshots via Cairn."
-  raw = r.unwrap_or ""
-  idx = str_index_of raw "["
-  if idx < 0
+def normalize_snapshots_array raw_json_slice:String -> Result[String, String]
+  parsed = json.parse raw_json_slice
+  if not parsed.is_array
     return Err "Unexpected Cairn snapshots JSON output"
-  arr_raw = config.json_balanced_at raw idx
-  if arr_raw.is_empty
-    mut empty_items: Array[SnapshotItem] = []
-    return Ok empty_items
-  wrapped = "{\"items\":${arr_raw}}"
-  objs = config.json_extract_array wrapped "items"
-  mut out: Array[SnapshotItem] = []
-  for obj in objs
-    id = config.json_str obj "id" ""
-    mut sid = config.json_str obj "short_id" ""
-    if sid.is_empty and id.length >= 8
-      sid = id[0:8]
-    tm = config.json_str obj "time" ""
-    host = config.json_str obj "hostname" ""
-    paths = config.json_extract_array obj "paths"
-    tags = config.json_extract_array obj "tags"
-    mut keep = all_tags
-    if not all_tags
-      for tg in tags
-        if tg == "autotakeout"
-          keep = true
-      if tags.is_empty
-        keep = true
-    if keep
-      out.push (SnapshotItem {
-        id: id,
-        short_id: sid,
-        time: tm,
-        hostname: host,
-        paths_str: paths.join ", ",
-        tags_str: tags.join ", "
-      })
-  Ok out
+  mut items: Array[String] = []
+  if let Some(arr) = parsed.as_array
+    for s in arr
+      id = (s.get "id").str_or ""
+      raw_short = (s.get "short_id").str_or ""
+      mut short_id = _utf8_first_n id 8
+      if not raw_short.is_empty
+        short_id = raw_short
+      paths_j = s.get "paths"
+      tags_j = s.get "tags"
+      plan_j = s.get "plan_id"
+      mut paths_raw = "[]"
+      if paths_j.is_array
+        paths_raw = paths_j.to_string_pretty
+      mut tags_raw = "[]"
+      if tags_j.is_array
+        tags_raw = tags_j.to_string_pretty
+      mut plan_raw = "null"
+      if plan_j.is_string
+        plan_raw = json.quote (plan_j.str_or "")
+      items.push (json.obj [
+        json.kv "id" id,
+        json.kv "short_id" short_id,
+        json.kv "time" ((s.get "time").str_or ""),
+        json.kv "hostname" ((s.get "hostname").str_or ""),
+        "\"paths\":$paths_raw",
+        "\"tags\":$tags_raw",
+        "\"plan_id\":$plan_raw"
+      ])
+  Ok (json.arr items)
 
-def open_cairn page:String id:String -> Result[String, String]
-  tok = env.get_env_or "XDG_ACTIVATION_TOKEN" ""
-  payload = json.obj [
-    json.kv "token" tok,
-    json.kv "page" page,
-    json.kv "id" id
+def fetch_snapshots_json repo_id:String -> Result[String, String]
+  if repo_id.trim.is_empty
+    return Err "No Cairn repository selected."
+  cli_opt = find_cairn_cli
+  if cli_opt.is_none
+    return Err "Cairn CLI was not found. Install or build ~/src/cairn first."
+  bin = (cli_opt.unwrap).str
+  match process.run_cmd bin ["snapshots", repo_id.trim, "--json"]
+    Ok(stdout) ->
+      idx = str_index_of stdout "["
+      if idx < 0
+        return Err "Unexpected Cairn snapshots JSON output"
+      normalize_snapshots_array stdout[idx:]
+    Err(e) ->
+      msg = e.message.trim
+      if msg.is_empty
+        return Err "Failed to list snapshots via Cairn."
+      Err msg
+
+def open_cairn page_opt:Option[String] id_opt:Option[String] -> Result[(), String]
+  page_s = page_opt ?? ""
+  id_s = id_opt ?? ""
+  token = env.get_env_or "XDG_ACTIVATION_TOKEN" ""
+  req = json.obj [
+    json.kv "token" token,
+    json.kv "page" page_s,
+    json.kv "id" id_s
   ]
-  db = process.run_cmd "gdbus" [
-    "call", "--session",
-    "--dest", "io.github.benwbooth.Cairn",
-    "--object-path", "/io/github/benwbooth/Cairn",
-    "--method", "io.github.benwbooth.Cairn.Activate",
-    payload
-  ]
-  if not db.is_err
-    return Ok "activated"
-  gui = find_cairn_gui
-  if gui.is_empty
+  if (dbus.call_method dbus.BUS_SESSION "io.github.benwbooth.Cairn" "/io/github/benwbooth/Cairn" "io.github.benwbooth.Cairn" "Activate" [req] 1500).is_ok
+    return Ok ()
+  gui_opt = find_cairn_gui
+  if gui_opt.is_none
     return Err "Cairn was not found on PATH (~/.local/bin/cairn)."
+  bin = (gui_opt.unwrap).str
   mut args: Array[String] = []
-  if page == "repo" and not id.is_empty
-    args = ["--repo", id]
-  elif page == "plan" and not id.is_empty
-    args = ["--plan", id]
-  elif not page.is_empty
-    args = ["--page", page]
-  _ = spawn fn () -> ()
-    _ = process.run_cmd gui args
-  Ok "launched"
+  if page_s == "repo" and not id_s.is_empty
+    args = ["--repo", id_s]
+  elif page_s == "plan" and not id_s.is_empty
+    args = ["--plan", id_s]
+  elif not page_s.is_empty
+    args = ["--page", page_s]
+  pid = process.spawn_detached bin args
+  if pid <= 0
+    return Err "Failed to launch Cairn ($bin)."
+  Ok ()
+
+test "matches_cairn_rclone_repo_by_b2_bucket"
+  mut cfg = config.default_takeout_config
+  cfg.b2_bucket = "benwbooth-autotakeout-restic"
+  cfg.b2_prefix = "autotakeout-restic"
+  repos = [
+    CairnRepoSummary
+      id: "backblaze-b2"
+      name: "Backblaze B2"
+      kind: "rclone"
+      uri: "rclone:Backblaze B2:benwbooth-autotakeout-restic/autotakeout-restic"
+      rclone_remote: "Backblaze B2"
+      rclone_path: "benwbooth-autotakeout-restic/autotakeout-restic"
+  ]
+  matched = match_repo cfg repos
+  assert matched.is_some
+  assert_eq (matched ?? "") "backblaze-b2"

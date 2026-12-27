@@ -1,77 +1,97 @@
-## Direct 1-to-1 port of autotakeout/src/controller.rs
-## Holds full application state, editable form buffers, modal sheet state, and async runner channel.
+## Ported from src/controller.rs via ben-port v3 (AST-based Rust/cxx-qt -> BenLang LLVM 21).
+## Central application state, command dispatch, snapshot list model, inotify file watcher, and tray/menu sync.
 import cairn
 import config
+import desktop
+import env
+import fs
+import json
+import libc
+import notify
+import path
 import reminder
 import runner
 import string
+import tray
+import wayland
+
+struct SnapshotItem
+  id: String
+  short_id: String
+  time: String
+  hostname: String
+  paths_joined: String
+  tags_joined: String
 
 struct AutotakeoutController
-  cfg: config.AutotakeoutConfig
+  cfg: config.TakeoutConfig
   settings: config.GuiSettings
-  cairn: cairn.CairnStatus
-  reminder: reminder.ReminderState
-  runner: runner.RunnerState
-  prompt: runner.PromptRequest
-  run_opts: runner.TakeoutRunOptions
-  runner_ch: Channel[String]
-  runner_pending: AtomicI64
-  snapshots: Array[cairn.SnapshotItem]
-  snapshots_loading: bool
-  show_all_tags: bool
-  selected_snap_id: String
-  active_page: String
-  sidebar_open: bool
+  history: config.RunHistory
+  env_info: config.EnvInspection
+  rem_status: reminder.ReminderStatus
+  cairn_info: cairn.CairnInfo
+  latch_available: bool
+  hearth_mode: String
+  hearth_accent_hex: String
+  theme_mode_override: String
+
+  run_mgr: runner.Runner
+  tray_state: tray.TrayState
+  tray_svc: tray.TrayService
+
+  page: String
+  sidebar_shown: bool
+  window_visible: bool
+  should_quit: bool
+  testing: bool
   open_menu: String
+  open_combo: String
   active_sheet: String
   focused_field: String
-  should_quit: bool
-  auto_scroll: bool
+
   toast_msg: String
   toast_error: bool
+  toast_until_unix: i64
 
-  ## ReminderView form fields
-  rem_enabled: bool
-  rem_interval: String
-  rem_time: String
-  rem_auto_sync: bool
-  unit_preview_title: String
-  unit_preview: String
+  auto_scroll_log: bool
+  snapshots: Array[SnapshotItem]
+  snapshots_show_all: bool
+  selected_snap_id: String
 
-  ## ConfigView form fields
-  prod_photos: bool
-  prod_mail: bool
-  prod_drive: bool
+  ## ReminderView draft fields
+  rem_en: bool
+  rem_interval_txt: String
+  rem_time_txt: String
+  rem_autosync: bool
+  rem_unit_preview_title: String
+  rem_unit_preview: String
+
+  ## ConfigView draft fields
+  cfg_photos: bool
+  cfg_mail: bool
+  cfg_drive: bool
   cfg_create_export: bool
-  cfg_poll: String
-  cfg_downloader: String
-  cfg_credentials: String
-  cfg_browser: String
-  cfg_profile: String
-  cfg_raw: String
-  cfg_merged: String
-  cfg_restic_enabled: bool
-  cfg_backend_cairn: bool
-  cfg_cairn_repo_id: String
-  cfg_b2_bucket: String
-  cfg_b2_prefix: String
-  cfg_restic_repo: String
-  cfg_restic_pw: String
-  cfg_verify_restic: bool
+  cfg_poll_txt: String
+  cfg_dl_idx: i64
+  cfg_cred_txt: String
+  cfg_browser_txt: String
+  cfg_profile_txt: String
+  cfg_raw_txt: String
+  cfg_merged_txt: String
+  cfg_restic_en: bool
+  cfg_backend_idx: i64
+  cfg_cairn_repo_idx: i64
+  cfg_b2_bucket_txt: String
+  cfg_b2_prefix_txt: String
+  cfg_restic_repo_txt: String
+  cfg_restic_pw_txt: String
+  cfg_verify: bool
   cfg_full_check: bool
-  cfg_subset: String
-  cfg_samples: String
+  cfg_subset_txt: String
+  cfg_samples_txt: String
 
-  ## Modal sheet fields
-  prompt_input: String
-  b2_key_id: String
-  b2_key: String
-  prune_keep: String
-  confirm_title: String
-  confirm_msg: String
-  confirm_ok_label: String
-  confirm_action: String
-  set_appearance: String
+  ## SettingsSheet draft fields
+  set_app_idx: i64
   set_close_tray: bool
   set_min_tray: bool
   set_notif_email: bool
@@ -79,141 +99,595 @@ struct AutotakeoutController
   set_notif_done: bool
   set_notif_err: bool
 
-def sync_forms_from_state inout ctl:AutotakeoutController -> ()
-  ctl.rem_enabled = ctl.settings.reminder_enabled
-  ctl.rem_interval = "${ctl.settings.reminder_interval_days}"
-  ctl.rem_time = ctl.settings.reminder_time
-  ctl.rem_auto_sync = ctl.settings.auto_sync_timer
+  ## RunOptionsSheet draft fields
+  ro_new_export: bool
+  ro_force_login: bool
+  ro_force_clean: bool
+  ro_skip_extract: bool
+  ro_skip_restic: bool
 
-  mut has_p = false
-  mut has_m = false
-  mut has_d = false
-  for p in ctl.cfg.products
-    if p == "Google Photos"
-      has_p = true
-    elif p == "Mail"
-      has_m = true
-    elif p == "Drive"
-      has_d = true
-  ctl.prod_photos = has_p
-  ctl.prod_mail = has_m
-  ctl.prod_drive = has_d
+  ## B2SecretsSheet draft fields
+  b2_key_id_txt: String
+  b2_key_txt: String
 
-  ctl.cfg_create_export = ctl.settings.create_export
-  ctl.cfg_poll = "${ctl.settings.poll_seconds}"
-  ctl.cfg_downloader = ctl.settings.downloader
-  ctl.cfg_credentials = ctl.cfg.credentials
-  ctl.cfg_browser = ctl.cfg.browser
-  ctl.cfg_profile = ctl.cfg.profile
-  ctl.cfg_raw = ctl.cfg.raw_dir
-  ctl.cfg_merged = ctl.cfg.merged_dir
-  ctl.cfg_restic_enabled = ctl.settings.restic_enabled
-  ctl.cfg_backend_cairn = (ctl.settings.backup_backend != "direct")
-  mut rid = ctl.settings.cairn_repo_id
-  if rid.is_empty
-    rid = ctl.cairn.effective_repo_id
-  ctl.cfg_cairn_repo_id = rid
-  ctl.cfg_b2_bucket = ctl.cfg.b2_bucket
-  ctl.cfg_b2_prefix = ctl.cfg.b2_prefix
-  ctl.cfg_restic_repo = ctl.cfg.restic_repo
-  ctl.cfg_restic_pw = ctl.cfg.restic_password_file
-  ctl.cfg_verify_restic = ctl.settings.verify_restic
-  ctl.cfg_full_check = ctl.settings.restic_full_check
-  ctl.cfg_subset = ctl.settings.restic_check_subset
-  ctl.cfg_samples = "${ctl.settings.restic_sample_count}"
+  ## PruneSheet draft field
+  prune_keep_txt: String
 
-  ctl.set_appearance = ctl.settings.appearance
-  ctl.set_close_tray = ctl.settings.close_to_tray
-  ctl.set_min_tray = ctl.settings.minimize_to_tray
-  ctl.set_notif_email = ctl.settings.notify_email_ready
-  ctl.set_notif_attn = ctl.settings.notify_attention
-  ctl.set_notif_done = ctl.settings.notify_complete
-  ctl.set_notif_err = ctl.settings.notify_error
+  ## PromptSheet draft fields
+  prompt_input_txt: String
+  prompt_reveal: bool
+  prompt_latch_opened: bool
+  prompt_initial_clip: String
+  prompt_clip_ready: bool
 
-def refresh_state inout ctl:AutotakeoutController -> ()
-  ctl.cfg = config.autotakeout_load_config
-  ctl.settings = config.load_gui_settings
-  ctl.cairn = cairn.cairn_detect_with ctl.cfg ctl.settings
-  ctl.reminder = reminder.reminder_load_with ctl.cfg ctl.settings
-  sync_forms_from_state ctl
+  ## ConfirmSheet state
+  confirm_title: String
+  confirm_message: String
+  confirm_ok_text: String
+  confirm_action: String
 
-def autotakeout_controller_new -> AutotakeoutController
-  cfg = config.autotakeout_load_config
+  ## Live file-watch mtimes
+  last_watch_unix: i64
+  mtime_cfg: i64
+  mtime_gui: i64
+  mtime_pend: i64
+  mtime_cairn: i64
+  mtime_hearth: i64
+
+def _read_hearth_appearance -> (String, String)
+  hp = config.hearth_settings_file
+  if not hp.is_file
+    return ("dark", "")
+  raw = hp.read ?? ""
+  if raw.is_empty
+    return ("dark", "")
+  doc = json.parse raw
+  app = doc.get "appearance"
+  if not app.is_object
+    return ("dark", "")
+  mode = (app.get "mode").str_or "dark"
+  acc = (app.get "accent").str_or ""
+  (mode, acc)
+
+def _has_product prods:Array[String] target:String -> bool
+  for p in prods
+    if p == target
+      return true
+  false
+
+def _dl_mode_to_idx m:String -> i64
+  if m == "browser"
+    return 1
+  if m == "aria2c"
+    return 2
+  if m == "curl"
+    return 3
+  0
+
+def _idx_to_dl_mode idx:i64 -> String
+  if idx == 1
+    return "browser"
+  if idx == 2
+    return "aria2c"
+  if idx == 3
+    return "curl"
+  "auto"
+
+def _b01 v:bool -> String
+  if v
+    return "1"
+  "0"
+
+def _fmt_dec2 val:i64 -> String
+  if val < 10
+    return "0$val"
+  "$val"
+
+def parse_snapshots_list raw_json:String -> Array[SnapshotItem]
+  mut out: Array[SnapshotItem] = []
+  doc = json.parse raw_json
+  if let Some(arr) = doc.as_array
+    for s in arr
+      id = (s.get "id").str_or ""
+      mut sid = (s.get "short_id").str_or ""
+      if sid.is_empty and id.length >= 8
+        sid = id[0:8]
+      elif sid.is_empty
+        sid = id
+      mut ps: Array[String] = []
+      if let Some(pa) = (s.get "paths").as_array
+        for p in pa
+          if let Some(ps_item) = p.as_str
+            ps.push ps_item
+      mut ts: Array[String] = []
+      if let Some(ta) = (s.get "tags").as_array
+        for t in ta
+          if let Some(ts_item) = t.as_str
+            ts.push ts_item
+      out.push SnapshotItem
+        id
+        short_id: sid
+        time: (s.get "time").str_or ""
+        hostname: (s.get "hostname").str_or ""
+        paths_joined: ps.string.join ", "
+        tags_joined: ts.string.join ", "
+  out
+
+impl AutotakeoutController
+  def sync_reminder_draft inout self -> ()
+    self.rem_en = self.settings.reminder_enabled
+    self.rem_interval_txt = "${self.settings.reminder_interval_days}"
+    self.rem_time_txt = self.settings.reminder_time
+    self.rem_autosync = self.settings.auto_sync_timer
+
+  def sync_config_draft inout self -> ()
+    prods = self.cfg.products
+    self.cfg_photos = _has_product prods "Google Photos"
+    self.cfg_mail = _has_product prods "Mail"
+    self.cfg_drive = _has_product prods "Drive"
+    self.cfg_create_export = self.settings.create_export
+    self.cfg_poll_txt = "${self.settings.poll_seconds}"
+    self.cfg_dl_idx = _dl_mode_to_idx self.settings.downloader
+    self.cfg_cred_txt = self.cfg.credentials
+    self.cfg_browser_txt = self.cfg.browser
+    self.cfg_profile_txt = self.cfg.profile
+    if self.cfg.raw.is_empty
+      self.cfg_raw_txt = "data/raw"
+    else
+      self.cfg_raw_txt = self.cfg.raw
+    if self.cfg.merged.is_empty
+      self.cfg_merged_txt = "data/merged"
+    else
+      self.cfg_merged_txt = self.cfg.merged
+    self.cfg_restic_en = self.settings.restic_enabled
+    if self.settings.backup_backend == "direct"
+      self.cfg_backend_idx = 1
+    else
+      self.cfg_backend_idx = 0
+    mut r_idx: i64 = 0
+    mut want_repo = self.settings.cairn_repo_id
+    if want_repo.is_empty
+      want_repo = self.cairn_info.effective_repo_id
+    mut k: i64 = 0
+    repos = self.cairn_info.repos
+    while k < repos.length
+      r = repos[k]
+      if r.id == want_repo
+        r_idx = k
+        break
+      k += 1
+    self.cfg_cairn_repo_idx = r_idx
+    self.cfg_b2_bucket_txt = self.cfg.b2_bucket
+    if self.cfg.b2_prefix.is_empty
+      self.cfg_b2_prefix_txt = "autotakeout-restic"
+    else
+      self.cfg_b2_prefix_txt = self.cfg.b2_prefix
+    self.cfg_restic_repo_txt = self.cfg.restic_repo
+    self.cfg_restic_pw_txt = self.cfg.restic_password_file
+    self.cfg_verify = self.settings.verify_restic
+    self.cfg_full_check = self.settings.restic_full_check
+    if self.settings.restic_check_subset.is_empty
+      self.cfg_subset_txt = "1%"
+    else
+      self.cfg_subset_txt = self.settings.restic_check_subset
+    self.cfg_samples_txt = "${self.settings.restic_sample_count}"
+
+  def sync_settings_draft inout self -> ()
+    if self.settings.appearance == "dark"
+      self.set_app_idx = 1
+    elif self.settings.appearance == "light"
+      self.set_app_idx = 2
+    else
+      self.set_app_idx = 0
+    self.set_close_tray = self.settings.close_to_tray
+    self.set_min_tray = self.settings.minimize_to_tray
+    self.set_notif_email = self.settings.notify_email_ready
+    self.set_notif_attn = self.settings.notify_attention
+    self.set_notif_done = self.settings.notify_complete
+    self.set_notif_err = self.settings.notify_error
+
+  def show_toast inout self msg:String is_err:bool -> ()
+    self.toast_msg = msg
+    self.toast_error = is_err
+    mut dur: i64 = 4
+    if is_err
+      dur = 9
+    self.toast_until_unix = config.now_unix_secs + dur
+
+  def recompute_tray inout self -> ()
+    run = self.run_mgr.state
+    prompt = self.run_mgr.prompt
+    rem = self.rem_status
+    mut kind = tray.kind_idle
+    mut status_line = "Ready · No backup recorded yet"
+    mut tooltip = status_line
+
+    if prompt.is_some or (not run.attention_message.is_empty)
+      mut msg = "Action Needed"
+      if let Some(p) = prompt
+        msg = p.title
+      mut what = msg
+      if msg.starts_with "Action needed:"
+        what = msg[14:].trim
+      kind = tray.kind_attention
+      status_line = "Action needed · $what"
+      tooltip = "Action needed: $what"
+    elif run.active and run.waiting_email
+      mut rem_secs = run.next_check_unix - config.now_unix_secs
+      if rem_secs < 0
+        rem_secs = 0
+      mut wait_txt = "Waiting for Takeout email from Google…"
+      if run.next_check_unix > 0
+        wait_txt = "Waiting for Takeout email (next check in ${rem_secs / 60}m ${_fmt_dec2 (rem_secs % 60)}s)"
+      kind = tray.kind_waiting_email
+      status_line = wait_txt
+      tooltip = wait_txt
+    elif run.active
+      mut detail = run.phase_detail
+      if detail.is_empty
+        detail = run.label
+      kind = tray.kind_active
+      status_line = detail
+      tooltip = detail
+    elif run.resumable
+      mut why = "stopped"
+      if run.exit_status == "error"
+        why = "stopped by an error"
+      kind = tray.kind_error
+      status_line = "Takeout run $why · Resume to continue"
+      tooltip = "Your Takeout run was $why before it finished. Resume Takeout Run continues where it left off."
+    elif run.exit_status == "error"
+      kind = tray.kind_error
+      status_line = "Last run failed"
+      tooltip = "Last run failed: ${run.error_message}"
+    elif rem.due
+      kind = tray.kind_reminder_due
+      status_line = "Monthly Takeout due · ${rem.summary_text}"
+      tooltip = "Monthly Takeout due (${rem.summary_text})"
+    else
+      if let Some(d) = rem.days_since_last
+        if d == 0
+          status_line = "Up to date · Backed up today"
+        elif d == 1
+          status_line = "Up to date · Last backup 1 day ago"
+        else
+          status_line = "Up to date · Last backup $d days ago"
+      tooltip = status_line
+
+    self.tray_state = tray.TrayState
+      kind
+      status_line
+      tooltip
+      running: run.active
+      resumable: run.resumable
+      waiting_email: run.active and run.waiting_email
+      reminder_due: rem.due
+      reminder_summary: rem.summary_text
+      window_visible: self.window_visible
+    self.tray_svc.notify_updated
+
+  def refresh_state inout self -> ()
+    self.cfg = config.load_takeout_config
+    self.settings = config.load_gui_settings
+    self.history = config.load_run_history
+    self.env_info = config.inspect_environment self.cfg self.history
+    self.rem_status = reminder.compute_status self.cfg self.settings self.history
+    self.cairn_info = cairn.inspect self.cfg self.settings
+    self.latch_available = desktop.latch_available
+    ha = _read_hearth_appearance
+    self.hearth_mode = ha.0
+    self.hearth_accent_hex = ha.1
+    self.mtime_cfg = (config.file_mtime_unix config.config_file) ?? 0
+    self.mtime_gui = (config.file_mtime_unix config.gui_settings_file) ?? 0
+    self.mtime_pend = (config.file_mtime_unix config.pending_export_file) ?? 0
+    self.mtime_cairn = (config.file_mtime_unix cairn.cairn_config_path) ?? 0
+    self.mtime_hearth = (config.file_mtime_unix config.hearth_settings_file) ?? 0
+    self.recompute_tray
+
+  def start_label self -> String
+    if self.run_mgr.state.resumable
+      return "Resume Takeout Run"
+    "Start Takeout Run"
+
+  def build_global_menu_spec self -> String
+    mut lines: Array[String] = []
+    act_str = _b01 (not self.run_mgr.state.active)
+    run_str = _b01 self.run_mgr.state.active
+    wait_str = _b01 self.run_mgr.state.waiting_email
+    cairn_str = _b01 self.cairn_info.available
+    latch_str = _b01 self.latch_available
+    sb_chk = _b01 self.sidebar_shown
+    ov_chk = _b01 (self.page == "overview")
+    lg_chk = _b01 (self.page == "log")
+    sn_chk = _b01 (self.page == "snapshots")
+    rm_chk = _b01 (self.page == "reminder")
+    cf_chk = _b01 (self.page == "config")
+
+    lines.push "M\tAutotakeout"
+    lines.push "I\tmenu:about\tAbout Autotakeout\t1\t0\t0\thelp-about"
+    lines.push "S"
+    lines.push "I\tsheet:open:settings\tSettings…\t1\t0\t0\tconfigure"
+    lines.push "S"
+    lines.push "I\twindow:hide_tray\tHide to Tray\t1\t0\t0\twindow-minimize"
+    lines.push "I\twindow:quit\tQuit Autotakeout\t1\t0\t0\tapplication-exit"
+
+    lines.push "M\tTakeout"
+    lines.push "I\taction:start_run\t${self.start_label}\t$act_str\t0\t0\tmedia-playback-start"
+    lines.push "I\taction:custom_run\tCustom Run…\t$act_str\t0\t0\tconfigure"
+    lines.push "I\taction:check_gmail\tCheck Gmail Now\t$wait_str\t0\t0\tview-refresh"
+    lines.push "I\taction:stop_run\tStop Current Run\t$run_str\t0\t0\tmedia-playback-stop"
+    lines.push "S"
+    lines.push "I\taction:backup\tBack Up Merged Output\t$act_str\t0\t0\tdocument-save"
+    lines.push "I\taction:verify\tVerify Restic Backup\t$act_str\t0\t0\tsecurity-high"
+    lines.push "I\taction:login\tLog In to Google…\t$act_str\t0\t0\tdialog-password"
+    lines.push "S"
+    lines.push "I\taction:open_cairn\tOpen in Cairn\t$cairn_str\t0\t0\tdrive-harddisk"
+    lines.push "I\taction:open_latch\tOpen Latch Password Manager\t$latch_str\t0\t0\tdialog-password"
+
+    lines.push "M\tView"
+    lines.push "I\tnav:overview\tOverview\t1\t1\t$ov_chk\tgo-home"
+    lines.push "I\tnav:log\tLive Output\t1\t1\t$lg_chk\tutilities-terminal"
+    lines.push "I\tnav:snapshots\tSnapshots\t1\t1\t$sn_chk\tdrive-harddisk"
+    lines.push "I\tnav:reminder\tMonthly Reminder\t1\t1\t$rm_chk\tclock"
+    lines.push "I\tnav:config\tConfiguration\t1\t1\t$cf_chk\tconfigure"
+    lines.push "S"
+    lines.push "I\taction:refresh\tRefresh Status\t1\t0\t0\tview-refresh"
+    lines.push "I\tsidebar:toggle\tShow Sidebar\t1\t1\t$sb_chk\tview-sidetree"
+    lines.string.join "\n"
+
+  def load_snapshots inout self -> ()
+    match self.run_mgr.fetch_snapshots_json self.cfg self.settings self.snapshots_show_all
+      Ok(raw) ->
+        self.snapshots = parse_snapshots_list raw
+      Err(e) ->
+        self.show_toast e true
+
+  def open_prompt_sheet inout self req:runner.PromptRequest -> ()
+    self.prompt_reveal = false
+    self.prompt_latch_opened = false
+    self.prompt_clip_ready = false
+    if req.kind == "text"
+      self.prompt_input_txt = req.default_val
+      self.focused_field = "prompt_input"
+    elif req.kind == "password"
+      self.prompt_input_txt = ""
+      self.focused_field = "prompt_input"
+    else
+      self.prompt_input_txt = ""
+      self.focused_field = ""
+    self.active_sheet = "prompt"
+    self.window_visible = true
+
+  def handle_activate_json inout self raw:String -> ()
+    doc = json.parse raw
+    if not doc.is_object
+      self.window_visible = true
+      return ()
+    tok = (doc.get "token").str_or ""
+    if not tok.is_empty
+      env.set_env "XDG_ACTIVATION_TOKEN" tok
+    if (doc.get "background").as_bool ?? false
+      return ()
+    if (doc.get "confirm_stop").as_bool ?? false
+      self.window_visible = true
+      self.ask_stop_confirm
+      return ()
+    if (doc.get "toggle").as_bool ?? false
+      self.window_visible = not self.window_visible
+    else
+      self.window_visible = true
+    self.recompute_tray
+
+  def ask_stop_confirm inout self -> ()
+    is_takeout = self.run_mgr.state.kind == "takeout"
+    mut lbl = self.run_mgr.state.label
+    if lbl.is_empty
+      lbl = "this run"
+    self.confirm_title = "Stop $lbl?"
+    if is_takeout
+      self.confirm_message = "Autotakeout stops now and won't continue by itself. Archives already downloaded are kept: Resume Takeout Run picks up from there."
+    else
+      self.confirm_message = "The running operation stops now."
+    self.confirm_ok_text = "Stop Run"
+    self.confirm_action = "confirm:stop_run"
+    self.active_sheet = "confirm"
+
+  def tick inout self -> bool
+    mut changed = false
+    now = config.now_unix_secs
+
+    if not self.toast_msg.is_empty and self.toast_until_unix > 0 and now >= self.toast_until_unix
+      self.toast_msg = ""
+      self.toast_until_unix = 0
+      changed = true
+
+    if self.run_mgr.tick
+      changed = true
+      if let Some(req) = self.run_mgr.prompt
+        if self.active_sheet != "prompt"
+          self.open_prompt_sheet req
+      elif self.active_sheet == "prompt"
+        self.active_sheet = ""
+        self.focused_field = ""
+      self.recompute_tray
+
+    evs = self.run_mgr.drain_events
+    for ev in evs
+      if ev.kind == "email_ready"
+        if self.settings.notify_email_ready
+          mut body = "Found ${ev.link_count} Takeout download link(s). Downloading and extracting now."
+          if not ev.title.is_empty
+            mut pl = "s"
+            if ev.link_count == 1
+              pl = ""
+            body = "${ev.title} (${ev.link_count} link$pl). Downloading now."
+          notify.send "Google Takeout Email Arrived" body false
+        self.show_toast "Takeout email arrived — starting download" false
+        changed = true
+      elif ev.kind == "attention"
+        if self.settings.notify_attention
+          notify.send ev.title ev.detail true
+      elif ev.kind == "finished"
+        self.history.record_run ev.run_kind ev.started_at ev.status ev.title ev.counts_as_backup
+        _ = self.history.save
+        if ev.status == "success"
+          if self.settings.notify_complete
+            notify.send "Autotakeout Complete" ev.title false
+          self.show_toast ev.title false
+        elif ev.status == "error"
+          if self.settings.notify_error
+            notify.send "Autotakeout Failed" ev.title true
+          self.show_toast ev.title true
+        elif ev.status == "stopped"
+          self.show_toast ev.title false
+        self.refresh_state
+        changed = true
+
+    if self.active_sheet == "prompt" and self.prompt_latch_opened and (not self.prompt_clip_ready)
+      cur_clip = wayland.clipboard_get
+      if not cur_clip.is_empty and cur_clip != self.prompt_initial_clip
+        self.prompt_clip_ready = true
+        changed = true
+
+    if notify.poll_action_open_clicked
+      self.window_visible = true
+      self.recompute_tray
+      changed = true
+
+    tray_act = self.tray_svc.poll self.tray_state
+    if tray_act == "tray:toggle_window"
+      self.window_visible = not self.window_visible
+      self.recompute_tray
+      changed = true
+
+    if (now - self.last_watch_unix) >= 2
+      self.last_watch_unix = now
+      mc = (config.file_mtime_unix config.config_file) ?? 0
+      mg = (config.file_mtime_unix config.gui_settings_file) ?? 0
+      mp = (config.file_mtime_unix config.pending_export_file) ?? 0
+      mr = (config.file_mtime_unix cairn.cairn_config_path) ?? 0
+      mh = (config.file_mtime_unix config.hearth_settings_file) ?? 0
+      if mc != self.mtime_cfg or mg != self.mtime_gui or mp != self.mtime_pend or mr != self.mtime_cairn or mh != self.mtime_hearth
+        self.refresh_state
+        changed = true
+      elif self.run_mgr.state.waiting_email
+        self.recompute_tray
+        changed = true
+
+    changed
+
+def new_controller testing:bool -> AutotakeoutController
+  cfg = config.load_takeout_config
   settings = config.load_gui_settings
-  cairn_st = cairn.cairn_detect_with cfg settings
-  rem_st = reminder.reminder_load_with cfg settings
-  ch: Channel[String] = channel ()
-  pending = atomic_new 0
-  mut ctl = AutotakeoutController {
-    cfg: cfg,
-    settings: settings,
-    cairn: cairn_st,
-    reminder: rem_st,
-    runner: runner.runner_new,
-    prompt: runner.prompt_empty,
-    run_opts: runner.default_run_options,
-    runner_ch: ch,
-    runner_pending: pending,
-    snapshots: [],
-    snapshots_loading: false,
-    show_all_tags: false,
-    selected_snap_id: "",
-    active_page: "overview",
-    sidebar_open: true,
-    open_menu: "",
-    active_sheet: "",
-    focused_field: "",
-    should_quit: false,
-    auto_scroll: true,
-    toast_msg: "",
-    toast_error: false,
-    rem_enabled: settings.reminder_enabled,
-    rem_interval: "${settings.reminder_interval_days}",
-    rem_time: settings.reminder_time,
-    rem_auto_sync: settings.auto_sync_timer,
-    unit_preview_title: "",
-    unit_preview: "",
-    prod_photos: true,
-    prod_mail: true,
-    prod_drive: true,
-    cfg_create_export: settings.create_export,
-    cfg_poll: "${settings.poll_seconds}",
-    cfg_downloader: settings.downloader,
-    cfg_credentials: cfg.credentials,
-    cfg_browser: cfg.browser,
-    cfg_profile: cfg.profile,
-    cfg_raw: cfg.raw_dir,
-    cfg_merged: cfg.merged_dir,
-    cfg_restic_enabled: settings.restic_enabled,
-    cfg_backend_cairn: true,
-    cfg_cairn_repo_id: cairn_st.effective_repo_id,
-    cfg_b2_bucket: cfg.b2_bucket,
-    cfg_b2_prefix: cfg.b2_prefix,
-    cfg_restic_repo: cfg.restic_repo,
-    cfg_restic_pw: cfg.restic_password_file,
-    cfg_verify_restic: settings.verify_restic,
-    cfg_full_check: settings.restic_full_check,
-    cfg_subset: settings.restic_check_subset,
-    cfg_samples: "${settings.restic_sample_count}",
-    prompt_input: "",
-    b2_key_id: "",
-    b2_key: "",
-    prune_keep: "1",
-    confirm_title: "",
-    confirm_msg: "",
-    confirm_ok_label: "Confirm",
-    confirm_action: "",
-    set_appearance: settings.appearance,
-    set_close_tray: settings.close_to_tray,
-    set_min_tray: settings.minimize_to_tray,
-    set_notif_email: settings.notify_email_ready,
-    set_notif_attn: settings.notify_attention,
-    set_notif_done: settings.notify_complete,
-    set_notif_err: settings.notify_error
-  }
-  sync_forms_from_state ctl
-  ctl
+  history = config.load_run_history
+  env_info = config.inspect_environment cfg history
+  rem_status = reminder.compute_status cfg settings history
+  cairn_info = cairn.inspect cfg settings
+  latch_av = desktop.latch_available
+  ha = _read_hearth_appearance
+  bg_mode = env.has_env "AUTOTAKEOUT_BACKGROUND"
 
-def set_toast inout ctl:AutotakeoutController msg:String is_err:bool -> ()
-  ctl.toast_msg = msg
-  ctl.toast_error = is_err
+  mut ctl = AutotakeoutController
+    cfg
+    settings
+    history
+    env_info
+    rem_status
+    cairn_info
+    latch_available: latch_av
+    hearth_mode: ha.0
+    hearth_accent_hex: ha.1
+    theme_mode_override: ""
+    run_mgr: runner.new_runner
+    tray_state: tray.default_tray_state
+    tray_svc: tray.start_service
+    page: "overview"
+    sidebar_shown: true
+    window_visible: not bg_mode
+    should_quit: false
+    testing
+    open_menu: ""
+    open_combo: ""
+    active_sheet: ""
+    focused_field: ""
+    toast_msg: ""
+    toast_error: false
+    toast_until_unix: 0
+    auto_scroll_log: true
+    snapshots: []
+    snapshots_show_all: false
+    selected_snap_id: ""
+    rem_en: true
+    rem_interval_txt: "30"
+    rem_time_txt: "10:00"
+    rem_autosync: true
+    rem_unit_preview_title: ""
+    rem_unit_preview: ""
+    cfg_photos: true
+    cfg_mail: true
+    cfg_drive: true
+    cfg_create_export: true
+    cfg_poll_txt: "300"
+    cfg_dl_idx: 0
+    cfg_cred_txt: ""
+    cfg_browser_txt: ""
+    cfg_profile_txt: ""
+    cfg_raw_txt: "data/raw"
+    cfg_merged_txt: "data/merged"
+    cfg_restic_en: true
+    cfg_backend_idx: 0
+    cfg_cairn_repo_idx: 0
+    cfg_b2_bucket_txt: ""
+    cfg_b2_prefix_txt: "autotakeout-restic"
+    cfg_restic_repo_txt: ""
+    cfg_restic_pw_txt: ""
+    cfg_verify: true
+    cfg_full_check: false
+    cfg_subset_txt: "1%"
+    cfg_samples_txt: "5"
+    set_app_idx: 0
+    set_close_tray: true
+    set_min_tray: false
+    set_notif_email: true
+    set_notif_attn: true
+    set_notif_done: true
+    set_notif_err: true
+    ro_new_export: false
+    ro_force_login: false
+    ro_force_clean: false
+    ro_skip_extract: false
+    ro_skip_restic: false
+    b2_key_id_txt: ""
+    b2_key_txt: ""
+    prune_keep_txt: "1"
+    prompt_input_txt: ""
+    prompt_reveal: false
+    prompt_latch_opened: false
+    prompt_initial_clip: ""
+    prompt_clip_ready: false
+    confirm_title: ""
+    confirm_message: ""
+    confirm_ok_text: "OK"
+    confirm_action: ""
+    last_watch_unix: config.now_unix_secs
+    mtime_cfg: (config.file_mtime_unix config.config_file) ?? 0
+    mtime_gui: (config.file_mtime_unix config.gui_settings_file) ?? 0
+    mtime_pend: (config.file_mtime_unix config.pending_export_file) ?? 0
+    mtime_cairn: (config.file_mtime_unix cairn.cairn_config_path) ?? 0
+    mtime_hearth: (config.file_mtime_unix config.hearth_settings_file) ?? 0
+
+  ctl.sync_reminder_draft
+  ctl.sync_config_draft
+  ctl.sync_settings_draft
+  ctl.recompute_tray
+
+  if not testing
+    notify.init_action_listener
+    if ctl.settings.reminder_enabled and ctl.settings.auto_sync_timer and (not reminder.timer_file_path.is_file)
+      _ = reminder.sync_timer ctl.settings
+    if let Some(opts) = runner.interrupted_takeout
+      if not ctl.run_mgr.state.active
+        match ctl.run_mgr.start_takeout ctl.cfg ctl.settings opts
+          Ok(_) -> ctl.show_toast "Resumed your Takeout run where it left off" false
+          Err(e) -> ctl.show_toast "Couldn't resume the interrupted Takeout run: $e" true
+  ctl

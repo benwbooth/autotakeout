@@ -1,654 +1,665 @@
-## Direct 1-to-1 port of autotakeout/src/bridge.rs
-## Full action dispatcher for Overview, Log, Snapshots, Reminder, Config, and all 5 modal sheets.
+## Retained BenUI QObject bridge for `Autotakeout` (replaces cxx-qt `src/bridge.rs` + `src/controller.rs` Qt wiring).
 import cairn
 import config
 import controller
 import desktop
+import env
 import fs
+import json
+import math
+import notify
+import path
+import process
 import reminder
 import runner
+import single
 import string
-import ui
+import tray
+import ui_canvas
+import ui_core
+import ui_items
+import ui_js
+import ui_scene
+import wayland
 
-def _load_snapshots inout ctl:controller.AutotakeoutController -> ()
-  if ctl.cairn.effective_repo_id.is_empty
-    controller.set_toast ctl "No Cairn repository linked yet" true
-    return ()
-  res = cairn.fetch_snapshots ctl.cairn.effective_repo_id ctl.show_all_tags
-  if res.is_err
-    controller.set_toast ctl "Failed to load snapshots from Cairn" true
-    return ()
-  ctl.snapshots = res.unwrap_or []
-  controller.set_toast ctl "Loaded ${ctl.snapshots.length} snapshot(s)" false
+static mut G_CTRLS: Array[controller.AutotakeoutController] = []
+static mut G_OBJS: Array[i64] = []
+static mut G_OBJ_TO_IDX: Dict[i64, i64] = Dict.new ()
+static mut G_LAST_STATUS: Array[String] = []
+static mut G_LAST_RUN: Array[String] = []
+static mut G_LAST_LOG: Array[String] = []
+static mut G_LAST_PROMPT: Array[String] = []
+static mut G_STARTED: Array[bool] = []
+static mut G_SINGLE: Array[single.SingleInstance] = []
+static mut G_REGISTERED: bool = false
 
-def _save_config_and_settings inout ctl:controller.AutotakeoutController -> ()
-  mut prods: Array[String] = []
-  if ctl.prod_photos
-    prods.push "Google Photos"
-  if ctl.prod_mail
-    prods.push "Mail"
-  if ctl.prod_drive
-    prods.push "Drive"
-  if prods.is_empty
-    controller.set_toast ctl "Select at least one Google Takeout product" true
-    return ()
+def _json_str_arr arr:Array[String] -> String
+  mut parts: Array[String] = []
+  for s in arr
+    parts.push (json.quote s)
+  "[${parts.string.join ","}]"
 
-  ctl.cfg.products = prods
-  ctl.cfg.credentials = ctl.cfg_credentials.trim
-  ctl.cfg.browser = ctl.cfg_browser.trim
-  ctl.cfg.profile = ctl.cfg_profile.trim
-  if not ctl.cfg_raw.trim.is_empty
-    ctl.cfg.raw_dir = ctl.cfg_raw.trim
+def _opt_i64_val v:Option[i64] -> String
+  if let Some(n) = v
+    return "$n"
+  "null"
+
+def _env_inspection_to_json e:config.EnvInspection -> String
+  pend = if e.pending_export_raw.trim.is_empty then "null" else e.pending_export_raw
+  ll = if e.last_links.has_links then "{\"subject\":${json.quote e.last_links.subject},\"date\":${json.quote e.last_links.date},\"count\":${e.last_links.count},\"mtime\":${e.last_links.mtime}}" else "null"
+  det_br = if e.detected_browser.is_empty then "null" else (json.quote e.detected_browser)
+  fields: Array[String] = [
+    "\"credentials_ok\":${e.credentials_ok}",
+    "\"discovered_credentials\":${_json_str_arr e.discovered_credentials}",
+    "\"gmail_token_ok\":${e.gmail_token_ok}",
+    "\"browser_ok\":${e.browser_ok}",
+    "\"effective_browser\":${json.quote e.effective_browser}",
+    "\"detected_browser\":$det_br",
+    "\"browser_profile_ok\":${e.browser_profile_ok}",
+    "\"restic_configured\":${e.restic_configured}",
+    "\"b2_secrets_ok\":${e.b2_secrets_ok}",
+    "\"restic_password_ok\":${e.restic_password_ok}",
+    "\"raw_dir\":${json.quote e.raw_dir}",
+    "\"raw_exists\":${e.raw_exists}",
+    "\"raw_archives\":${e.raw_archives}",
+    "\"raw_bytes\":${e.raw_bytes}",
+    "\"merged_dir\":${json.quote e.merged_dir}",
+    "\"merged_exists\":${e.merged_exists}",
+    "\"merged_files\":${e.merged_files}",
+    "\"merged_bytes\":${e.merged_bytes}",
+    "\"extracted_archives\":${e.extracted_archives}",
+    "\"last_validated_at\":${_opt_i64_val e.last_validated_at}",
+    "\"effective_last_completed_at\":${_opt_i64_val e.effective_last_completed_at}",
+    "\"pending_export\":$pend",
+    "\"last_links\":$ll",
+    "\"script_dir\":${json.quote e.script_dir}",
+    "\"script_exists\":${e.script_exists}",
+    "\"state_dir\":${json.quote e.state_dir}",
+    "\"config_file\":${json.quote e.config_file}"
+  ]
+  "{${fields.string.join ","}}"
+
+def _reminder_status_to_json r:reminder.ReminderStatus -> String
+  fields: Array[String] = [
+    "\"enabled\":${r.enabled}",
+    "\"interval_days\":${r.interval_days}",
+    "\"reminder_time\":${json.quote r.reminder_time}",
+    "\"last_completed_at\":${_opt_i64_val r.last_completed_at}",
+    "\"days_since_last\":${_opt_i64_val r.days_since_last}",
+    "\"days_until_due\":${r.days_until_due}",
+    "\"due\":${r.due}",
+    "\"snoozed\":${r.snoozed}",
+    "\"snoozed_until\":${_opt_i64_val r.snoozed_until}",
+    "\"next_due_date\":${json.quote r.next_due_date}",
+    "\"timer_installed\":${r.timer_installed}",
+    "\"timer_enabled\":${r.timer_enabled}",
+    "\"timer_active\":${r.timer_active}",
+    "\"next_timer_run\":${json.quote r.next_timer_run}",
+    "\"last_timer_run\":${json.quote r.last_timer_run}",
+    "\"timer_file\":${json.quote r.timer_file}",
+    "\"service_file\":${json.quote r.service_file}",
+    "\"summary_text\":${json.quote r.summary_text}"
+  ]
+  "{${fields.string.join ","}}"
+
+def _cairn_info_to_json c:cairn.CairnInfo -> String
+  mut repo_parts: Array[String] = []
+  for r in c.repos
+    repo_parts.push ("{\"id\":${json.quote r.id},\"name\":${json.quote r.name},\"kind\":${json.quote r.kind},\"uri\":${json.quote r.uri},\"rclone_remote\":${json.quote r.rclone_remote},\"rclone_path\":${json.quote r.rclone_path}}")
+  mut plan_parts: Array[String] = []
+  for p in c.plans
+    plan_parts.push ("{\"id\":${json.quote p.id},\"name\":${json.quote p.name},\"repo_id\":${json.quote p.repo_id},\"paths\":${_json_str_arr p.paths},\"tags\":${_json_str_arr p.tags}}")
+  fields: Array[String] = [
+    "\"available\":${c.available}",
+    "\"gui_available\":${c.gui_available}",
+    "\"cli_path\":${json.quote c.cli_path}",
+    "\"repos\":[${repo_parts.string.join ","}]",
+    "\"plans\":[${plan_parts.string.join ","}]",
+    "\"matched_repo_id\":${json.quote c.matched_repo_id}",
+    "\"matched_plan_id\":${json.quote c.matched_plan_id}",
+    "\"effective_repo_id\":${json.quote c.effective_repo_id}",
+    "\"effective_repo_name\":${json.quote c.effective_repo_name}",
+    "\"effective_repo_uri\":${json.quote c.effective_repo_uri}",
+    "\"effective_plan_id\":${json.quote c.effective_plan_id}",
+    "\"effective_plan_name\":${json.quote c.effective_plan_name}",
+    "\"using_cairn\":${c.using_cairn}"
+  ]
+  "{${fields.string.join ","}}"
+
+def build_status_json ctl:controller.AutotakeoutController -> String
+  fields: Array[String] = [
+    "\"config\":${config.takeout_config_to_json ctl.cfg ""}",
+    "\"settings\":${config.gui_settings_to_json ctl.settings}",
+    "\"env\":${_env_inspection_to_json ctl.env_info}",
+    "\"history\":${config.run_history_to_json ctl.history}",
+    "\"reminder\":${_reminder_status_to_json ctl.rem_status}",
+    "\"cairn\":${_cairn_info_to_json ctl.cairn_info}",
+    "\"latch_available\":${ctl.latch_available}"
+  ]
+  "{${fields.string.join ","}}"
+
+def _is_testing_env -> bool
+  if not (env.get_env_or "AUTOTAKEOUT_SCREENSHOT" "").is_empty
+    return true
+  if not (env.get_env_or "BENUI_SCREENSHOT" "").is_empty
+    return true
+  if not (env.get_env_or "AUTOTAKEOUT_TEST" "").is_empty
+    return true
+  if not (env.get_env_or "UIPROBE_SCRIPT" "").is_empty
+    return true
+  not (env.get_env_or "AUTOTAKEOUT_HEADLESS" "").is_empty
+
+pub def set_single_instance inst:single.SingleInstance -> ()
+  if G_SINGLE.is_empty
+    G_SINGLE.push inst
   else
-    ctl.cfg.raw_dir = "data/raw"
-  if not ctl.cfg_merged.trim.is_empty
-    ctl.cfg.merged_dir = ctl.cfg_merged.trim
-  else
-    ctl.cfg.merged_dir = "data/merged"
-  ctl.cfg.b2_bucket = ctl.cfg_b2_bucket.trim
-  if not ctl.cfg_b2_prefix.trim.is_empty
-    ctl.cfg.b2_prefix = ctl.cfg_b2_prefix.trim
-  else
-    ctl.cfg.b2_prefix = "autotakeout-restic"
-  ctl.cfg.restic_repo = ctl.cfg_restic_repo.trim
-  ctl.cfg.restic_password_file = ctl.cfg_restic_pw.trim
+    G_SINGLE[0] = inst
 
-  r1 = config.save_takeout_config ctl.cfg
-  if r1.is_err
-    controller.set_toast ctl "Failed to save config.json" true
-    return ()
+def ensure_ctrl obj:i64 -> i64
+  if G_OBJ_TO_IDX.contains obj
+    return G_OBJ_TO_IDX[obj]
+  idx = G_CTRLS.length
+  testing = _is_testing_env ()
+  G_CTRLS.push (controller.new_controller testing)
+  G_OBJS.push obj
+  G_LAST_STATUS.push ""
+  G_LAST_RUN.push ""
+  G_LAST_LOG.push ""
+  G_LAST_PROMPT.push ""
+  G_STARTED.push false
+  G_OBJ_TO_IDX[obj] = idx
+  idx
 
-  ctl.settings.create_export = ctl.cfg_create_export
-  ctl.settings.poll_seconds = string.parse_i64 ctl.cfg_poll 300
-  ctl.settings.downloader = ctl.cfg_downloader
-  ctl.settings.restic_enabled = ctl.cfg_restic_enabled
-  if ctl.cfg_backend_cairn
-    ctl.settings.backup_backend = "cairn"
-  else
-    ctl.settings.backup_backend = "direct"
-  ctl.settings.cairn_repo_id = ctl.cfg_cairn_repo_id
-  ctl.settings.verify_restic = ctl.cfg_verify_restic
-  ctl.settings.restic_full_check = ctl.cfg_full_check
-  if not ctl.cfg_subset.trim.is_empty
-    ctl.settings.restic_check_subset = ctl.cfg_subset.trim
-  else
-    ctl.settings.restic_check_subset = "1%"
-  ctl.settings.restic_sample_count = string.parse_i64 ctl.cfg_samples 5
+def _sync_props idx:i64 -> ()
+  obj = G_OBJS[idx]
+  if not (ui_core.alive obj)
+    return ()
+  st = build_status_json G_CTRLS[idx]
+  if st != G_LAST_STATUS[idx]
+    G_LAST_STATUS[idx] = st
+    ui_core.write_raw obj "statusJson" (ui_js.str st)
+  rj = runner.run_state_json G_CTRLS[idx].run_mgr.state
+  if rj != G_LAST_RUN[idx]
+    G_LAST_RUN[idx] = rj
+    ui_core.write_raw obj "runJson" (ui_js.str rj)
+  lt = G_CTRLS[idx].run_mgr.log_text
+  if lt != G_LAST_LOG[idx]
+    G_LAST_LOG[idx] = lt
+    ui_core.write_raw obj "logText" (ui_js.str lt)
+  pj = runner.prompt_json G_CTRLS[idx].run_mgr.prompt
+  if pj != G_LAST_PROMPT[idx]
+    G_LAST_PROMPT[idx] = pj
+    ui_core.write_raw obj "promptJson" (ui_js.str pj)
 
-  r2 = config.save_gui_settings ctl.settings
-  if r2.is_err
-    controller.set_toast ctl "Failed to save gui.json" true
-    return ()
-  controller.refresh_state ctl
-  controller.set_toast ctl "Configuration saved" false
+def init_autotakeout obj:i64 -> ()
+  idx = ensure_ctrl obj
+  ui_core.write_raw obj "statusJson" (ui_js.str "{}")
+  ui_core.write_raw obj "runJson" (ui_js.str "{}")
+  ui_core.write_raw obj "logText" (ui_js.str "")
+  ui_core.write_raw obj "promptJson" (ui_js.str "{}")
+  ui_core.write_raw obj "snapshotsJson" (ui_js.str "[]")
+  _sync_props idx
 
-def _save_reminder_settings inout ctl:controller.AutotakeoutController -> ()
-  ctl.settings.reminder_enabled = ctl.rem_enabled
-  ctl.settings.reminder_interval_days = string.parse_i64 ctl.rem_interval 30
-  if not ctl.rem_time.trim.is_empty
-    ctl.settings.reminder_time = ctl.rem_time.trim
-  else
-    ctl.settings.reminder_time = "10:00"
-  ctl.settings.auto_sync_timer = ctl.rem_auto_sync
-  r = config.save_gui_settings ctl.settings
-  if r.is_err
-    controller.set_toast ctl "Failed to save reminder settings" true
-    return ()
-  if ctl.settings.auto_sync_timer
-    _ = reminder.sync_timer ctl.settings
-  controller.refresh_state ctl
-  if ctl.settings.reminder_enabled
-    controller.set_toast ctl "Monthly reminder saved & timer synced" false
-  else
-    controller.set_toast ctl "Monthly reminder paused" false
+def _emit_async_reply obj:i64 key:String payload_json:String -> ()
+  ui_core.emit obj "asyncReply" [(ui_js.str key), (ui_js.str payload_json)]
 
-def _cycle_downloader inout ctl:controller.AutotakeoutController -> ()
-  if ctl.cfg_downloader == "auto"
-    ctl.cfg_downloader = "browser"
-  elif ctl.cfg_downloader == "browser"
-    ctl.cfg_downloader = "aria2c"
-  elif ctl.cfg_downloader == "aria2c"
-    ctl.cfg_downloader = "curl"
-  else
-    ctl.cfg_downloader = "auto"
+def _ok_reply result_json:String -> String
+  "{\"ok\":true,\"result\":$result_json}"
 
-def _cycle_cairn_repo inout ctl:controller.AutotakeoutController -> ()
-  repos = ctl.cairn.repos
-  if repos.is_empty
-    return ()
-  mut cur_idx: i64 = 0
-  mut i: i64 = 0
-  while i < repos.length
-    if repos[i].id == ctl.cfg_cairn_repo_id
-      cur_idx = i
-      break
-    i += 1
-  next_idx = (cur_idx + 1) % repos.length
-  ctl.cfg_cairn_repo_id = repos[next_idx].id
+def _err_reply msg:String -> String
+  "{\"ok\":false,\"error\":${json.quote msg}}"
 
-def autotakeout_bridge_dispatch inout ctl:controller.AutotakeoutController act:String -> ()
-  if act.is_empty
-    return ()
+def _dispatch_rpc idx:i64 obj:i64 cmd:String args_raw:String -> String
+  args = json.parse args_raw
+  if cmd == "save_config"
+    cfg_val = args.get "config"
+    if not cfg_val.is_object
+      return _err_reply "invalid config: expected JSON object"
+    cfg = config.parse_takeout_config cfg_val.stringify
+    match cfg.save
+      Ok(_) ->
+        G_CTRLS[idx].refresh_state
+        _sync_props idx
+        return _ok_reply (config.takeout_config_to_json cfg "")
+      Err(e) -> return _err_reply e
 
-  ## Window & chrome
-  if act == "window:close"
-    ctl.should_quit = true
-    return ()
-  if act == "window:minimize"
-    ui.window_minimize
-    return ()
-  if act == "window:maximize"
-    ui.window_toggle_maximize
-    return ()
-  if act == "window:drag"
-    ui.window_start_move
-    return ()
+  if cmd == "save_settings"
+    set_val = args.get "settings"
+    if not set_val.is_object
+      return _err_reply "invalid settings: expected JSON object"
+    settings = config.parse_gui_settings set_val.stringify
+    match settings.save
+      Ok(_) ->
+        mut timer_json = "null"
+        if settings.auto_sync_timer
+          if let Ok(rep) = reminder.sync_timer settings
+            timer_json = rep
+        G_CTRLS[idx].refresh_state
+        _sync_props idx
+        return _ok_reply "{\"settings\":${config.gui_settings_to_json settings},\"timer\":$timer_json}"
+      Err(e) -> return _err_reply e
 
-  ## Menu & sheets
-  if act == "menu:toggle_app"
-    if ctl.open_menu == "app"
-      ctl.open_menu = ""
-    else
-      ctl.open_menu = "app"
-    return ()
-  if act == "menu:close"
-    ctl.open_menu = ""
-    return ()
-  if act == "toast:dismiss"
-    ctl.toast_msg = ""
-    return ()
-  if act == "sheet:close"
-    ctl.active_sheet = ""
-    ctl.focused_field = ""
-    return ()
-  if act == "sheet:open:run_options"
-    ctl.open_menu = ""
-    ctl.run_opts = runner.default_run_options
-    ctl.active_sheet = "run_options"
-    return ()
-  if act == "sheet:open:settings"
-    ctl.open_menu = ""
-    controller.sync_forms_from_state ctl
-    ctl.active_sheet = "settings"
-    return ()
-  if act == "sheet:open:b2_secrets"
-    ctl.open_menu = ""
-    ctl.b2_key_id = ""
-    ctl.b2_key = ""
-    ctl.active_sheet = "b2_secrets"
-    ctl.focused_field = "b2_key_id"
-    return ()
-  if act == "sheet:open:prune"
-    ctl.open_menu = ""
-    ctl.prune_keep = "1"
-    ctl.active_sheet = "prune"
-    ctl.focused_field = "prune_keep"
-    return ()
+  if cmd == "save_b2_secrets"
+    key_id = (args.get "key_id").str_or ""
+    key = (args.get "key").str_or ""
+    match config.save_b2_credentials key_id key
+      Ok(_) ->
+        G_CTRLS[idx].refresh_state
+        _sync_props idx
+        return _ok_reply "{\"saved\":true}"
+      Err(e) -> return _err_reply e
 
-  ## Sidebar & navigation
-  if act == "sidebar:toggle"
-    ctl.open_menu = ""
-    ctl.sidebar_open = not ctl.sidebar_open
-    return ()
-  if act.starts_with "nav:"
-    ctl.open_menu = ""
-    ctl.active_page = act[4:]
-    return ()
+  if cmd == "start_takeout"
+    G_CTRLS[idx].refresh_state
+    opts = runner.TakeoutRunOptions
+      new_export: (args.get "new_export").as_bool ?? false
+      force_login: (args.get "force_login").as_bool ?? false
+      force_clean_raw: (args.get "force_clean_raw").as_bool ?? false
+      skip_extract: (args.get "skip_extract").as_bool ?? false
+      skip_restic: (args.get "skip_restic").as_bool ?? false
+    match G_CTRLS[idx].run_mgr.start_takeout G_CTRLS[idx].cfg G_CTRLS[idx].settings opts
+      Ok(_) ->
+        G_CTRLS[idx].recompute_tray
+        _sync_props idx
+        return _ok_reply "{\"started\":true}"
+      Err(e) -> return _err_reply e
 
-  ## Focus management
-  if act.starts_with "focus:"
-    ctl.focused_field = act[6:]
-    return ()
+  if cmd == "start_backup"
+    G_CTRLS[idx].refresh_state
+    match G_CTRLS[idx].run_mgr.start_backup G_CTRLS[idx].cfg G_CTRLS[idx].settings
+      Ok(_) ->
+        G_CTRLS[idx].recompute_tray
+        _sync_props idx
+        return _ok_reply "{\"started\":true}"
+      Err(e) -> return _err_reply e
 
-  ## Global / Overview actions
-  if act == "action:refresh"
-    ctl.open_menu = ""
-    controller.refresh_state ctl
-    controller.set_toast ctl "Status refreshed" false
-    return ()
-  if act == "action:about"
-    ctl.open_menu = ""
-    controller.set_toast ctl "Autotakeout — Google Takeout & restic backup GUI for Hearth" false
-    return ()
-  if act == "action:custom_run"
-    ctl.open_menu = ""
-    ctl.run_opts = runner.default_run_options
-    ctl.active_sheet = "run_options"
-    return ()
-  if act == "action:start_run"
-    ctl.open_menu = ""
-    ctl.active_page = "log"
-    runner.start_takeout ctl.runner ctl.runner_ch ctl.runner_pending ctl.cfg ctl.settings ctl.cairn runner.default_run_options
-    controller.set_toast ctl "Started Google Takeout run" false
-    return ()
-  if act == "action:stop_run"
-    ctl.open_menu = ""
-    ctl.confirm_title = "Stop ${ctl.runner.label}?"
-    ctl.confirm_msg = "Autotakeout stops now and won't continue by itself. Archives already downloaded are kept."
-    ctl.confirm_ok_label = "Stop Run"
-    ctl.confirm_action = "confirm:stop_run"
-    ctl.active_sheet = "confirm"
-    return ()
-  if act == "confirm:stop_run"
-    ctl.active_sheet = ""
-    runner.stop_run ctl.runner
-    controller.set_toast ctl "Stopped current run" false
-    return ()
-  if act == "action:check_gmail"
-    ctl.open_menu = ""
-    runner.check_gmail_now ctl.runner
-    controller.set_toast ctl "Checking Gmail now…" false
-    return ()
-  if act == "action:backup"
-    ctl.open_menu = ""
-    ctl.active_page = "log"
-    runner.start_backup ctl.runner ctl.runner_ch ctl.runner_pending ctl.cfg ctl.settings ctl.cairn
-    controller.set_toast ctl "Started backup" false
-    return ()
-  if act == "action:verify"
-    ctl.open_menu = ""
-    ctl.active_page = "log"
-    runner.start_verify ctl.runner ctl.runner_ch ctl.runner_pending ctl.cfg ctl.settings ctl.cairn false
-    controller.set_toast ctl "Verifying restic backup…" false
-    return ()
-  if act == "action:extract"
-    ctl.open_menu = ""
-    ctl.active_page = "log"
-    runner.start_extract ctl.runner ctl.runner_ch ctl.runner_pending ctl.cfg
-    controller.set_toast ctl "Extracting raw Takeout archives…" false
-    return ()
-  if act == "action:login"
-    ctl.open_menu = ""
-    ctl.active_page = "log"
-    runner.start_login ctl.runner ctl.runner_ch ctl.runner_pending ctl.cfg
-    controller.set_toast ctl "Opening Google login…" false
-    return ()
-  if act == "action:open_cairn"
-    ctl.open_menu = ""
-    mut page = ""
-    mut tid = ""
-    if not ctl.cairn.effective_plan_id.is_empty
-      page = "plan"
-      tid = ctl.cairn.effective_plan_id
-    elif not ctl.cairn.effective_repo_id.is_empty
-      page = "repo"
-      tid = ctl.cairn.effective_repo_id
-    r = cairn.open_cairn page tid
-    if r.is_err
-      controller.set_toast ctl "Cairn was not found on PATH (~/.local/bin/cairn)" true
-    return ()
-  if act == "action:link_plan"
-    merged_p = config.resolve_path ctl.cfg.script_dir ctl.cfg.merged_dir
-    mut rid = ctl.cfg_cairn_repo_id
-    if rid.is_empty
-      rid = ctl.cairn.effective_repo_id
-    r = cairn.ensure_takeout_plan rid merged_p
-    if r.is_err
-      controller.set_toast ctl "Failed to create Google Takeout plan in Cairn" true
-    else
-      controller.refresh_state ctl
-      controller.set_toast ctl "Linked Google Takeout plan in Cairn" false
-    return ()
-  if act == "action:mount"
-    ctl.open_menu = ""
-    if ctl.runner.mount_active
-      runner.unmount_snapshot ctl.runner
-      controller.set_toast ctl "Unmounted snapshot" false
-    else
-      runner.mount_snapshot ctl.runner ctl.selected_snap_id
-      controller.set_toast ctl "Mounted snapshot" false
-    return ()
-  if act == "action:unmount"
-    runner.unmount_snapshot ctl.runner
-    controller.set_toast ctl "Unmounted snapshot" false
-    return ()
-  if act == "action:open_latch"
-    ctl.open_menu = ""
-    r = desktop.open_latch "" false
-    if r.is_err
-      controller.set_toast ctl "Latch was not found on PATH (~/.local/bin/latch)" true
-    return ()
-  if act == "action:open_merged"
-    desktop.open_path (config.resolve_path ctl.cfg.script_dir ctl.cfg.merged_dir)
-    return ()
-  if act == "action:open_raw"
-    desktop.open_path (config.resolve_path ctl.cfg.script_dir ctl.cfg.raw_dir)
-    return ()
+  if cmd == "start_verify"
+    G_CTRLS[idx].refresh_state
+    full = (args.get "full").as_bool ?? false
+    match G_CTRLS[idx].run_mgr.start_verify G_CTRLS[idx].cfg G_CTRLS[idx].settings full
+      Ok(_) ->
+        G_CTRLS[idx].recompute_tray
+        _sync_props idx
+        return _ok_reply "{\"started\":true}"
+      Err(e) -> return _err_reply e
 
-  ## LogView
-  if act == "log:toggle_autoscroll"
-    ctl.auto_scroll = not ctl.auto_scroll
-    return ()
-  if act == "log:copy"
-    desktop.copy_text ctl.runner.last_log
-    controller.set_toast ctl "Copied log to clipboard" false
-    return ()
-  if act == "log:clear"
-    runner.clear_log ctl.runner
-    return ()
+  if cmd == "start_login"
+    G_CTRLS[idx].refresh_state
+    match G_CTRLS[idx].run_mgr.start_login G_CTRLS[idx].cfg
+      Ok(_) ->
+        G_CTRLS[idx].recompute_tray
+        _sync_props idx
+        return _ok_reply "{\"started\":true}"
+      Err(e) -> return _err_reply e
 
-  ## SnapshotsView
-  if act == "snap:toggle_all"
-    ctl.show_all_tags = not ctl.show_all_tags
-    _load_snapshots ctl
-    return ()
-  if act == "snap:refresh"
-    _load_snapshots ctl
-    return ()
-  if act.starts_with "snap:select:"
-    ctl.selected_snap_id = act[12:]
-    return ()
-  if act.starts_with "snap:mount:"
-    sid = act[11:]
-    runner.mount_snapshot ctl.runner sid
-    controller.set_toast ctl "Mounted snapshot ${sid}" false
-    return ()
-  if act == "snap:prune_dry"
-    k = string.parse_i64 ctl.prune_keep 1
-    ctl.active_sheet = ""
-    ctl.active_page = "log"
-    runner.start_prune ctl.runner ctl.runner_ch ctl.runner_pending ctl.cfg ctl.cairn k true
-    controller.set_toast ctl "Running prune dry-run preview…" false
-    return ()
-  if act == "snap:prune_now"
-    k = string.parse_i64 ctl.prune_keep 1
-    ctl.confirm_title = "Permanently Prune Old Snapshots?"
-    ctl.confirm_msg = "Keeps the latest ${k} snapshot(s) and permanently deletes older snapshots from the repository."
-    ctl.confirm_ok_label = "Prune Permanently"
-    ctl.confirm_action = "snap:prune_confirm"
-    ctl.active_sheet = "confirm"
-    return ()
-  if act == "snap:prune_confirm"
-    k = string.parse_i64 ctl.prune_keep 1
-    ctl.active_sheet = ""
-    ctl.active_page = "log"
-    runner.start_prune ctl.runner ctl.runner_ch ctl.runner_pending ctl.cfg ctl.cairn k false
-    controller.set_toast ctl "Pruning older restic snapshots…" false
-    return ()
+  if cmd == "start_extract"
+    match G_CTRLS[idx].run_mgr.start_extract
+      Ok(_) ->
+        G_CTRLS[idx].recompute_tray
+        _sync_props idx
+        return _ok_reply "{\"started\":true}"
+      Err(e) -> return _err_reply e
 
-  ## ReminderView
-  if act == "rem:test_notif"
-    _ = reminder.run_remind_check true
-    controller.set_toast ctl "Sent test reminder notification" false
-    return ()
-  if act == "rem:sync_timer"
-    r = reminder.sync_timer ctl.settings
-    controller.refresh_state ctl
-    if r.is_err
-      controller.set_toast ctl "Failed to sync systemd reminder timer" true
-    else
-      controller.set_toast ctl "Synced monthly reminder timer" false
-    return ()
-  if act == "rem:snooze:3"
-    _ = reminder.snooze 3
-    controller.refresh_state ctl
-    controller.set_toast ctl "Snoozed reminder for 3 days" false
-    return ()
-  if act == "rem:snooze:7"
-    _ = reminder.snooze 7
-    controller.refresh_state ctl
-    controller.set_toast ctl "Snoozed reminder for 7 days" false
-    return ()
-  if act == "rem:clear_snooze"
-    _ = reminder.clear_snooze
-    controller.refresh_state ctl
-    controller.set_toast ctl "Snooze cleared" false
-    return ()
-  if act == "rem:toggle_enabled"
-    ctl.rem_enabled = not ctl.rem_enabled
-    return ()
-  if act == "rem:toggle_autosync"
-    ctl.rem_auto_sync = not ctl.rem_auto_sync
-    return ()
-  if act.starts_with "rem:interval:"
-    ctl.rem_interval = act[13:]
-    return ()
-  if act == "rem:save"
-    _save_reminder_settings ctl
-    return ()
-  if act == "rem:inspect_timer"
-    ctl.unit_preview_title = "autotakeout-reminder.timer (${ctl.reminder.timer_file})"
-    mut txt = (fs_read ctl.reminder.timer_file) ?? ""
-    if txt.is_empty
-      txt = reminder.render_timer ctl.rem_time
-    ctl.unit_preview = txt
-    return ()
-  if act == "rem:inspect_service"
-    ctl.unit_preview_title = "autotakeout-reminder.service (${ctl.reminder.service_file})"
-    mut txt = (fs_read ctl.reminder.service_file) ?? ""
-    if txt.is_empty
-      txt = reminder.render_service reminder.binary_path
-    ctl.unit_preview = txt
-    return ()
+  if cmd == "start_prune"
+    G_CTRLS[idx].refresh_state
+    mut keep_last = (args.get "keep_last").as_i64 ?? 1
+    if keep_last < 1
+      keep_last = 1
+    dry_run = (args.get "dry_run").as_bool ?? true
+    match G_CTRLS[idx].run_mgr.start_prune G_CTRLS[idx].cfg G_CTRLS[idx].settings keep_last dry_run
+      Ok(_) ->
+        G_CTRLS[idx].recompute_tray
+        _sync_props idx
+        return _ok_reply "{\"started\":true}"
+      Err(e) -> return _err_reply e
 
-  ## ConfigView
-  if act == "cfg:toggle_photos"
-    ctl.prod_photos = not ctl.prod_photos
-    return ()
-  if act == "cfg:toggle_mail"
-    ctl.prod_mail = not ctl.prod_mail
-    return ()
-  if act == "cfg:toggle_drive"
-    ctl.prod_drive = not ctl.prod_drive
-    return ()
-  if act == "cfg:toggle_create_export"
-    ctl.cfg_create_export = not ctl.cfg_create_export
-    return ()
-  if act == "cfg:toggle_restic"
-    ctl.cfg_restic_enabled = not ctl.cfg_restic_enabled
-    return ()
-  if act == "cfg:toggle_verify"
-    ctl.cfg_verify_restic = not ctl.cfg_verify_restic
-    return ()
-  if act == "cfg:toggle_full_check"
-    ctl.cfg_full_check = not ctl.cfg_full_check
-    return ()
-  if act == "cfg:backend:cairn"
-    ctl.cfg_backend_cairn = true
-    return ()
-  if act == "cfg:backend:direct"
-    ctl.cfg_backend_cairn = false
-    return ()
-  if act == "cfg:dl_cycle"
-    _cycle_downloader ctl
-    return ()
-  if act == "cfg:cairn_repo_cycle"
-    _cycle_cairn_repo ctl
-    return ()
-  if act.starts_with "cfg:pick_cred:"
-    ctl.cfg_credentials = act[13:]
-    return ()
-  if act == "cfg:browse:credentials"
-    p = desktop.choose_path ctl.cfg_credentials false "Choose Gmail OAuth Client Secret JSON"
-    if not p.is_empty
-      ctl.cfg_credentials = p
-    return ()
-  if act == "cfg:browse:browser"
-    p = desktop.choose_path ctl.cfg_browser false "Choose Browser Executable"
-    if not p.is_empty
-      ctl.cfg_browser = p
-    return ()
-  if act == "cfg:browse:profile"
-    p = desktop.choose_path ctl.cfg_profile true "Choose Browser Profile Directory"
-    if not p.is_empty
-      ctl.cfg_profile = p
-    return ()
-  if act == "cfg:browse:raw"
-    p = desktop.choose_path ctl.cfg_raw true "Choose Raw Archives Directory"
-    if not p.is_empty
-      ctl.cfg_raw = p
-    return ()
-  if act == "cfg:browse:merged"
-    p = desktop.choose_path ctl.cfg_merged true "Choose Merged Output Directory"
-    if not p.is_empty
-      ctl.cfg_merged = p
-    return ()
-  if act == "cfg:browse:restic_pw"
-    p = desktop.choose_path ctl.cfg_restic_pw false "Choose Restic Password File"
-    if not p.is_empty
-      ctl.cfg_restic_pw = p
-    return ()
-  if act == "cfg:save"
-    _save_config_and_settings ctl
-    return ()
-  if act == "cfg:reload"
-    controller.refresh_state ctl
-    controller.set_toast ctl "Configuration reloaded" false
-    return ()
+  if cmd == "stop_run"
+    match G_CTRLS[idx].run_mgr.stop_main
+      Ok(_) ->
+        G_CTRLS[idx].recompute_tray
+        _sync_props idx
+        return _ok_reply "{\"stopped\":true}"
+      Err(e) -> return _err_reply e
 
-  ## RunOptionsSheet
-  if act == "runopt:new_export"
-    ctl.run_opts.new_export = not ctl.run_opts.new_export
-    return ()
-  if act == "runopt:force_login"
-    ctl.run_opts.force_login = not ctl.run_opts.force_login
-    return ()
-  if act == "runopt:force_clean_raw"
-    ctl.run_opts.force_clean_raw = not ctl.run_opts.force_clean_raw
-    return ()
-  if act == "runopt:skip_extract"
-    ctl.run_opts.skip_extract = not ctl.run_opts.skip_extract
-    return ()
-  if act == "runopt:skip_restic"
-    ctl.run_opts.skip_restic = not ctl.run_opts.skip_restic
-    return ()
-  if act == "runopt:start"
-    ctl.active_sheet = ""
-    ctl.active_page = "log"
-    runner.start_takeout ctl.runner ctl.runner_ch ctl.runner_pending ctl.cfg ctl.settings ctl.cairn ctl.run_opts
-    controller.set_toast ctl "Started custom Google Takeout run" false
-    return ()
+  if cmd == "check_gmail_now"
+    match G_CTRLS[idx].run_mgr.check_gmail_now
+      Ok(_) -> return _ok_reply "{\"woke\":true}"
+      Err(e) -> return _err_reply e
 
-  ## B2SecretsSheet
-  if act == "b2:save"
-    r = config.save_b2_credentials ctl.b2_key_id ctl.b2_key
-    if r.is_err
-      controller.set_toast ctl "Both B2 Key ID and Application Key are required" true
-    else
-      ctl.b2_key_id = ""
-      ctl.b2_key = ""
-      ctl.active_sheet = ""
-      controller.refresh_state ctl
-      controller.set_toast ctl "Saved Backblaze B2 credentials" false
-    return ()
+  if cmd == "clear_log"
+    G_CTRLS[idx].run_mgr.clear_log
+    _sync_props idx
+    return _ok_reply "{\"cleared\":true}"
 
-  ## PromptSheet
-  if act == "prompt:reveal"
-    ctl.prompt.reveal_secret = not ctl.prompt.reveal_secret
-    return ()
-  if act == "prompt:paste"
-    clip = desktop.clipboard_text
-    if clip.is_empty
-      controller.set_toast ctl "Clipboard is empty" true
-    else
-      ctl.prompt_input = clip
-    return ()
-  if act == "prompt:autotype"
-    ctl.focused_field = "prompt_input"
-    _ = desktop.open_latch "google" true
-    return ()
-  if act == "prompt:submit"
-    ctl.prompt.active = false
-    ctl.active_sheet = ""
-    ctl.prompt_input = ""
-    return ()
-  if act == "prompt:yes" or act == "prompt:no" or act == "prompt:continue"
-    ctl.prompt.active = false
-    ctl.active_sheet = ""
-    return ()
+  if cmd == "list_snapshots"
+    G_CTRLS[idx].refresh_state
+    show_all = (args.get "all").as_bool ?? false
+    match G_CTRLS[idx].run_mgr.fetch_snapshots_json G_CTRLS[idx].cfg G_CTRLS[idx].settings show_all
+      Ok(raw) ->
+        ui_core.write_raw obj "snapshotsJson" (ui_js.str raw)
+        return _ok_reply raw
+      Err(e) -> return _err_reply e
 
-  ## SettingsSheet
-  if act.starts_with "settings:appearance:"
-    ctl.set_appearance = act[20:]
-    return ()
-  if act == "settings:close_tray"
-    ctl.set_close_tray = not ctl.set_close_tray
-    return ()
-  if act == "settings:min_tray"
-    ctl.set_min_tray = not ctl.set_min_tray
-    return ()
-  if act == "settings:notif_email"
-    ctl.set_notif_email = not ctl.set_notif_email
-    return ()
-  if act == "settings:notif_attn"
-    ctl.set_notif_attn = not ctl.set_notif_attn
-    return ()
-  if act == "settings:notif_done"
-    ctl.set_notif_done = not ctl.set_notif_done
-    return ()
-  if act == "settings:notif_err"
-    ctl.set_notif_err = not ctl.set_notif_err
-    return ()
-  if act == "settings:save"
-    ctl.settings.appearance = ctl.set_appearance
-    ctl.settings.close_to_tray = ctl.set_close_tray
-    ctl.settings.minimize_to_tray = ctl.set_min_tray
-    ctl.settings.notify_email_ready = ctl.set_notif_email
-    ctl.settings.notify_attention = ctl.set_notif_attn
-    ctl.settings.notify_complete = ctl.set_notif_done
-    ctl.settings.notify_error = ctl.set_notif_err
-    _ = config.save_gui_settings ctl.settings
-    ctl.active_sheet = ""
-    controller.refresh_state ctl
-    controller.set_toast ctl "Settings saved" false
-    return ()
+  if cmd == "mount_snapshot"
+    s_raw = (args.get "snapshot").str_or ""
+    mut snap_opt: Option[String] = None
+    if not s_raw.trim.is_empty
+      snap_opt = Some s_raw
+    match G_CTRLS[idx].run_mgr.start_mount snap_opt
+      Ok(_) ->
+        G_CTRLS[idx].recompute_tray
+        _sync_props idx
+        return _ok_reply "{\"mounted\":true}"
+      Err(e) -> return _err_reply e
 
-def handle_text_key inout ctl:controller.AutotakeoutController kc:i64 ch:String -> bool
-  f = ctl.focused_field
-  if f.is_empty
-    return false
-  if f == "rem_interval"
-    ctl.rem_interval = ui.key_edit ctl.rem_interval kc ch
-    return true
-  if f == "rem_time"
-    ctl.rem_time = ui.key_edit ctl.rem_time kc ch
-    return true
-  if f == "cfg_poll"
-    ctl.cfg_poll = ui.key_edit ctl.cfg_poll kc ch
-    return true
-  if f == "cfg_credentials"
-    ctl.cfg_credentials = ui.key_edit ctl.cfg_credentials kc ch
-    return true
-  if f == "cfg_browser"
-    ctl.cfg_browser = ui.key_edit ctl.cfg_browser kc ch
-    return true
-  if f == "cfg_profile"
-    ctl.cfg_profile = ui.key_edit ctl.cfg_profile kc ch
-    return true
-  if f == "cfg_raw"
-    ctl.cfg_raw = ui.key_edit ctl.cfg_raw kc ch
-    return true
-  if f == "cfg_merged"
-    ctl.cfg_merged = ui.key_edit ctl.cfg_merged kc ch
-    return true
-  if f == "cfg_b2_bucket"
-    ctl.cfg_b2_bucket = ui.key_edit ctl.cfg_b2_bucket kc ch
-    return true
-  if f == "cfg_b2_prefix"
-    ctl.cfg_b2_prefix = ui.key_edit ctl.cfg_b2_prefix kc ch
-    return true
-  if f == "cfg_restic_repo"
-    ctl.cfg_restic_repo = ui.key_edit ctl.cfg_restic_repo kc ch
-    return true
-  if f == "cfg_restic_pw"
-    ctl.cfg_restic_pw = ui.key_edit ctl.cfg_restic_pw kc ch
-    return true
-  if f == "cfg_subset"
-    ctl.cfg_subset = ui.key_edit ctl.cfg_subset kc ch
-    return true
-  if f == "cfg_samples"
-    ctl.cfg_samples = ui.key_edit ctl.cfg_samples kc ch
-    return true
-  if f == "b2_key_id"
-    ctl.b2_key_id = ui.key_edit ctl.b2_key_id kc ch
-    return true
-  if f == "b2_key"
-    ctl.b2_key = ui.key_edit ctl.b2_key kc ch
-    return true
-  if f == "prune_keep"
-    ctl.prune_keep = ui.key_edit ctl.prune_keep kc ch
-    return true
-  if f == "prompt_input"
-    ctl.prompt_input = ui.key_edit ctl.prompt_input kc ch
-    return true
-  false
+  if cmd == "unmount_snapshot"
+    G_CTRLS[idx].run_mgr.stop_mount
+    G_CTRLS[idx].recompute_tray
+    _sync_props idx
+    return _ok_reply "{\"unmounting\":true}"
+
+  if cmd == "setup_cairn_plan"
+    G_CTRLS[idx].refresh_state
+    mut rid = (args.get "repo_id").str_or ""
+    if rid.trim.is_empty
+      rid = G_CTRLS[idx].cairn_info.effective_repo_id
+    match cairn.ensure_takeout_plan rid G_CTRLS[idx].cfg.resolved_merged_path
+      Ok(plan_id) ->
+        G_CTRLS[idx].settings.cairn_repo_id = rid
+        G_CTRLS[idx].settings.cairn_plan_id = plan_id
+        G_CTRLS[idx].settings.backup_backend = "cairn"
+        _ = G_CTRLS[idx].settings.save
+        G_CTRLS[idx].refresh_state
+        _sync_props idx
+        return _ok_reply "{\"repo_id\":${json.quote rid},\"plan_id\":${json.quote plan_id}}"
+      Err(e) -> return _err_reply e
+
+  if cmd == "open_cairn"
+    p_s = (args.get "page").str_or ""
+    i_s = (args.get "id").str_or ""
+    mut p_opt: Option[String] = None
+    mut i_opt: Option[String] = None
+    if not p_s.trim.is_empty
+      p_opt = Some p_s
+    if not i_s.trim.is_empty
+      i_opt = Some i_s
+    match cairn.open_cairn p_opt i_opt
+      Ok(_) -> return _ok_reply "{\"opened\":true}"
+      Err(e) -> return _err_reply e
+
+  if cmd == "sync_reminder_timer"
+    settings = config.load_gui_settings
+    match reminder.sync_timer settings
+      Ok(rep) ->
+        G_CTRLS[idx].refresh_state
+        _sync_props idx
+        return _ok_reply rep
+      Err(e) -> return _err_reply e
+
+  if cmd == "snooze_reminder"
+    days = (args.get "days").as_i64 ?? 3
+    match reminder.snooze days
+      Ok(_) ->
+        G_CTRLS[idx].refresh_state
+        _sync_props idx
+        return _ok_reply "{\"snoozed_days\":$days}"
+      Err(e) -> return _err_reply e
+
+  if cmd == "clear_snooze"
+    match reminder.clear_snooze
+      Ok(_) ->
+        G_CTRLS[idx].refresh_state
+        _sync_props idx
+        return _ok_reply "{\"cleared\":true}"
+      Err(e) -> return _err_reply e
+
+  if cmd == "test_reminder_notification"
+    cfg = config.load_takeout_config
+    settings = config.load_gui_settings
+    hist = config.load_run_history
+    st = reminder.compute_status cfg settings hist
+    prods = cfg.products.string.join ", "
+    mut body = "Test reminder: time to run your Google Takeout backup ($prods)."
+    if let Some(d) = st.days_since_last
+      body = "Test reminder: last Takeout backup was $d days ago ($prods)."
+    notify.send "Time for your monthly Google Takeout" body false
+    return _ok_reply "{\"sent\":true}"
+
+  if cmd == "read_unit_file"
+    p_s = (args.get "path").str_or ""
+    tp = path.new p_s
+    mut content = "(Unit file not generated yet — click Sync Timer)"
+    if (not p_s.is_empty) and tp.is_file
+      content = tp.read ?? content
+    return _ok_reply "{\"content\":${json.quote content}}"
+
+  if cmd == "open_latch"
+    q_s = (args.get "autotype_query").str_or ""
+    pw_only = (args.get "password_only").as_bool ?? false
+    mut q_opt: Option[String] = None
+    if not q_s.trim.is_empty
+      q_opt = Some q_s
+    match desktop.open_latch q_opt pw_only
+      Ok(_) -> return _ok_reply "{\"opened\":true}"
+      Err(e) -> return _err_reply e
+
+  _err_reply "unknown command '$cmd'"
+
+def at_start r:ui_js.HostReq -> ui_js.Val
+  idx = ensure_ctrl r.h
+  if G_STARTED[idx]
+    return ui_js.Val.Undef
+  G_STARTED[idx] = true
+  settings = config.load_gui_settings
+  if settings.reminder_enabled and settings.auto_sync_timer and (not reminder.timer_file_path.is_file)
+    _ = reminder.sync_timer settings
+  G_CTRLS[idx].refresh_state
+  _sync_props idx
+  ui_js.Val.Undef
+
+def at_call r:ui_js.HostReq -> ui_js.Val
+  idx = ensure_ctrl r.h
+  key = ui_js.to_str (ui_js.arg r.args 0)
+  cmd = ui_js.to_str (ui_js.arg r.args 1)
+  args_raw = ui_js.to_str (ui_js.arg r.args 2)
+  reply = _dispatch_rpc idx r.h cmd args_raw
+  _emit_async_reply r.h key reply
+  ui_js.Val.Undef
+
+def at_refresh r:ui_js.HostReq -> ui_js.Val
+  idx = ensure_ctrl r.h
+  G_CTRLS[idx].refresh_state
+  _sync_props idx
+  ui_js.Val.Undef
+
+def at_respond_prompt r:ui_js.HostReq -> ui_js.Val
+  idx = ensure_ctrl r.h
+  ans = ui_js.to_str (ui_js.arg r.args 0)
+  if let Err(e) = G_CTRLS[idx].run_mgr.respond_prompt ans
+    ui_core.emit r.h "toastEvent" [(ui_js.str e), (ui_js.bool true)]
+  _sync_props idx
+  ui_js.Val.Undef
+
+def at_set_window_visible r:ui_js.HostReq -> ui_js.Val
+  idx = ensure_ctrl r.h
+  vis = ui_js.truthy (ui_js.arg r.args 0)
+  G_CTRLS[idx].window_visible = vis
+  G_CTRLS[idx].recompute_tray
+  ui_js.Val.Undef
+
+def at_choose_folder r:ui_js.HostReq -> ui_js.Val
+  key = ui_js.to_str (ui_js.arg r.args 0)
+  cur = ui_js.to_str (ui_js.arg r.args 1)
+  match desktop.choose_path cur true "Choose a Folder"
+    Ok(opt) ->
+      if let Some(f) = opt
+        _emit_async_reply r.h key "{\"path\":${json.quote f}}"
+      else
+        _emit_async_reply r.h key "{\"cancelled\":true}"
+    Err(e) -> _emit_async_reply r.h key "{\"error\":${json.quote e}}"
+  ui_js.Val.Undef
+
+def at_choose_file r:ui_js.HostReq -> ui_js.Val
+  key = ui_js.to_str (ui_js.arg r.args 0)
+  cur = ui_js.to_str (ui_js.arg r.args 1)
+  mut ttl = ui_js.to_str (ui_js.arg r.args 2)
+  if ttl.trim.is_empty
+    ttl = "Choose a File"
+  match desktop.choose_path cur false ttl
+    Ok(opt) ->
+      if let Some(f) = opt
+        _emit_async_reply r.h key "{\"path\":${json.quote f}}"
+      else
+        _emit_async_reply r.h key "{\"cancelled\":true}"
+    Err(e) -> _emit_async_reply r.h key "{\"error\":${json.quote e}}"
+  ui_js.Val.Undef
+
+def at_open_path r:ui_js.HostReq -> ui_js.Val
+  p = ui_js.to_str (ui_js.arg r.args 0)
+  if not p.is_empty
+    desktop.open_file p
+  ui_js.Val.Undef
+
+def at_show_in_files r:ui_js.HostReq -> ui_js.Val
+  p = ui_js.to_str (ui_js.arg r.args 0)
+  if not p.is_empty
+    desktop.show_in_file_manager p
+  ui_js.Val.Undef
+
+def at_open_url r:ui_js.HostReq -> ui_js.Val
+  u = ui_js.to_str (ui_js.arg r.args 0)
+  if not u.is_empty
+    desktop.open_file u
+  ui_js.Val.Undef
+
+def at_open_latch r:ui_js.HostReq -> ui_js.Val
+  q = ui_js.to_str (ui_js.arg r.args 0)
+  pw_only = ui_js.truthy (ui_js.arg r.args 1)
+  mut q_opt: Option[String] = None
+  if not q.trim.is_empty
+    q_opt = Some q
+  if let Err(e) = desktop.open_latch q_opt pw_only
+    ui_core.emit r.h "toastEvent" [(ui_js.str e), (ui_js.bool true)]
+  ui_js.Val.Undef
+
+def at_open_cairn r:ui_js.HostReq -> ui_js.Val
+  p = ui_js.to_str (ui_js.arg r.args 0)
+  id = ui_js.to_str (ui_js.arg r.args 1)
+  mut p_opt: Option[String] = None
+  mut id_opt: Option[String] = None
+  if not p.trim.is_empty
+    p_opt = Some p
+  if not id.trim.is_empty
+    id_opt = Some id
+  if let Err(e) = cairn.open_cairn p_opt id_opt
+    ui_core.emit r.h "toastEvent" [(ui_js.str e), (ui_js.bool true)]
+  ui_js.Val.Undef
+
+def at_copy_text r:ui_js.HostReq -> ui_js.Val
+  txt = ui_js.to_str (ui_js.arg r.args 0)
+  _ = wayland.clipboard_set txt
+  ui_js.Val.Undef
+
+def at_clipboard_text _r:ui_js.HostReq -> ui_js.Val
+  ui_js.str wayland.clipboard_get
+
+def at_env r:ui_js.HostReq -> ui_js.Val
+  name = ui_js.to_str (ui_js.arg r.args 0)
+  ui_js.str (env.get_env_or name "")
+
+def at_set_icon_theme _r:ui_js.HostReq -> ui_js.Val
+  ui_js.Val.Undef
+
+def at_grab_windows r:ui_js.HostReq -> ui_js.Val
+  out_path = ui_js.to_str (ui_js.arg r.args 0)
+  if out_path.is_empty
+    return ui_js.Val.Undef
+  wins = ui_scene.visible_windows ()
+  mut w: i64 = -1
+  if wins.length > 0
+    w = wins[0]
+  elif ui_items.windows.length > 0
+    w = ui_items.windows[0]
+  if w < 0 or not (ui_core.alive w)
+    return ui_js.Val.Undef
+  ui_items.polish_all
+  sw = math.max_i64 1 ((ui_core.peek_num w "width" + 0.5) as i64)
+  sh = math.max_i64 1 ((ui_core.peek_num w "height" + 0.5) as i64)
+  cid = ui_canvas.canvas_new sw sh
+  ui_canvas.canvas_resize cid sw sh 1
+  ui_scene.paint_window w cid
+  _ = ui_canvas.canvas_save_png cid out_path
+  ui_canvas.canvas_free cid
+  ui_js.Val.Undef
+
+def at_quit_app r:ui_js.HostReq -> ui_js.Val
+  idx = ensure_ctrl r.h
+  G_CTRLS[idx].run_mgr.shutdown_all
+  process.exit 0
+  ui_js.Val.Undef
+
+pub def pump -> ()
+  mut idx: i64 = 0
+  while idx < G_OBJS.length
+    obj = G_OBJS[idx]
+    if ui_core.alive obj
+      ## Drain single-instance activation requests
+      if not G_SINGLE.is_empty
+        for act_req in G_SINGLE[0].poll_activate
+          doc = json.parse act_req
+          if doc.is_object
+            tok = (doc.get "token").str_or ""
+            if not tok.is_empty
+              env.set_env "XDG_ACTIVATION_TOKEN" tok
+          ui_core.emit obj "activateRequested" [(ui_js.str act_req)]
+
+      ## Poll runner pipes, notification clicks, tray events, and file watcher
+      prev_toast = G_CTRLS[idx].toast_msg
+      prev_toast_err = G_CTRLS[idx].toast_error
+      prev_vis = G_CTRLS[idx].window_visible
+      changed = G_CTRLS[idx].tick
+      if changed
+        _sync_props idx
+        if G_CTRLS[idx].toast_msg != prev_toast and (not G_CTRLS[idx].toast_msg.is_empty)
+          ui_core.emit obj "toastEvent" [(ui_js.str G_CTRLS[idx].toast_msg), (ui_js.bool G_CTRLS[idx].toast_error)]
+        if G_CTRLS[idx].window_visible != prev_vis
+          if G_CTRLS[idx].window_visible
+            ui_core.emit obj "activateRequested" [(ui_js.str "{\"show\":true}")]
+          else
+            ui_core.emit obj "activateRequested" [(ui_js.str "{\"toggle\":true}")]
+    idx += 1
+
+pub def register_autotakeout -> ()
+  if G_REGISTERED
+    return ()
+  G_REGISTERED = true
+  ui_core.register_type "Autotakeout" "QtObject" false [
+    ui_core.prop "statusJson" "string" (ui_js.str "{}"),
+    ui_core.prop "runJson" "string" (ui_js.str "{}"),
+    ui_core.prop "logText" "string" (ui_js.str ""),
+    ui_core.prop "promptJson" "string" (ui_js.str "{}"),
+    ui_core.prop "snapshotsJson" "string" (ui_js.str "[]")
+  ]
+  ui_core.type_init "Autotakeout" init_autotakeout
+  ui_core.type_signal "Autotakeout" "asyncReply" ["key", "json"]
+  ui_core.type_signal "Autotakeout" "activateRequested" ["json"]
+  ui_core.type_signal "Autotakeout" "toastEvent" ["message", "isError"]
+  ui_core.type_signal "Autotakeout" "quitRequested" []
+  ui_core.native_method "Autotakeout" "start" at_start
+  ui_core.native_method "Autotakeout" "call" at_call
+  ui_core.native_method "Autotakeout" "refresh" at_refresh
+  ui_core.native_method "Autotakeout" "respondPrompt" at_respond_prompt
+  ui_core.native_method "Autotakeout" "setWindowVisible" at_set_window_visible
+  ui_core.native_method "Autotakeout" "chooseFolder" at_choose_folder
+  ui_core.native_method "Autotakeout" "chooseFile" at_choose_file
+  ui_core.native_method "Autotakeout" "openPath" at_open_path
+  ui_core.native_method "Autotakeout" "showInFiles" at_show_in_files
+  ui_core.native_method "Autotakeout" "openUrl" at_open_url
+  ui_core.native_method "Autotakeout" "openLatch" at_open_latch
+  ui_core.native_method "Autotakeout" "openCairn" at_open_cairn
+  ui_core.native_method "Autotakeout" "copyText" at_copy_text
+  ui_core.native_method "Autotakeout" "clipboardText" at_clipboard_text
+  ui_core.native_method "Autotakeout" "env" at_env
+  ui_core.native_method "Autotakeout" "setIconTheme" at_set_icon_theme
+  ui_core.native_method "Autotakeout" "grabWindows" at_grab_windows
+  ui_core.native_method "Autotakeout" "quitApp" at_quit_app

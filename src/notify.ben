@@ -1,0 +1,118 @@
+## Ported from src/notify.rs via ben-port v3 (AST-based Rust -> BenLang LLVM 21).
+## Pure in-process libdbus-1.so.3 desktop notifications & reminder click handling.
+import dbus
+import env
+import libc
+import process
+import string
+
+def notifications_disabled -> bool
+  if env.has_env "AUTOTAKEOUT_NO_NOTIFY"
+    return true
+  addr = env.get_env_or "DBUS_SESSION_BUS_ADDRESS" ""
+  addr == "disabled:"
+
+def _send_notify_msg summary:String body:String urgent:bool timeout_ms:i64 -> i64
+  if notifications_disabled
+    return 0
+  conn = dbus.connect dbus.BUS_SESSION
+  if conn == 0
+    return 0
+  mut msg = dbus.new_method_call "org.freedesktop.Notifications" "/org/freedesktop/Notifications" "org.freedesktop.Notifications" "Notify"
+  if msg.ptr == 0
+    return 0
+  mut it = dbus.iter_init_append msg
+  _ = it.append_string "Autotakeout"
+  _ = it.append_u32 0
+  _ = it.append_string "autotakeout"
+  _ = it.append_string summary
+  _ = it.append_string body
+  _ = it.append_string_array ["default", "Open Autotakeout", "open", "Open Autotakeout"]
+  mut hints = it.open_container dbus.TYPE_ARRAY "{sv}" true
+  mut e_urg = hints.open_container dbus.TYPE_DICT_ENTRY "" false
+  _ = e_urg.append_string "urgency"
+  mut urg_val: i64 = 1
+  if urgent
+    urg_val = 2
+  _ = e_urg.append_variant_u8 urg_val
+  _ = hints.close_container e_urg
+  mut e_desk = hints.open_container dbus.TYPE_DICT_ENTRY "" false
+  _ = e_desk.append_string "desktop-entry"
+  _ = e_desk.append_variant_string "autotakeout"
+  _ = hints.close_container e_desk
+  _ = it.close_container hints
+  _ = it.append_i32 timeout_ms
+  it.free
+  rep_res = dbus.send_and_block conn msg 3000
+  dbus.msg_unref msg
+  mut notif_id: i64 = 0
+  if let Ok(r) = rep_res
+    mut rep = r
+    vals = dbus.extract_reply_strings rep
+    dbus.msg_unref rep
+    if not vals.is_empty
+      notif_id = (string.try_parse_i64 vals[0]) ?? 0
+  notif_id
+
+## Fire-and-forget desktop notification (used by the running GUI).
+def send summary:String body:String urgent:bool -> ()
+  mut tms: i64 = 8000
+  if urgent
+    tms = 0
+  _ = _send_notify_msg summary body urgent tms
+
+## Send the monthly reminder notification and wait briefly for an action click
+## ("Open Autotakeout") so clicking the Hearth notification launches/raises the GUI.
+def send_reminder_and_handle_click summary:String body:String bin_path:String -> ()
+  if notifications_disabled
+    return ()
+  rule_act = "type='signal',interface='org.freedesktop.Notifications',member='ActionInvoked'"
+  rule_cls = "type='signal',interface='org.freedesktop.Notifications',member='NotificationClosed'"
+  _ = dbus.add_match dbus.BUS_SESSION rule_act
+  _ = dbus.add_match dbus.BUS_SESSION rule_cls
+  notif_id = _send_notify_msg summary body false 0
+  if notif_id <= 0
+    _ = dbus.remove_match dbus.BUS_SESSION rule_act
+    _ = dbus.remove_match dbus.BUS_SESSION rule_cls
+    return ()
+  ## If running under automated non-interactive tests, return immediately once sent
+  if (env.has_env "AUTOTAKEOUT_TEST") or (env.has_env "AUTOTAKEOUT_SCREENSHOT") or (env.has_env "BEN_NO_CRASH_UI")
+    _ = dbus.remove_match dbus.BUS_SESSION rule_act
+    _ = dbus.remove_match dbus.BUS_SESSION rule_cls
+    return ()
+  mut elapsed_ms: i64 = 0
+  while elapsed_ms < 180000
+    if let Some(sig) = dbus.poll_signal dbus.BUS_SESSION 200
+      if sig.iface == "org.freedesktop.Notifications" and sig.args.length >= 2
+        sid = (string.try_parse_i64 sig.args[0]) ?? -1
+        if sid == notif_id
+          if sig.member == "ActionInvoked"
+            act = sig.args[1]
+            if act == "default" or act == "open"
+              mut empty_args: Array[String] = []
+              _ = process.spawn_detached bin_path empty_args
+              break
+          elif sig.member == "NotificationClosed"
+            break
+    else
+      _ = libc.sleep_ms 200
+    elapsed_ms += 200
+  _ = dbus.remove_match dbus.BUS_SESSION rule_act
+  _ = dbus.remove_match dbus.BUS_SESSION rule_cls
+
+## Subscribe to notification `ActionInvoked` signals while the GUI is running.
+def init_action_listener -> ()
+  if notifications_disabled
+    return ()
+  _ = dbus.add_match dbus.BUS_SESSION "type='signal',interface='org.freedesktop.Notifications',member='ActionInvoked'"
+
+## Non-blocking check for notification click while GUI is running.
+def poll_action_open_clicked -> bool
+  if notifications_disabled
+    return false
+  if let Some(sig) = dbus.poll_signal dbus.BUS_SESSION 0
+    if sig.iface == "org.freedesktop.Notifications" and sig.member == "ActionInvoked" and sig.args.length >= 2
+      act = sig.args[1]
+      if act == "default" or act == "open"
+        return true
+  false

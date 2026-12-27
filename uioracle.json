@@ -1,0 +1,64 @@
+{
+  "name": "autotakeout",
+  "qt": {
+    "cmd": ["/run/current-system/sw/bin/autotakeout"],
+    "env": {"QT_QUICK_BACKEND": "software"}
+  },
+  "ben": {
+    "cmd": ["~/.local/bin/autotakeout"],
+    "env": {}
+  },
+  "env": {
+    "XDG_CONFIG_HOME": "{fresh}/cfg",
+    "XDG_DATA_HOME": "{fresh}/data",
+    "XDG_STATE_HOME": "{fresh}/state",
+    "XDG_RUNTIME_DIR": "{fresh}/run",
+    "AUTOTAKEOUT_TEST": "1",
+    "AUTOTAKEOUT_NO_SYSTEMCTL": "1"
+  },
+  "fresh": {"mkdir": ["cfg", "data", "state", "run"]},
+  "start_ms": 1500,
+  "settle_ms": 500,
+  "timeout_s": 90,
+  "seeds": [
+    ["key Ctrl+2"],
+    ["key Ctrl+3"],
+    ["key Ctrl+4"],
+    ["key Ctrl+5"],
+    ["key Ctrl+,"],
+    ["key Ctrl+Alt+s"]
+  ],
+  "skip_labels": [
+    "Start Takeout Run",
+    "Resume Takeout Run",
+    "Run Now",
+    "Stop Current Run",
+    "Log In to Google",
+    "Log In to Google…",
+    "Log In to Google...",
+    "Backup Merged to Restic",
+    "Back Up via Cairn",
+    "Back Up Merged Output",
+    "Verify Restic Backup",
+    "Verify Backup",
+    "Extract Raw Archives",
+    "Extract Archives",
+    "Mount Latest Snapshot",
+    "Unmount Snapshot",
+    "Open in Cairn",
+    "Open Cairn",
+    "Open Latch",
+    "Open Latch Password Manager",
+    "Open in Files",
+    "Browse…",
+    "Browse...",
+    "Mount",
+    "Unmount",
+    "Send Test Notification",
+    "Sync Timer",
+    "Hide to Tray",
+    "Quit Autotakeout"
+  ],
+  "max_pixel_pct": 10.0,
+  "out": ".uioracle"
+}

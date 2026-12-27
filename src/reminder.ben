@@ -1,23 +1,25 @@
-## Direct 1-to-1 port of autotakeout/src/reminder.rs
-## Monthly Takeout reminder engine + systemd --user timer management.
+## Ported from src/reminder.rs via ben-port v3 (AST-based Rust -> BenLang LLVM 21).
+## Monthly Takeout reminder calculation, systemd --user timer management via in-process D-Bus, and CLI --remind-check.
 import config
-import desktop
+import datetime
+import dbus
 import env
 import fs
-import process
+import json
+import notify
+import path
 import string
 
-struct ReminderState
+struct ReminderStatus
   enabled: bool
-  active: bool
   interval_days: i64
   reminder_time: String
-  last_completed_at: i64
-  days_since_last: i64
+  last_completed_at: Option[i64]
+  days_since_last: Option[i64]
   days_until_due: i64
   due: bool
   snoozed: bool
-  snoozed_until: i64
+  snoozed_until: Option[i64]
   next_due_date: String
   timer_installed: bool
   timer_enabled: bool
@@ -27,268 +29,356 @@ struct ReminderState
   timer_file: String
   service_file: String
   summary_text: String
-  countdown: String
-  next_date: String
 
-def _unit_base -> String
-  "autotakeout-reminder"
+def UNIT_BASE -> String = "autotakeout-reminder"
 
-def _scheduler_disabled -> bool
-  if not (env.get_env_or "AUTOTAKEOUT_NO_SYSTEMCTL" "").is_empty
+def _fmt_dec2 val:i64 -> String
+  mut v = val
+  if v < 0
+    v = 0
+  if v < 10
+    return "0$v"
+  "$v"
+
+def scheduler_disabled -> bool
+  if (env.has_env "AUTOTAKEOUT_NO_SYSTEMCTL") or (env.has_env "AUTOTAKEOUT_SYSTEMD_DIR")
     return true
-  if not (env.get_env_or "AUTOTAKEOUT_SYSTEMD_DIR" "").is_empty
-    return true
-  dbus = env.get_env_or "DBUS_SESSION_BUS_ADDRESS" ""
-  dbus == "disabled:"
+  (env.get_env_or "DBUS_SESSION_BUS_ADDRESS" "") == "disabled:"
 
 def binary_path -> String
-  ov = env.get_env_or "AUTOTAKEOUT_BIN" ""
-  if not ov.trim.is_empty
-    return ov.trim
-  args = cli_args
-  if args.length > 0 and not args[0].is_empty
-    return args[0]
+  ov = (env.get_env_or "AUTOTAKEOUT_BIN" "").trim
+  if not ov.is_empty
+    return ov
+  exe = config.current_exe_path
+  if not exe.is_empty
+    return exe
   "autotakeout"
 
-def service_file_path -> String
-  "${config.systemd_user_dir}/${_unit_base}.service"
+## Prefer the `~/.local/bin/autotakeout` devloop launcher when opening the GUI
+## from a reminder notification so environment variables are active.
+def gui_launch_path -> String
+  devloop_bin = config.home_dir.join ".local/bin/autotakeout"
+  if devloop_bin.is_file
+    return devloop_bin.str
+  binary_path
 
-def timer_file_path -> String
-  "${config.systemd_user_dir}/${_unit_base}.timer"
+def service_file_path -> path.Path
+  config.systemd_user_dir.join "${UNIT_BASE}.service"
 
-def _pad2 n:i64 -> String
-  if n < 10
-    return "0${n}"
-  "${n}"
+def timer_file_path -> path.Path
+  config.systemd_user_dir.join "${UNIT_BASE}.timer"
 
-def calendar_expr reminder_time:String -> String
-  parts = reminder_time.trim.split ":"
+def parse_hhmm raw:String -> (i64, i64)
+  parts = raw.trim.string.split ":"
   mut h: i64 = 10
   mut m: i64 = 0
   if parts.length >= 1
-    h = string.parse_i64 parts[0] 10
+    h = (string.try_parse_i64 parts[0].trim) ?? 10
   if parts.length >= 2
-    m = string.parse_i64 parts[1] 0
-  if h < 0 or h > 23
-    h = 10
-  if m < 0 or m > 59
+    m = (string.try_parse_i64 parts[1].trim) ?? 0
+  if h < 0
+    h = 0
+  elif h > 23
+    h = 23
+  if m < 0
     m = 0
-  "*-*-* ${_pad2 h}:${_pad2 m}:00"
+  elif m > 59
+    m = 59
+  (h, m)
 
-def _quote_exec s:String -> String
+def calendar_expr settings:config.GuiSettings -> String
+  hm = parse_hhmm settings.reminder_time
+  "*-*-* ${_fmt_dec2 hm.0}:${_fmt_dec2 hm.1}:00"
+
+def quote_exec s:String -> String
   if s.contains " "
-    escaped = s.replace "\"" "\\\""
-    return "\"${escaped}\""
+    esc = s.string.replace "\"" "\\\""
+    return "\"$esc\""
   s
 
 def render_service bin:String -> String
   path_env = env.get_env_or "PATH" "/run/current-system/sw/bin:/usr/local/bin:/usr/bin:/bin"
-  "[Unit]\nDescription=Autotakeout monthly backup reminder check\n\n[Service]\nType=oneshot\nEnvironment=\"PATH=${path_env}\"\nExecStart=${_quote_exec bin} --remind-check\n"
+  """
+[Unit]
+Description=Autotakeout monthly backup reminder check
 
-def render_timer reminder_time:String -> String
-  cal = calendar_expr reminder_time
-  "[Unit]\nDescription=Daily check for Autotakeout monthly backup reminder\n\n[Timer]\nOnCalendar=${cal}\nPersistent=true\nRandomizedDelaySec=300\nUnit=${_unit_base}.service\n\n[Install]\nWantedBy=timers.target\n"
+[Service]
+Type=oneshot
+Environment="PATH=$path_env"
+ExecStart=${quote_exec bin} --remind-check
+""" + "\n"
 
-def _systemctl_user args:Array[String] -> Result[String, String]
-  if _scheduler_disabled
-    return Err "scheduler disabled"
-  mut full: Array[String] = ["--user"]
-  for a in args
-    full.push a
-  r = process.run_cmd "systemctl" full
-  if r.is_err
-    return Err "systemctl failed"
-  Ok ((r.unwrap_or "").trim)
+def render_timer settings:config.GuiSettings -> String
+  cal = calendar_expr settings
+  """
+[Unit]
+Description=Daily check for Autotakeout monthly backup reminder
 
-def _write_if_changed path:String content:String -> Result[bool, String]
-  cur = (fs_read path) ?? ""
-  if cur == content
-    return Ok false
-  pdir = fs.parent_dir path
-  if not pdir.is_empty
-    _ = fs.mkdir_p pdir
-  wr = fs.write_file path content 420
-  if wr.is_err
-    return Err "failed to write ${path}"
+[Timer]
+OnCalendar=$cal
+Persistent=true
+RandomizedDelaySec=300
+Unit=${UNIT_BASE}.service
+
+[Install]
+WantedBy=timers.target
+""" + "\n"
+
+def _write_if_changed target:path.Path content:String -> Result[bool, String]
+  if target.is_file
+    cur = target.read ?? ""
+    if cur == content
+      return Ok false
+  pdir = target.parent
+  if not pdir.str.is_empty
+    if let Err(_) = pdir.mkdir_p
+      return Err "Failed to create ${pdir.str}"
+  if let Err(_) = target.write content
+    return Err "Failed to write ${target.str}"
   Ok true
 
+def _format_local_date unix_secs:i64 -> String
+  utc_dt = datetime.from_timestamp_utc unix_secs 0
+  tz = datetime.local_timezone_name
+  if let Ok(ldt) = datetime.in_timezone utc_dt tz
+    return datetime.strftime ldt "%b %d, %Y"
+  datetime.strftime utc_dt "%b %d, %Y"
+
+def _format_systemd_usec raw_usec:String -> String
+  usec = (string.try_parse_i64 raw_usec.trim) ?? 0
+  ## `UINT64_MAX` (-1 signed) or `0` means `n/a` in systemd D-Bus properties
+  if usec <= 0
+    return ""
+  secs = usec / 1000000
+  utc_dt = datetime.from_timestamp_utc secs 0
+  tz = datetime.local_timezone_name
+  if let Ok(ldt) = datetime.in_timezone utc_dt tz
+    return datetime.strftime ldt "%a %Y-%m-%d %H:%M:%S %Z"
+  datetime.strftime utc_dt "%a %Y-%m-%d %H:%M:%S UTC"
+
+## Query `org.freedesktop.systemd1` over in-process `libdbus-1.so.3` (zero `systemctl` subprocess).
+def query_systemd_timer -> (bool, bool, String, String)
+  if scheduler_disabled
+    return (false, false, "", "")
+  unit = "${UNIT_BASE}.timer"
+  mut enabled = false
+  mut active = false
+  mut next_run = ""
+  mut last_run = ""
+  if let Ok(ufs) = dbus.call_method dbus.BUS_SESSION "org.freedesktop.systemd1" "/org/freedesktop/systemd1" "org.freedesktop.systemd1.Manager" "GetUnitFileState" [unit] 2000
+    if not ufs.is_empty and ufs[0] == "enabled"
+      enabled = true
+  mut unit_paths: Array[String] = []
+  if let Ok(ps) = dbus.call_method dbus.BUS_SESSION "org.freedesktop.systemd1" "/org/freedesktop/systemd1" "org.freedesktop.systemd1.Manager" "GetUnit" [unit] 2000
+    unit_paths = ps
+  elif let Ok(ps2) = dbus.call_method dbus.BUS_SESSION "org.freedesktop.systemd1" "/org/freedesktop/systemd1" "org.freedesktop.systemd1.Manager" "LoadUnit" [unit] 2000
+    unit_paths = ps2
+  if not unit_paths.is_empty and not unit_paths[0].is_empty
+    upath = unit_paths[0]
+    if let Ok(act_st) = dbus.get_property_str dbus.BUS_SESSION "org.freedesktop.systemd1" upath "org.freedesktop.systemd1.Unit" "ActiveState" 2000
+      active = act_st == "active"
+    if not enabled
+      if let Ok(uf_st) = dbus.get_property_str dbus.BUS_SESSION "org.freedesktop.systemd1" upath "org.freedesktop.systemd1.Unit" "UnitFileState" 2000
+        enabled = uf_st == "enabled"
+    if let Ok(nu) = dbus.get_property_str dbus.BUS_SESSION "org.freedesktop.systemd1" upath "org.freedesktop.systemd1.Timer" "NextElapseUSecRealtime" 2000
+      next_run = _format_systemd_usec nu
+    if let Ok(lu) = dbus.get_property_str dbus.BUS_SESSION "org.freedesktop.systemd1" upath "org.freedesktop.systemd1.Timer" "LastTriggerUSec" 2000
+      last_run = _format_systemd_usec lu
+  (enabled, active, next_run, last_run)
+
+## Sync the systemd --user reminder timer with `GuiSettings` via in-process D-Bus.
 def sync_timer settings:config.GuiSettings -> Result[String, String]
   svc_path = service_file_path
   tmr_path = timer_file_path
-  unit = "${_unit_base}.timer"
+  unit = "${UNIT_BASE}.timer"
+  mut warnings: Array[String] = []
   if settings.reminder_enabled
     bin = binary_path
-    w1 = _write_if_changed svc_path (render_service bin)
-    if w1.is_err
-      return Err "Could not write service unit"
-    w2 = _write_if_changed tmr_path (render_timer settings.reminder_time)
-    if w2.is_err
-      return Err "Could not write timer unit"
-    if not _scheduler_disabled
-      _ = _systemctl_user ["daemon-reload"]
-      _ = _systemctl_user ["enable", "--now", unit]
-    return Ok "Synced ${unit}"
-  if not _scheduler_disabled
-    _ = _systemctl_user ["disable", "--now", unit]
-  _ = fs.remove_file tmr_path
-  _ = fs.remove_file svc_path
-  if not _scheduler_disabled
-    _ = _systemctl_user ["daemon-reload"]
-  Ok "Disabled ${unit}"
-
-def reminder_load_with cfg:config.AutotakeoutConfig settings:config.GuiSettings -> ReminderState
-  now_ts = time_unix_secs
-  mut iv = settings.reminder_interval_days
-  if iv < 1
-    iv = 1
-  last_comp = cfg.last_completed_at
-  mut days_since: i64 = -1
-  if last_comp > 0
-    mut d = (now_ts - last_comp) / 86400
-    if d < 0
-      d = 0
-    days_since = d
-
-  snoozed_until = config.read_snoozed_until
-  snoozed = snoozed_until > now_ts
-
-  mut days_until: i64 = 0
-  if days_since >= 0
-    rem = iv - days_since
-    if rem > 0
-      days_until = rem
-
-  mut due_by_age = true
-  if days_since >= 0
-    due_by_age = days_since >= iv
-  due = settings.reminder_enabled and due_by_age and (not snoozed)
-
-  mut next_due = "Now"
-  if snoozed
-    next_due = config.fmt_date_month snoozed_until
-  elif last_comp > 0
-    next_due = config.fmt_date_month (last_comp + iv * 86400)
-
-  svc_path = service_file_path
-  tmr_path = timer_file_path
-  installed = (fs_exists svc_path) and (fs_exists tmr_path)
-  mut t_enabled = false
-  mut t_active = false
-  mut next_run = ""
-  mut last_run = ""
-  if installed and not _scheduler_disabled
-    unit = "${_unit_base}.timer"
-    re = _systemctl_user ["is-enabled", unit]
-    if not re.is_err
-      t_enabled = (re.unwrap_or "") == "enabled"
-    ra = _systemctl_user ["is-active", unit]
-    if not ra.is_err
-      t_active = (ra.unwrap_or "") == "active"
-    rs = _systemctl_user ["show", unit, "-p", "NextElapseUSecRealtime", "-p", "LastTriggerUSec"]
-    if not rs.is_err
-      for line in (rs.unwrap_or "").split "\n"
-        if line.starts_with "NextElapseUSecRealtime="
-          v = line[23:].trim
-          if not v.is_empty and v != "n/a"
-            next_run = v
-        elif line.starts_with "LastTriggerUSec="
-          v = line[16:].trim
-          if not v.is_empty and v != "n/a"
-            last_run = v
-
-  mut summary = ""
-  if not settings.reminder_enabled
-    summary = "Monthly reminders paused"
-  elif snoozed
-    summary = "Snoozed until ${next_due}"
-  elif due
-    if days_since >= 0
-      summary = "Due now (${days_since} days since last backup)"
-    else
-      summary = "Due now (no completed backup yet)"
-  elif days_until == 1
-    summary = "Due tomorrow"
+    _ = (_write_if_changed svc_path (render_service bin))?
+    _ = (_write_if_changed tmr_path (render_timer settings))?
+    if not scheduler_disabled
+      if not (dbus.dbus_systemd_user "daemon-reload" "")
+        warnings.push (json.quote "systemd --user daemon-reload failed")
+      en_ok = dbus.dbus_systemd_user "enable" unit
+      st_ok = dbus.dbus_systemd_user "start" unit
+      if not en_ok or not st_ok
+        warnings.push (json.quote "Could not enable $unit")
   else
-    summary = "In ${days_until} days (${next_due})"
+    if not scheduler_disabled
+      _ = dbus.dbus_systemd_user "stop" unit
+      _ = dbus.dbus_systemd_user "disable" unit
+    if tmr_path.is_file
+      _ = tmr_path.remove
+    if svc_path.is_file
+      _ = svc_path.remove
+    if not scheduler_disabled
+      _ = dbus.dbus_systemd_user "daemon-reload" ""
+  Ok (json.obj [
+    json.kv_bool "enabled" settings.reminder_enabled,
+    json.kv "unit" unit,
+    json.kv "timer_file" tmr_path.str,
+    json.kv "service_file" svc_path.str,
+    "\"warnings\":${json.arr warnings}"
+  ])
 
-  mut countdown = "In ${days_until}d"
+def compute_status cfg:config.TakeoutConfig settings:config.GuiSettings hist:config.RunHistory -> ReminderStatus
+  now = config.now_unix_secs
+  mut interval = settings.reminder_interval_days
+  if interval < 1
+    interval = 1
+  last_completed = config.effective_last_completed_at cfg hist
+  mut days_since: Option[i64] = None
+  if let Some(ts) = last_completed
+    mut diff = now - ts
+    if diff < 0
+      diff = 0
+    days_since = Some (diff / 86400)
+  mut snoozed = false
+  if let Some(u) = hist.snoozed_until
+    if u > now
+      snoozed = true
+  mut days_until_due: i64 = 0
+  mut due_by_age = true
+  if let Some(d) = days_since
+    mut rem = interval - d
+    if rem < 0
+      rem = 0
+    days_until_due = rem
+    due_by_age = d >= interval
+  due = settings.reminder_enabled and due_by_age and (not snoozed)
+  mut next_due_date = "Now"
+  if snoozed
+    if let Some(until) = hist.snoozed_until
+      next_due_date = _format_local_date until
+  elif let Some(ts) = last_completed
+    next_due_date = _format_local_date (ts + (interval * 86400))
+
+  tmr_path = timer_file_path
+  svc_path = service_file_path
+  timer_installed = tmr_path.is_file and svc_path.is_file
+  mut timer_enabled = false
+  mut timer_active = false
+  mut next_timer_run = ""
+  mut last_timer_run = ""
+  if timer_installed
+    q = query_systemd_timer
+    timer_enabled = q.0
+    timer_active = q.1
+    next_timer_run = q.2
+    last_timer_run = q.3
+
+  mut summary_text = ""
   if not settings.reminder_enabled
-    countdown = "Paused"
-  elif due
-    countdown = "Due Now"
+    summary_text = "Monthly reminders paused"
   elif snoozed
-    countdown = "Snoozed"
+    summary_text = "Snoozed until $next_due_date"
+  elif due
+    match days_since
+      Some(d) ->
+        summary_text = "Due now ($d days since last backup)"
+      None ->
+        summary_text = "Due now (no completed backup yet)"
+  elif days_until_due == 1
+    summary_text = "Due tomorrow"
+  else
+    summary_text = "In $days_until_due days ($next_due_date)"
 
-  mut next_date_lbl = "Click Reminder to sync timer"
-  if not settings.reminder_enabled
-    next_date_lbl = "Disabled"
-  elif t_active
-    next_date_lbl = "Timer active · ${next_due}"
-  elif installed
-    next_date_lbl = "Timer installed · ${next_due}"
+  ReminderStatus
+    enabled: settings.reminder_enabled
+    interval_days: interval
+    reminder_time: settings.reminder_time
+    last_completed_at: last_completed
+    days_since_last: days_since
+    days_until_due
+    due
+    snoozed
+    snoozed_until: hist.snoozed_until
+    next_due_date
+    timer_installed
+    timer_enabled
+    timer_active
+    next_timer_run
+    last_timer_run
+    timer_file: tmr_path.str
+    service_file: svc_path.str
+    summary_text
 
-  ReminderState {
-    enabled: settings.reminder_enabled,
-    active: settings.reminder_enabled,
-    interval_days: iv,
-    reminder_time: settings.reminder_time,
-    last_completed_at: last_comp,
-    days_since_last: days_since,
-    days_until_due: days_until,
-    due: due,
-    snoozed: snoozed,
-    snoozed_until: snoozed_until,
-    next_due_date: next_due,
-    timer_installed: installed,
-    timer_enabled: t_enabled,
-    timer_active: t_active,
-    next_timer_run: next_run,
-    last_timer_run: last_run,
-    timer_file: tmr_path,
-    service_file: svc_path,
-    summary_text: summary,
-    countdown: countdown,
-    next_date: next_date_lbl
-  }
-
-def reminder_load -> ReminderState
-  cfg = config.autotakeout_load_config
-  settings = config.load_gui_settings
-  reminder_load_with cfg settings
-
-def snooze days:i64 -> Result[String, String]
+def snooze days:i64 -> Result[config.RunHistory, String]
+  mut hist = config.load_run_history
   mut d = days
   if d < 1
     d = 1
-  target = time_unix_secs + d * 86400
-  config.save_snooze_until target
+  hist.snoozed_until = Some (config.now_unix_secs + (d * 86400))
+  _ = hist.save?
+  Ok hist
 
-def clear_snooze -> Result[String, String]
-  config.save_snooze_until 0
+def clear_snooze -> Result[config.RunHistory, String]
+  mut hist = config.load_run_history
+  hist.snoozed_until = None
+  _ = hist.save?
+  Ok hist
 
-def run_remind_check force:bool -> Result[String, String]
-  cfg = config.autotakeout_load_config
+## Entrypoint for `autotakeout --remind-check` and `autotakeout --remind-now`.
+def run_remind_check force:bool -> Result[(), String]
+  cfg = config.load_takeout_config
   settings = config.load_gui_settings
-  st = reminder_load_with cfg settings
-  now_ts = time_unix_secs
-
+  mut hist = config.load_run_history
+  status = compute_status cfg settings hist
+  now = config.now_unix_secs
   if not force
-    if not st.due
-      return Ok "not due"
-    last_rem = config.read_last_reminded_at
-    if last_rem > 0 and (now_ts - last_rem) < (20 * 3600)
-      return Ok "recently reminded"
-
-  _ = config.save_last_reminded_at now_ts
+    if not status.due
+      return Ok ()
+    if let Some(last_rem) = hist.last_reminded_at
+      if (now - last_rem) < (20 * 3600)
+        return Ok ()
+  hist.last_reminded_at = Some now
+  _ = hist.save
   summary = "Time for your monthly Google Takeout"
-  mut body = ""
-  if st.days_since_last >= 0
-    mut unit_d = "days"
-    if st.days_since_last == 1
-      unit_d = "day"
-    body = "Your last Takeout backup was ${st.days_since_last} ${unit_d} ago (${cfg.products_summary}). Click to open Autotakeout and run a fresh export."
-  else
-    body = "No completed Takeout backup recorded yet (${cfg.products_summary}). Click to open Autotakeout and run your export."
+  prods = cfg.products.string.join ", "
+  mut body = "No completed Takeout backup recorded yet ($prods). Click to open Autotakeout and run your export."
+  if let Some(d) = status.days_since_last
+    mut plural = "s"
+    if d == 1
+      plural = ""
+    body = "Your last Takeout backup was $d day$plural ago ($prods). Click to open Autotakeout and run a fresh export."
+  notify.send_reminder_and_handle_click summary body gui_launch_path
+  Ok ()
 
-  desktop.send_reminder_notification summary body
-  Ok "notified"
+test "monthly_due_calculation"
+  ## Use a dedicated empty temp dir so real system links.json does not override synthetic timestamps
+  env.set_env "XDG_STATE_HOME" "/tmp/autotakeout_rem_test_state"
+  env.set_env "AUTOTAKEOUT_NO_SYSTEMCTL" "1"
+  mut cfg = config.default_takeout_config
+  cfg.merged = "/tmp/autotakeout_rem_test_merged_nonexistent"
+  mut settings = config.default_gui_settings
+  settings.reminder_enabled = true
+  settings.reminder_interval_days = 30
+  now = config.now_unix_secs
+
+  mut recent = config.default_run_history
+  recent.last_completed_at = Some (now - (5 * 86400))
+  st_recent = compute_status cfg settings recent
+  assert (not st_recent.due)
+  assert_eq st_recent.days_until_due 25
+
+  mut overdue = config.default_run_history
+  overdue.last_completed_at = Some (now - (35 * 86400))
+  st_overdue = compute_status cfg settings overdue
+  assert st_overdue.due
+  assert_eq st_overdue.days_until_due 0
+
+  mut snoozed = config.default_run_history
+  snoozed.last_completed_at = Some (now - (35 * 86400))
+  snoozed.snoozed_until = Some (now + (3 * 86400))
+  st_snoozed = compute_status cfg settings snoozed
+  assert (not st_snoozed.due)
+  assert st_snoozed.snoozed
+
+test "renders_valid_systemd_units"
+  mut settings = config.default_gui_settings
+  settings.reminder_time = "09:30"
+  timer = render_timer settings
+  assert (timer.contains "OnCalendar=*-*-* 09:30:00")
+  assert (timer.contains "Persistent=true")
+  svc = render_service "/usr/bin/autotakeout"
+  assert (svc.contains "ExecStart=/usr/bin/autotakeout --remind-check")
