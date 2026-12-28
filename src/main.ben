@@ -143,7 +143,7 @@ def main -> ()
     i += 1
 
   has_shot = (not (env.get_env_or "AUTOTAKEOUT_SCREENSHOT" "").is_empty) or (not (env.get_env_or "BENUI_SCREENSHOT" "").is_empty)
-  has_test = (not (env.get_env_or "AUTOTAKEOUT_TEST" "").is_empty) or (not (env.get_env_or "UIPROBE_SCRIPT" "").is_empty)
+  has_test = (not (env.get_env_or "AUTOTAKEOUT_TEST" "").is_empty) or (not (env.get_env_or "UIPROBE_SCRIPT" "").is_empty) or (not (env.get_env_or "BEN_UI_PERF" "").is_empty)
 
   ## Single GUI instance at a time; tests, screenshots, and headless launch isolated.
   if (not headless) and (not has_shot) and (not has_test)
@@ -173,6 +173,8 @@ def main -> ()
   qml.qml_registry.register_all ()
 
   win = ui_core.create "Main" (ui_core.root_ctx ()) -1
+  if not (env.has_env "AUTOTAKEOUT_BACKGROUND")
+    ui_core.set_value win "visible" (ui_js.bool true)
   ui_items.polish_all
   bridge.pump ()
   ui_items.polish_all
