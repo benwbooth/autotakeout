@@ -1,10 +1,20 @@
 [package]
-name = "autotakeout_ben"
+name = "autotakeout"
 version = "0.1.0"
 entry = "src/main.ben"
 
-[build]
-backend = "cpp26"
-compiler = "g++"
+[link]
+libs = ["wayland-client", "dbus-1", "curl"]
 
-[dependencies]
+# ── Apps: `ben dev` watches, builds, installs and launches these (see `ben dev help`) ──
+
+[[app]]
+id = "autotakeout"
+name = "Autotakeout"
+comment = "Google Takeout & restic backup GUI with tray polling and monthly reminders (dev build)"
+bin = "autotakeout"
+entry = "src/main.ben"
+icon = "icons/autotakeout.svg"
+categories = "System;Utility;Archiving;Qt;"
+autostart = true
+autostart_args = "--background"
