@@ -1,0 +1,1616 @@
+## Pure-BenLang Chrome DevTools Protocol (CDP) WebSocket client, browser lifecycle,
+## SQLite cookie detector, Takeout automation JS runner, and archive downloaders.
+import config
+import crypto
+import encoding
+import engine_extract
+import engine_util
+import ffi
+import fs
+import http_client
+import json
+import libc
+import net
+import path
+import process
+import sqlite
+import string
+import url
+
+static mut G_LAST_BROWSER_PROFILE: String = ""
+
+## ── RFC 6455 WebSocket Client for Local CDP (`ws://127.0.0.1:<port>/...`) ───
+
+struct CdpSession
+  fd: i64
+  timeout_ms: i64
+  next_id: i64
+  headless: bool
+  pending: Array[json.Json]
+  rx_buf: Array[u8]
+
+enum WsRecv
+  Message(String)
+  Timeout
+  Closed(String)
+
+def _write_all_bytes fd:i64 data:Array[u8] -> Result[(), String]
+  n = data.length
+  if n == 0
+    return Ok ()
+  mut ok = false
+  unsafe
+    ptr = libc.bytes_to_ptr data
+    if ptr != 0
+      mut off: i64 = 0
+      ok = true
+      while off < n
+        w = libc.write fd (ptr + off) (n - off)
+        if w <= 0
+          ok = false
+          break
+        off += w
+      ffi.free ptr
+  if not ok
+    return Err "WebSocket write failed"
+  Ok ()
+
+def _ws_read_into_buf inout sess:CdpSession deadline_ms:i64 -> Result[i64, String]
+  rem = deadline_ms - engine_util.monotonic_ms
+  if rem <= 0
+    return Ok 0
+  pfd = libc.poll_one sess.fd libc.POLLIN rem
+  if (pfd.revents & (libc.POLLERR | libc.POLLHUP | libc.POLLNVAL)) != 0 and (pfd.revents & libc.POLLIN) == 0
+    return Err "WebSocket connection closed"
+  if (pfd.revents & libc.POLLIN) == 0
+    return Ok 0
+  chunk = libc.read_bytes sess.fd 16384
+  if chunk.is_empty
+    return Err "WebSocket EOF"
+  for b in chunk
+    sess.rx_buf.push b
+  Ok chunk.length
+
+def _ws_ensure_bytes inout sess:CdpSession need:i64 deadline_ms:i64 -> Result[bool, String]
+  while sess.rx_buf.length < need
+    got = (_ws_read_into_buf sess deadline_ms)?
+    if got == 0
+      return Ok false
+  Ok true
+
+def _ws_take_bytes inout sess:CdpSession count:i64 -> Array[u8]
+  mut out: Array[u8] = []
+  mut i: i64 = 0
+  while i < count and i < sess.rx_buf.length
+    out.push sess.rx_buf[i]
+    i += 1
+  mut rem: Array[u8] = []
+  mut j = count
+  while j < sess.rx_buf.length
+    rem.push sess.rx_buf[j]
+    j += 1
+  sess.rx_buf = rem
+  out
+
+def encode_ws_client_frame opcode:i64 payload:Array[u8] mask_key:Array[u8] -> Array[u8]
+  mut frame: Array[u8] = []
+  frame.push (trunc_u8 (128 | (opcode & 15)))
+  plen = payload.length
+  if plen < 126
+    frame.push (trunc_u8 (128 | plen))
+  elif plen < 65536
+    frame.push (trunc_u8 (128 | 126))
+    frame.push (trunc_u8 ((plen >> 8) & 255))
+    frame.push (trunc_u8 (plen & 255))
+  else
+    frame.push (trunc_u8 (128 | 127))
+    mut shift: i64 = 56
+    while shift >= 0
+      frame.push (trunc_u8 ((plen >> shift) & 255))
+      shift -= 8
+  for mb in mask_key
+    frame.push mb
+  mut i: i64 = 0
+  while i < plen
+    b = (payload[i] as i64) ^ (mask_key[i % 4] as i64)
+    frame.push (trunc_u8 (b & 255))
+    i += 1
+  frame
+
+def _ws_send_frame fd:i64 opcode:i64 payload:Array[u8] -> Result[(), String]
+  mask = (crypto.random_bytes 4) ?? [17, 51, 85, 119]
+  frame = encode_ws_client_frame opcode payload mask
+  _write_all_bytes fd frame
+
+def ws_connect ws_url:String timeout_ms:i64=30000 headless:bool=false -> Result[CdpSession, String]
+  p = url.parse ws_url
+  host = if p.host.is_empty then "127.0.0.1" else p.host
+  port_s = if p.port.is_empty then "80" else p.port
+  req_path = if p.path.is_empty then "/" else p.path
+  full_target = if p.query.is_empty then req_path else "$req_path?${p.query}"
+  addr = "$host:$port_s"
+  stream = (net.TcpStream.connect addr)?
+  fd = stream.into_raw_fd
+
+  key_bytes = (crypto.random_bytes 16) ?? [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
+  ws_key = encoding.STANDARD.encode key_bytes
+  handshake = "GET $full_target HTTP/1.1\r\nHost: $host:$port_s\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: $ws_key\r\nSec-WebSocket-Version: 13\r\n\r\n"
+  if let Err(e) = _write_all_bytes fd (libc.string_to_bytes handshake)
+    _ = libc.close fd
+    return Err "CDP WebSocket handshake write failed: $e"
+
+  mut sess = CdpSession
+    fd
+    timeout_ms
+    next_id: 0
+    headless
+    pending: []
+    rx_buf: []
+
+  deadline = engine_util.monotonic_ms + timeout_ms
+  mut header_end: i64 = -1
+  while header_end < 0
+    got_res = _ws_read_into_buf sess deadline
+    match got_res
+      Err(e) ->
+        _ = libc.close fd
+        return Err "CDP WebSocket handshake read failed: $e"
+      Ok(n) ->
+        if n == 0
+          _ = libc.close fd
+          return Err "CDP WebSocket handshake timed out"
+    mut k: i64 = 0
+    while (k + 3) < sess.rx_buf.length
+      if sess.rx_buf[k] == 13 and sess.rx_buf[k + 1] == 10 and sess.rx_buf[k + 2] == 13 and sess.rx_buf[k + 3] == 10
+        header_end = k + 4
+        break
+      k += 1
+
+  hdr_bytes = _ws_take_bytes sess header_end
+  hdr_txt = libc.bytes_to_string hdr_bytes
+  if not (hdr_txt.contains " 101 ")
+    _ = libc.close fd
+    return Err "CDP WebSocket upgrade failed: ${hdr_txt.trim}"
+  Ok sess
+
+impl CdpSession
+  def close inout self -> ()
+    if self.fd >= 0
+      _ = _ws_send_frame self.fd 8 []
+      _ = libc.close self.fd
+      self.fd = -1
+
+  def set_timeout_ms inout self ms:i64 -> ()
+    self.timeout_ms = ms
+
+  def clear_pending inout self -> ()
+    self.pending = []
+
+  def send_text self text:String -> Result[(), String]
+    if self.fd < 0
+      return Err "WebSocket is closed"
+    _ws_send_frame self.fd 1 (libc.string_to_bytes text)
+
+  def recv_message inout self custom_timeout_ms:i64=-1 -> WsRecv
+    if self.fd < 0
+      return WsRecv.Closed "WebSocket is closed"
+    tmo = if custom_timeout_ms >= 0 then custom_timeout_ms else self.timeout_ms
+    deadline = engine_util.monotonic_ms + tmo
+    mut accum: Array[u8] = []
+    mut in_frag = false
+
+    while true
+      match _ws_ensure_bytes self 2 deadline
+        Err(e) -> return WsRecv.Closed e
+        Ok(have2) ->
+          if not have2
+            return WsRecv.Timeout
+
+      b0 = self.rx_buf[0] as i64
+      b1 = self.rx_buf[1] as i64
+      fin = (b0 & 128) != 0
+      opcode = b0 & 15
+      masked = (b1 & 128) != 0
+      mut plen = b1 & 127
+      mut hdr_len: i64 = 2
+      if plen == 126
+        hdr_len = 4
+      elif plen == 127
+        hdr_len = 10
+      if masked
+        hdr_len += 4
+
+      match _ws_ensure_bytes self hdr_len deadline
+        Err(e) -> return WsRecv.Closed e
+        Ok(have_h) ->
+          if not have_h
+            return WsRecv.Timeout
+
+      if plen == 126
+        plen = ((self.rx_buf[2] as i64) << 8) | (self.rx_buf[3] as i64)
+      elif plen == 127
+        mut acc_l: i64 = 0
+        mut bi: i64 = 0
+        while bi < 8
+          acc_l = (acc_l << 8) | (self.rx_buf[2 + bi] as i64)
+          bi += 1
+        plen = acc_l
+
+      total_need = hdr_len + plen
+      match _ws_ensure_bytes self total_need deadline
+        Err(e) -> return WsRecv.Closed e
+        Ok(have_p) ->
+          if not have_p
+            return WsRecv.Timeout
+
+      raw_frame = _ws_take_bytes self total_need
+      mut payload: Array[u8] = []
+      if masked
+        m_off = hdr_len - 4
+        mut pi: i64 = 0
+        while pi < plen
+          v = (raw_frame[hdr_len + pi] as i64) ^ (raw_frame[m_off + (pi % 4)] as i64)
+          payload.push (trunc_u8 (v & 255))
+          pi += 1
+      else
+        mut pi: i64 = 0
+        while pi < plen
+          payload.push raw_frame[hdr_len + pi]
+          pi += 1
+
+      if opcode == 8
+        return WsRecv.Closed "WebSocket close frame received"
+      if opcode == 9
+        _ = _ws_send_frame self.fd 10 payload
+        continue
+      if opcode == 10
+        continue
+      if opcode == 1 or opcode == 2 or opcode == 0
+        for pb in payload
+          accum.push pb
+        if fin
+          return WsRecv.Message (libc.bytes_to_string accum)
+        in_frag = true
+      elif not in_frag
+        continue
+    WsRecv.Timeout
+
+  def call inout self method:String params_json:String="{}" timeout_secs:i64=60 -> Result[json.Json, String]
+    self.next_id += 1
+    cid = self.next_id
+    req = "{\"id\":$cid,\"method\":${json.quote method},\"params\":$params_json}"
+    (self.send_text req)?
+    deadline = engine_util.monotonic_ms + (timeout_secs * 1000)
+    while true
+      rem = deadline - engine_util.monotonic_ms
+      if rem <= 0
+        return Err "WS_TIMEOUT:CDP $method timed out"
+      mut step_ms = self.timeout_ms
+      if step_ms <= 0 or step_ms > rem
+        step_ms = rem
+      match self.recv_message step_ms
+        WsRecv.Timeout ->
+          if engine_util.monotonic_ms >= deadline
+            return Err "WS_TIMEOUT:CDP $method timed out"
+          continue
+        WsRecv.Closed(e) ->
+          return Err "WS_CLOSED:$e"
+        WsRecv.Message(txt) ->
+          msg = json.parse txt
+          if not msg.is_object
+            continue
+          got_id = (msg.get "id").as_i64 ?? -1
+          if got_id != cid
+            if not ((msg.get "method").str_or "").is_empty
+              self.pending.push msg
+            continue
+          err_v = msg.get "error"
+          if err_v.found and err_v.kind != "null"
+            return Err "CDP $method failed: ${err_v.stringify}"
+          res = msg.get "result"
+          if res.is_object
+            return Ok res
+          return Ok (json.parse "{}")
+    Err "WS_TIMEOUT:CDP $method timed out"
+
+  def next_event inout self -> Result[Option[json.Json], String]
+    if not self.pending.is_empty
+      first = self.pending[0]
+      mut rest: Array[json.Json] = []
+      mut i: i64 = 1
+      while i < self.pending.length
+        rest.push self.pending[i]
+        i += 1
+      self.pending = rest
+      return Ok (Some first)
+    while true
+      match self.recv_message self.timeout_ms
+        WsRecv.Timeout -> return Ok None
+        WsRecv.Closed(e) -> return Err "WS_CLOSED:$e"
+        WsRecv.Message(txt) ->
+          msg = json.parse txt
+          if msg.is_object and (not ((msg.get "method").str_or "").is_empty)
+            return Ok (Some msg)
+    Ok None
+
+  def eval inout self expression:String await_promise:bool=false timeout_secs:i64=90 -> Result[json.Json, String]
+    deadline = engine_util.monotonic_ms + (timeout_secs * 1000)
+    mut last_err = ""
+    while engine_util.monotonic_ms < deadline
+      rem_s = ((deadline - engine_util.monotonic_ms) + 999) / 1000
+      call_s = if rem_s < 1 then 1 else rem_s
+      params = json.obj [
+        json.kv "expression" expression,
+        json.kv_bool "awaitPromise" await_promise,
+        json.kv_bool "returnByValue" true,
+        json.kv_bool "userGesture" true
+      ]
+      match self.call "Runtime.evaluate" params call_s
+        Ok(res) ->
+          exc = res.get "exceptionDetails"
+          if exc.found and exc.kind != "null"
+            emsg = exc.stringify
+            last_err = emsg
+            if (emsg.contains "Cannot find default execution context") or (emsg.contains "Execution context was destroyed") or (emsg.contains "Inspected target navigated or closed")
+              _ = libc.sleep_ms 500
+              continue
+            return Err emsg
+          remote = res.get "result"
+          val = remote.get "value"
+          if val.found
+            return Ok val
+          desc = remote.get "description"
+          if desc.found
+            return Ok desc
+          return Ok (json.parse "null")
+        Err(e) ->
+          last_err = e
+          if (e.contains "Cannot find default execution context") or (e.contains "Execution context was destroyed") or (e.contains "Inspected target navigated or closed")
+            _ = libc.sleep_ms 500
+            continue
+          return Err e
+    Err "Timed out waiting for page execution context: $last_err"
+
+## ── Browser Process, Profile & DevTools Management ──────────────────────────
+
+struct BrowserProc
+  pid: i64
+  profile: path.Path
+
+def clear_browser_restore_state profile:path.Path -> ()
+  if not profile.is_dir
+    return ()
+  for sub in fs.list_dir profile.str
+    sdir = (profile.join sub).join "Sessions"
+    if sdir.is_dir
+      for f in fs.list_dir sdir.str
+        fp = sdir.join f
+        if fp.is_file
+          _ = fp.remove
+
+def _proc_cmdline_text pid_str:String -> String
+  raw = (fs.read_bytes "/proc/$pid_str/cmdline") ?? []
+  if raw.is_empty
+    return ""
+  mut out = ""
+  for b in raw
+    if b == 0
+      out += " "
+    else
+      out += str_from_byte (b as i64)
+  out
+
+def _is_decimal_str s:String -> bool
+  if s.is_empty
+    return false
+  mut i: i64 = 0
+  while i < s.length
+    b = str_byte_at s i
+    if b < 48 or b > 57
+      return false
+    i += 1
+  true
+
+def stop_existing_browser_profile profile:path.Path -> ()
+  marker = "--user-data-dir=${profile.str}".string.to_ascii_lower
+  my_pid = libc.getpid
+  mut pids: Array[i64] = []
+  for entry in fs.list_dir "/proc"
+    if not (_is_decimal_str entry)
+      continue
+    pid = (string.try_parse_i64 entry) ?? 0
+    if pid <= 0 or pid == my_pid
+      continue
+    cmd = (_proc_cmdline_text entry).string.to_ascii_lower
+    if not (cmd.contains marker)
+      continue
+    if (not (cmd.contains "brave")) and (not (cmd.contains "chrome")) and (not (cmd.contains "chromium"))
+      continue
+    if (libc.kill pid libc.SIGTERM) == 0
+      pids.push pid
+
+  if pids.is_empty
+    return ()
+
+  deadline = engine_util.monotonic_ms + 5000
+  while engine_util.monotonic_ms < deadline
+    mut any_alive = false
+    for p in pids
+      if fs.path_exists "/proc/$p"
+        any_alive = true
+    if not any_alive
+      return ()
+    _ = libc.sleep_ms 100
+
+  for p in pids
+    if fs.path_exists "/proc/$p"
+      _ = libc.kill p libc.SIGKILL
+
+def launch_browser profile:path.Path browser_opt:Option[path.Path] target_url:String remote_port:i64=0 headless:bool=false -> Result[BrowserProc, String]
+  if browser_opt.is_none
+    return Err "Could not find Brave, Chrome, or Chromium. Pass --browser /path/to/browser."
+  browser = browser_opt.unwrap
+  if remote_port > 0
+    stop_existing_browser_profile profile
+    clear_browser_restore_state profile
+  _ = profile.mkdir_p
+
+  mut args: Array[String] = [
+    "--user-data-dir=${profile.str}",
+    "--no-first-run",
+    "--no-default-browser-check"
+  ]
+  if headless
+    args.push "--headless=new"
+  if remote_port > 0
+    args.push "--remote-debugging-address=127.0.0.1"
+    args.push "--remote-debugging-port=$remote_port"
+    args.push "--remote-allow-origins=*"
+  args.push target_url
+
+  G_LAST_BROWSER_PROFILE = profile.str
+  mut cmd = process.Command.new browser.str
+  cmd.args args
+  cmd.stdout 2
+  cmd.stderr 2
+  cmd.use_setsid = true
+  child = (cmd.spawn)?
+  Ok BrowserProc
+    pid: child.pid
+    profile
+
+def _browser_windows_arbor profile:path.Path -> Array[i64]
+  mut ids: Array[i64] = []
+  match engine_util.run_cmd_capture "arbor" ["msg", "--json", "windows"]
+    Err(_) -> return ids
+    Ok(res) ->
+      if res.code != 0
+        return ids
+      doc = json.parse res.stdout
+      want = "--user-data-dir=${profile.str}"
+      if let Some(arr) = doc.as_array
+        for w in arr
+          pid = (w.get "pid").as_i64 ?? 0
+          wid = (w.get "id").as_i64 ?? 0
+          if pid <= 0 or wid <= 0
+            continue
+          raw = (fs.read_bytes "/proc/$pid/cmdline") ?? []
+          mut tok = ""
+          mut matched = false
+          for b in raw
+            if b == 0
+              if tok == want
+                matched = true
+                break
+              tok = ""
+            else
+              tok += str_from_byte (b as i64)
+          if tok == want
+            matched = true
+          if matched
+            ids.push wid
+  ids
+
+def raise_browser_window profile_opt:Option[path.Path]=None -> ()
+  mut prof_s = G_LAST_BROWSER_PROFILE
+  if let Some(p) = profile_opt
+    prof_s = p.str
+  if prof_s.is_empty
+    return ()
+  if (process.which "arbor").is_empty
+    return ()
+  ## Try briefly to focus any existing window for this profile without blocking long.
+  ids = _browser_windows_arbor (path.new prof_s)
+  if not ids.is_empty
+    last_id = ids[ids.length - 1]
+    _ = engine_util.run_cmd_quiet "arbor" ["msg", "action", "focus-window", "--id", "$last_id"]
+
+def stop_browser bp:BrowserProc -> ()
+  if bp.pid > 0
+    _ = libc.kill bp.pid libc.SIGTERM
+    mut waited: i64 = 0
+    while waited < 10000
+      if (libc.kill bp.pid 0) != 0
+        break
+      _ = libc.sleep_ms 100
+      waited += 100
+    if (libc.kill bp.pid 0) == 0
+      _ = libc.kill bp.pid libc.SIGKILL
+    ## Reap child if still direct child
+    unsafe
+      h = ffi.dlopen ""
+      fn_wp = ffi.dlsym h "waitpid"
+      if fn_wp != 0
+        st = ffi.alloc 8
+        if st != 0
+          _ = ffi.call3 fn_wp bp.pid st 1
+          ffi.free st
+  stop_existing_browser_profile bp.profile
+
+def free_port -> Result[i64, String]
+  listener = (net.TcpListener.bind "127.0.0.1:0")?
+  addr = (listener.local_addr)?
+  port = addr.port
+  listener.close
+  Ok port
+
+def wait_for_devtools port:i64 timeout_secs:i64=120 -> Result[(), String]
+  deadline = engine_util.monotonic_ms + (timeout_secs * 1000)
+  endpoint = "http://127.0.0.1:$port/json/version"
+  while engine_util.monotonic_ms < deadline
+    resp = http_client.http_get endpoint [] 1000
+    if resp.error.is_empty and resp.status >= 200 and resp.status < 300
+      doc = json.parse resp.body
+      if doc.is_object
+        return Ok ()
+    _ = libc.sleep_ms 250
+  Err "Brave didn't start in time (its DevTools control port never answered)"
+
+def devtools_page_ws_url port:i64 -> Result[String, String]
+  resp = http_client.http_get "http://127.0.0.1:$port/json/list" [] 5000
+  if resp.error.is_empty and resp.status >= 200 and resp.status < 300
+    doc = json.parse resp.body
+    if let Some(arr) = doc.as_array
+      for t in arr
+        if (t.get "type").str_or "" == "page"
+          ws_u = (t.get "webSocketDebuggerUrl").str_or ""
+          if not ws_u.is_empty
+            return Ok ws_u
+  enc = url.percent_encode "https://takeout.google.com/settings/takeout"
+  resp2 = http_client.http_request "PUT" "http://127.0.0.1:$port/json/new?$enc" "" [] 5000
+  if not resp2.error.is_empty or resp2.status < 200 or resp2.status >= 300
+    return Err "Could not open DevTools page target (HTTP ${resp2.status})"
+  doc2 = json.parse resp2.body
+  ws_u2 = (doc2.get "webSocketDebuggerUrl").str_or ""
+  if ws_u2.is_empty
+    return Err "DevTools target missing webSocketDebuggerUrl"
+  Ok ws_u2
+
+def open_browser_with_devtools profile:path.Path browser_opt:Option[path.Path] target_url:String headless:bool=true -> Result[(BrowserProc, CdpSession), String]
+  port = (free_port)?
+  bp = (launch_browser profile browser_opt target_url port headless)?
+  tmo = if headless then 120 else (7 * 24 * 3600)
+  if let Err(e) = wait_for_devtools port tmo
+    stop_browser bp
+    return Err e
+  ws_url_res = devtools_page_ws_url port
+  if let Err(e) = ws_url_res
+    stop_browser bp
+    return Err e
+  ws_res = ws_connect ws_url_res.unwrap 30000 headless
+  if let Err(e) = ws_res
+    stop_browser bp
+    return Err e
+  mut sess = ws_res.unwrap
+  if let Err(e) = sess.call "Page.enable" "{}" 30
+    sess.close
+    stop_browser bp
+    return Err e
+  if let Err(e) = sess.call "Runtime.enable" "{}" 30
+    sess.close
+    stop_browser bp
+    return Err e
+  _ = sess.call "Page.bringToFront" "{}" 15
+  Ok (bp, sess)
+
+## ── Chromium SQLite Cookie Detection ────────────────────────────────────────
+
+def chromium_cookie_dbs profile:path.Path -> Array[path.Path]
+  mut raw_paths: Array[String] = []
+  c1 = profile.join "Default/Network/Cookies"
+  c2 = profile.join "Default/Cookies"
+  if c1.is_file
+    raw_paths.push c1.str
+  if c2.is_file
+    raw_paths.push c2.str
+  if profile.is_dir
+    for sub in fs.list_dir profile.str
+      p1 = (profile.join sub).join "Network/Cookies"
+      p2 = (profile.join sub).join "Cookies"
+      if p1.is_file
+        raw_paths.push p1.str
+      if p2.is_file
+        raw_paths.push p2.str
+  deduped = engine_util.sort_strings (engine_util.dedup_strings raw_paths)
+  mut out: Array[path.Path] = []
+  for s in deduped
+    out.push (path.new s)
+  out
+
+def profile_has_google_login_cookie profile:path.Path -> bool
+  dbs = chromium_cookie_dbs profile
+  for db in dbs
+    tmp_dir_res = fs.mkdtemp "autotakeout-cookies-"
+    if let Err(_) = tmp_dir_res
+      continue
+    tmp_dir = tmp_dir_res.unwrap
+    tmp_db = (path.new tmp_dir).join "cookies.sqlite"
+    mut found = false
+    if (fs.copy_file db.str tmp_db.str).is_ok
+      match sqlite.open_with_flags tmp_db.str sqlite.SQLITE_OPEN_READONLY
+        Ok(conn_val) ->
+          mut conn = conn_val
+          rows = sqlite.query conn "select name from cookies where host_key like '%google.com' and name in ('SID', '__Secure-1PSID', '__Secure-3PSID')"
+          if not rows.is_empty
+            found = true
+          sqlite.close conn
+        Err(_) -> _ = 0
+    _ = fs.remove_tree tmp_dir
+    if found
+      return true
+  false
+
+def browser_profile_ready profile:path.Path -> bool
+  profile_has_google_login_cookie profile
+
+## ── Takeout Automation JavaScript Payloads ──────────────────────────────────
+
+def takeout_create_export_js products:Array[String] -> String
+  mut p_items: Array[String] = []
+  for p in products
+    p_items.push (json.quote p)
+  prods_json = json.arr p_items
+  raw = """
+(async () => {
+  const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  const norm = (s) => (s || '').replace(/\s+/g, ' ').trim();
+  const productNames = __AUTOTAKEOUT_PRODUCTS__;
+  const visible = (el) => !!(el && (el.offsetWidth || el.offsetHeight || el.getClientRects().length));
+  const textOf = (el) => norm([
+    el.innerText,
+    el.textContent,
+    el.getAttribute && el.getAttribute('aria-label'),
+    el.getAttribute && el.getAttribute('title'),
+    el.value,
+  ].filter(Boolean).join(' '));
+  const clickable = (el) => el && (
+    el.closest('button,a,[role="button"],[role="option"],[role="menuitem"],[role="checkbox"],[role="combobox"],mat-select') || el
+  );
+  const controls = () => Array.from(document.querySelectorAll(
+    'button,a,[role="button"],[role="option"],[role="menuitem"],[role="checkbox"],[role="combobox"],mat-select,input[type="checkbox"]'
+  )).filter(visible);
+  const click = async (el) => {
+    el = clickable(el);
+    if (!el || !visible(el)) return false;
+    el.scrollIntoView({block: 'center', inline: 'center'});
+    await sleep(250);
+    el.click();
+    await sleep(1200);
+    return true;
+  };
+  const scrollMore = async () => {
+    let changed = false;
+    const amount = Math.max(500, Math.floor(window.innerHeight * 0.85));
+    const beforeWindow = window.scrollY;
+    window.scrollBy(0, amount);
+    changed = changed || window.scrollY !== beforeWindow;
+    for (const el of Array.from(document.querySelectorAll('*')).filter(visible)) {
+      if (el.scrollHeight <= el.clientHeight + 20) continue;
+      const before = el.scrollTop;
+      el.scrollTop = before + amount;
+      changed = changed || el.scrollTop !== before;
+    }
+    await sleep(500);
+    return changed;
+  };
+  const clickControl = async (regex, label) => {
+    for (const el of controls()) {
+      if (regex.test(textOf(el))) {
+        await click(el);
+        return true;
+      }
+    }
+    return false;
+  };
+  const waitFor = async (fn, label, ms = 45000) => {
+    const deadline = Date.now() + ms;
+    while (Date.now() < deadline) {
+      const value = await fn();
+      if (value) return value;
+      await sleep(500);
+    }
+    throw new Error('Timed out waiting for ' + label);
+  };
+  const checked = (el) => {
+    if (!el) return false;
+    if (el.matches && el.matches('input[type="checkbox"]')) return !!el.checked;
+    return el.getAttribute('aria-checked') === 'true' || el.getAttribute('data-checked') === 'true';
+  };
+  const checkboxes = () => Array.from(
+    document.querySelectorAll('[role="checkbox"],input[type="checkbox"]')
+  ).filter(visible);
+  const rowFor = (box) => {
+    let row = box;
+    let parent = box.parentElement;
+    for (let i = 0; i < 12 && parent; i++, parent = parent.parentElement) {
+      if (parent.querySelectorAll('[role="checkbox"],input[type="checkbox"]').length !== 1) break;
+      row = parent;
+    }
+    return row;
+  };
+  const ariaLabel = (box) => {
+    const aria = norm(box.getAttribute && box.getAttribute('aria-label'));
+    if (aria) return aria;
+    const labelledby = box.getAttribute && box.getAttribute('aria-labelledby');
+    if (labelledby) {
+      return norm(labelledby.split(/\s+/)
+        .map((id) => document.getElementById(id))
+        .filter(Boolean)
+        .map((el) => textOf(el))
+        .join(' '));
+    }
+    return '';
+  };
+  const escapeRegex = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const hasWord = (text, lowProduct) => {
+    if (!text) return false;
+    return new RegExp('(^|[^a-z0-9])' + escapeRegex(lowProduct) + '([^a-z0-9]|$)').test(text.toLowerCase());
+  };
+  const setProductChecked = async (productName) => {
+    const lowProduct = productName.toLowerCase();
+    let best = null;
+    let bestScore = 0;
+    for (const box of checkboxes()) {
+      const aria = ariaLabel(box);
+      const rowText = textOf(rowFor(box));
+      const heading = rowText.slice(0, lowProduct.length + 40);
+      let score = 0;
+      if (aria.toLowerCase() === lowProduct) score = 4;
+      else if (hasWord(aria, lowProduct)) score = 3;
+      else if (hasWord(heading, lowProduct)) score = 2;
+      else if (hasWord(rowText, lowProduct)) score = 1;
+      if (score > bestScore) {
+        bestScore = score;
+        best = box;
+      }
+    }
+    if (!best) return false;
+    if (!checked(best)) await click(best);
+    return true;
+  };
+  const setProductCheckedByScrolling = async (productName) => {
+    window.scrollTo(0, 0);
+    await sleep(500);
+    for (let i = 0; i < 80; i++) {
+      if (await setProductChecked(productName)) return true;
+      if (!(await scrollMore())) break;
+    }
+    return false;
+  };
+  const selectProducts = async () => {
+    const missing = [];
+    for (const productName of productNames) {
+      try {
+        await waitFor(() => setProductCheckedByScrolling(productName), productName + ' checkbox', 60000);
+      } catch (e) {
+        missing.push(productName);
+      }
+    }
+    return missing;
+  };
+  const choose = async (current, desired, label) => {
+    if (await clickControl(desired, label)) return true;
+    if (!(await clickControl(current, label))) return false;
+    return await waitFor(() => clickControl(desired, label), label, 15000);
+  };
+
+  try {
+    await waitFor(() => /takeout\.google\.com/.test(location.hostname), 'Takeout page');
+    await sleep(3000);
+
+    if (!(await clickControl(/Deselect all|Unselect all/i, 'Deselect all'))) {
+      return {ok: false, step: 'deselect all', detail: 'Could not find the Deselect all control.'};
+    }
+
+    const missingProducts = await selectProducts();
+    if (missingProducts.length) {
+      return {
+        ok: false,
+        step: 'select products',
+        detail: 'Could not find or select product checkbox(es): ' + missingProducts.join(', '),
+      };
+    }
+
+    if (!(await waitFor(() => clickControl(/Next step/i, 'Next step'), 'Next step button'))) {
+      return {ok: false, step: 'next step'};
+    }
+
+    await sleep(2500);
+    if (!(await choose(/\.?zip\b/i, /\.?tgz\b/i, 'file type .tgz'))) {
+      return {ok: false, step: 'file type', detail: 'Could not switch archive type to .tgz.'};
+    }
+
+    if (!(await choose(/\b2\s*GB\b/i, /\b50\s*GB\b/i, 'file size 50 GB'))) {
+      return {ok: false, step: 'file size', detail: 'Could not switch archive size to 50 GB.'};
+    }
+
+    if (!(await waitFor(() => clickControl(/Create export/i, 'Create export'), 'Create export button'))) {
+      return {ok: false, step: 'create export'};
+    }
+
+    await sleep(3000);
+    return {ok: true, url: location.href, title: document.title};
+  } catch (e) {
+    return {
+      ok: false,
+      step: 'exception',
+      detail: String(e && e.message || e),
+      url: location.href,
+      title: document.title,
+    };
+  }
+})()
+"""
+  raw.string.replace "__AUTOTAKEOUT_PRODUCTS__" prods_json
+
+def takeout_find_download_links_js -> String
+  """
+(async () => {
+  const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  const norm = (s) => (s || '').replace(/\s+/g, ' ').trim();
+  const collect = () => {
+    const urls = [];
+    for (const a of Array.from(document.querySelectorAll('a[href]'))) {
+      const href = a.href || '';
+      const text = norm(a.innerText || a.textContent || a.getAttribute('aria-label') || '');
+      const low = href.toLowerCase();
+      if (low.includes('takeout.google.com') && low.includes('download')) urls.push(href);
+      if (low.includes('takeout.google.com') && /download/i.test(text)) urls.push(href);
+    }
+    return Array.from(new Set(urls));
+  };
+  const deadline = Date.now() + 60000;
+  while (Date.now() < deadline) {
+    const urls = collect();
+    if (urls.length) return {ok: true, urls, url: location.href, title: document.title};
+    await sleep(1000);
+  }
+  return {
+    ok: false,
+    urls: [],
+    url: location.href,
+    title: document.title,
+    detail: norm(document.body && document.body.innerText || '').slice(0, 1000),
+  };
+})()
+"""
+
+## ── Browser Login, Sign-In Handover & Takeout Creation ──────────────────────
+
+def browser_login profile:path.Path browser_opt:Option[path.Path] -> Result[(), String]
+  _ = profile.mkdir_p
+  bp = (launch_browser profile browser_opt "https://takeout.google.com/?pli=1" 0 false)?
+  raise_browser_window (Some profile)
+  if engine_util.is_gui_mode
+    msg = "1. In the Brave window that just opened (it's in front), sign in to your Google account.\n2. When you see the Google Takeout page, close that Brave window.\n3. Click Continue here."
+    _ = (engine_util.gui_prompt "enter" "Action needed: sign in to Google" msg false "")?
+  else
+    engine_util.out_write "Log into Google in the normal browser window, then close it and press Enter here. "
+    _ = engine_util.read_stdin_line
+  stop_browser bp
+  Ok ()
+
+def open_takeout profile:path.Path browser_opt:Option[path.Path] products:Array[String] reason:String="" -> Result[(), String]
+  bp = (launch_browser profile browser_opt "https://takeout.google.com/?pli=1" 0 false)?
+  raise_browser_window (Some profile)
+  why = if reason.is_empty then "" else "Autotakeout couldn't create the export by itself ($reason), so please do it by hand.\n\n"
+  prod_txt = engine_util.takeout_products_text products
+  msg = "${why}In the Brave window that just opened (it's in front):\n1. Sign in to Google if it asks.\n2. Click \"Deselect all\", then select only $prod_txt.\n3. Click Next step, choose .tgz and 50 GB, and click Create export.\n4. When Google says the export is being created, close Brave and click Continue here.\n\nDon't click Continue before the export is created: Autotakeout would wait for an email that never comes. Stop Run cancels."
+  engine_util.emit_gui_event "phase" [
+    json.kv "phase" "browser",
+    json.kv "detail" "Waiting for you to create the Takeout export in the browser"
+  ]
+  if engine_util.is_gui_mode
+    _ = (engine_util.gui_prompt "enter" "Create the Takeout Export in the Browser" msg false "")?
+  else
+    engine_util.out_write "$msg Then close the browser and press Enter here. "
+    _ = engine_util.read_stdin_line
+  stop_browser bp
+  Ok ()
+
+def _takeout_page_state inout sess:CdpSession -> (String, String)
+  match sess.eval "({url: location.href, ready: document.readyState})" false 5
+    Ok(doc) ->
+      if doc.is_object
+        return ((doc.get "url").str_or "", (doc.get "ready").str_or "")
+      ("", "")
+    Err(_) -> ("", "")
+
+def page_needs_google_signin inout sess:CdpSession load_timeout:i64=60 -> Result[bool, String]
+  deadline = engine_util.monotonic_ms + (load_timeout * 1000)
+  mut stable: i64 = 0
+  while true
+    st = _takeout_page_state sess
+    u = st.0
+    ready = st.1
+    if (u.contains "accounts.google.com") and ready == "complete"
+      stable += 1
+      if stable >= 2
+        return Ok true
+    elif (u.starts_with "http") and ready == "complete"
+      stable += 1
+      if stable >= 2
+        return Ok false
+    else
+      stable = 0
+    if engine_util.monotonic_ms > deadline
+      disp = if u.is_empty then "no page" else (engine_util.redact_url u)
+      return Err "The Google page didn't load in time (at $disp)"
+    _ = libc.sleep_ms 1500
+  Ok false
+
+def interactive_google_signin profile:path.Path browser_opt:Option[path.Path] target_url:String why:String -> Result[(), String]
+  engine_util.out_println "Google needs you to sign in $why."
+  engine_util.out_println "Sign in in the Brave window Autotakeout opens; Autotakeout continues by itself afterwards."
+  engine_util.emit_gui_event "phase" [
+    json.kv "phase" "browser",
+    json.kv "detail" "Action needed: sign in to Google in the Brave window"
+  ]
+  attn_msg = "Google wants you to sign in $why.\n1. Go to the Brave window Autotakeout brought to the front.\n2. Sign in to your Google account there (or pick your account, or confirm it's you).\nAutotakeout continues by itself once you're signed in and closes that window. Don't close it yourself."
+  engine_util.emit_gui_event "attention" [
+    json.kv "title" "Action needed: sign in to Google",
+    json.kv "message" attn_msg
+  ]
+  pair = (open_browser_with_devtools profile browser_opt target_url false)?
+  bp = pair.0
+  mut sess = pair.1
+  raise_browser_window (Some profile)
+  mut reminded = engine_util.monotonic_ms
+  mut stable: i64 = 0
+  while true
+    st = _takeout_page_state sess
+    page = st.0
+    ready = st.1
+    if (page.starts_with "http") and (not (page.contains "accounts.google.com")) and ready == "complete"
+      stable += 1
+      if stable >= 2
+        break
+    else
+      stable = 0
+    if (engine_util.monotonic_ms - reminded) > 600000
+      engine_util.out_println "Still waiting for you to sign in to Google in the Brave window."
+      raise_browser_window (Some profile)
+      reminded = engine_util.monotonic_ms
+    _ = libc.sleep_ms 2000
+  sess.close
+  stop_browser bp
+  engine_util.out_println "Signed in to Google; continuing."
+  engine_util.emit_gui_event "prompt_resolved" []
+  Ok ()
+
+def open_signed_in profile:path.Path browser_opt:Option[path.Path] target_url:String why:String -> Result[(BrowserProc, CdpSession), String]
+  mut attempt: i64 = 0
+  while attempt < 3
+    pair = (open_browser_with_devtools profile browser_opt target_url true)?
+    bp = pair.0
+    mut sess = pair.1
+    match page_needs_google_signin sess 60
+      Ok(needs) ->
+        if not needs
+          return Ok (bp, sess)
+        sess.close
+        stop_browser bp
+        (interactive_google_signin profile browser_opt target_url why)?
+      Err(e) ->
+        sess.close
+        stop_browser bp
+        return Err e
+    attempt += 1
+  Err "Google still asks for a sign-in after signing in three times"
+
+def create_takeout_export profile:path.Path browser_opt:Option[path.Path] products:Array[String] -> Result[(), String]
+  prod_txt = engine_util.takeout_products_text products
+  engine_util.out_println "Automating Takeout: deselect all, select $prod_txt, choose .tgz and 50 GB, create export."
+  engine_util.emit_gui_event "phase" [
+    json.kv "phase" "browser",
+    json.kv "detail" "Opening Google Takeout in the browser"
+  ]
+  match open_signed_in profile browser_opt "https://takeout.google.com/?pli=1" "before Autotakeout can create your Takeout export"
+    Err(e) ->
+      engine_util.out_println "Takeout automation failed: $e"
+      engine_util.out_println "Opening Takeout for manual fallback."
+      return open_takeout profile browser_opt products e
+    Ok(pair) ->
+      bp = pair.0
+      mut sess = pair.1
+      engine_util.emit_gui_event "phase" [
+        json.kv "phase" "creating_export",
+        json.kv "detail" "Creating the Takeout export for $prod_txt"
+      ]
+      sess.set_timeout_ms 180000
+      res = sess.eval (takeout_create_export_js products) true 180
+      sess.close
+      stop_browser bp
+      match res
+        Err(e) ->
+          engine_util.out_println "Takeout automation failed: $e"
+          engine_util.out_println "Opening Takeout for manual fallback."
+          return open_takeout profile browser_opt products e
+        Ok(doc) ->
+          ok_flag = (doc.get "ok").as_bool ?? false
+          if not ok_flag
+            step = (doc.get "step").str_or "unknown step"
+            engine_util.out_println "Takeout automation stopped at: $step"
+            det = (doc.get "detail").str_or ""
+            if not det.is_empty
+              engine_util.out_println det
+            engine_util.out_println "Opening Takeout for manual fallback."
+            return open_takeout profile browser_opt products "stopped at: $step"
+          engine_util.out_println "Takeout export request created."
+          engine_util.emit_gui_event "phase" [
+            json.kv "phase" "browser",
+            json.kv "detail" "Takeout export requested"
+          ]
+          Ok ()
+
+def is_archive_download_url raw_url:String -> bool
+  low = raw_url.string.to_ascii_lower
+  (low.contains "takeout.google.com") and (low.contains "download")
+
+def resolve_archive_links_from_page profile:path.Path browser_opt:Option[path.Path] target_url:String -> Result[Array[String], String]
+  engine_util.emit_gui_event "phase" [
+    json.kv "phase" "resolving",
+    json.kv "detail" "Opening your Takeout archive page to find the download links"
+  ]
+  pair = (open_signed_in profile browser_opt target_url "before Autotakeout can download your Takeout archive")?
+  bp = pair.0
+  mut sess = pair.1
+  sess.set_timeout_ms 90000
+  res = sess.eval takeout_find_download_links_js true 90
+  sess.close
+  stop_browser bp
+  doc = res?
+  ok_flag = (doc.get "ok").as_bool ?? false
+  if not ok_flag
+    engine_util.out_println "Could not resolve links from ${engine_util.redact_url target_url}"
+    engine_util.out_println ((doc.get "detail").str_or "")
+    return Ok []
+  mut out: Array[String] = []
+  if let Some(arr) = (doc.get "urls").as_array
+    for u in arr
+      if let Some(us) = u.as_str
+        out.push us
+  Ok out
+
+def resolve_archive_download_links urls_in:Array[String] profile:path.Path browser_opt:Option[path.Path] -> Result[Array[String], String]
+  urls = engine_util.dedup_strings urls_in
+  mut all_direct = not urls.is_empty
+  for u in urls
+    if not (is_archive_download_url u)
+      all_direct = false
+  if all_direct
+    return Ok urls
+
+  engine_util.out_println "Resolving Takeout archive page into actual download links."
+  mut resolved: Array[String] = []
+  for u in urls
+    if is_archive_download_url u
+      resolved.push u
+    else
+      more = (resolve_archive_links_from_page profile browser_opt u)?
+      for m in more
+        resolved.push m
+  resolved = engine_util.dedup_strings resolved
+  if resolved.is_empty
+    return Err "Could not find archive download links on the Takeout archive page"
+  engine_util.out_println "Resolved ${resolved.length} archive download link(s)."
+  Ok resolved
+
+## ── Browser Download Engine, Password Re-Auth & Cookie Export ───────────────
+
+def _browser_page_summary inout sess:CdpSession -> (String, String)
+  match sess.eval "({url: location.href, title: document.title, text: (document.body && document.body.innerText || '').slice(0, 500)})" false 5
+    Ok(doc) -> ((doc.get "url").str_or "", doc.stringify)
+    Err(e) -> ("", e)
+
+def _google_password_prompt_visible inout sess:CdpSession -> bool
+  expr = "(() => { const visible = (el) => !!(el && (el.offsetWidth || el.offsetHeight || el.getClientRects().length)); return Array.from(document.querySelectorAll('input[type=\"password\"]')).some(visible); })()"
+  match sess.eval expr false 5
+    Ok(v) -> v.as_bool ?? false
+    Err(_) -> false
+
+def _google_password_rejected inout sess:CdpSession -> bool
+  expr = "(() => { const text = (document.body && document.body.innerText || '').toLowerCase(); return text.includes('wrong password') || text.includes('incorrect password') || text.includes('password you entered'); })()"
+  match sess.eval expr false 5
+    Ok(v) -> v.as_bool ?? false
+    Err(_) -> false
+
+def _submit_google_password inout sess:CdpSession password:String -> bool
+  pw_json = json.quote password
+  expr = "(() => { const password = $pw_json; const visible = (el) => !!(el && (el.offsetWidth || el.offsetHeight || el.getClientRects().length)); const input = Array.from(document.querySelectorAll('input[type=\"password\"]')).find(visible); if (!input) return false; input.focus(); input.value = password; input.dispatchEvent(new Event('input', {bubbles: true})); input.dispatchEvent(new Event('change', {bubbles: true})); const buttons = Array.from(document.querySelectorAll('button, [role=\"button\"], input[type=\"submit\"]')).filter(visible); const next = buttons.find((el) => /next/i.test(el.innerText || el.textContent || el.value || el.getAttribute('aria-label') || '')) || buttons[0]; if (next) { next.click(); } else { input.form && input.form.submit(); } return true; })()"
+  match sess.eval expr false 5
+    Ok(v) -> v.as_bool ?? false
+    Err(_) -> false
+
+def _enable_browser_downloads inout sess:CdpSession raw:path.Path -> Result[(), String]
+  abs_raw = (engine_util.resolve_abs_path raw).str
+  p1 = json.obj [
+    json.kv "behavior" "allow",
+    json.kv "downloadPath" abs_raw,
+    json.kv_bool "eventsEnabled" true
+  ]
+  if (sess.call "Browser.setDownloadBehavior" p1 30).is_ok
+    return Ok ()
+  p2 = json.obj [
+    json.kv "behavior" "allow",
+    json.kv "downloadPath" abs_raw
+  ]
+  _ = (sess.call "Page.setDownloadBehavior" p2 30)?
+  Ok ()
+
+def _remove_incomplete_download raw:path.Path filename:String -> ()
+  _ = (raw.join filename).remove
+  _ = (raw.join "$filename.crdownload").remove
+
+def _remove_crdownloads raw:path.Path -> ()
+  if not raw.is_dir
+    return ()
+  for nm in fs.list_dir raw.str
+    if nm.ends_with ".crdownload"
+      _ = (raw.join nm).remove
+
+def _print_download_progress name:String received_in:i64 total_bytes:i64 prev_width:i64 is_final:bool=false -> i64
+  mut received = received_in
+  if is_final and total_bytes > 0
+    received = total_bytes
+  gib_div = 1073741824.0
+  mut text = ""
+  if total_bytes > 0
+    mut pct = ((received as f64) * 100.0) / (total_bytes as f64)
+    if pct > 100.0
+      pct = 100.0
+    text = "$name: ${engine_util.format_fixed2 ((received as f64) / gib_div)}/${engine_util.format_fixed2 ((total_bytes as f64) / gib_div)} GiB (${engine_util.format_fixed1 pct}%)"
+  else
+    text = "$name: ${engine_util.format_fixed2 ((received as f64) / gib_div)} GiB"
+  mut width = prev_width
+  if text.length > width
+    width = text.length
+  mut padded = text
+  while padded.length < width
+    padded += " "
+  engine_util.out_write "\r$padded"
+  if is_final
+    engine_util.out_write "\n"
+    return 0
+  width
+
+def _finish_progress_line prev_width:i64 -> ()
+  if prev_width > 0
+    mut spaces = ""
+    mut i: i64 = 0
+    while i < prev_width
+      spaces += " "
+      i += 1
+    engine_util.out_write "\r$spaces\r"
+
+def _wait_for_browser_download inout sess:CdpSession raw:path.Path index:i64 total:i64 target_url:String inout password_box:Array[String] -> Result[String, String]
+  mut start_deadline = engine_util.monotonic_ms + 120000
+  mut active_guid = ""
+  mut filename = ""
+  mut last_report_ms: i64 = 0
+  mut last_progress_width: i64 = 0
+  mut waiting_for_auth = false
+  mut password_submitted = false
+
+  while true
+    ev_opt = (sess.next_event)?
+    if ev_opt.is_none
+      if not active_guid.is_empty
+        continue
+      summary = _browser_page_summary sess
+      cur_url = summary.0
+      if cur_url.contains "accounts.google.com/"
+        mut pw = if password_box.is_empty then "" else password_box[0]
+        if password_submitted and (_google_password_rejected sess)
+          engine_util.out_println "Google rejected the password; please re-enter it."
+          password_box = []
+          pw = ""
+          password_submitted = false
+        if (not pw.is_empty) and (not password_submitted) and (_submit_google_password sess pw)
+          engine_util.out_println "Submitted Google password challenge."
+          password_submitted = true
+          waiting_for_auth = true
+          continue
+        if pw.is_empty and (_google_password_prompt_visible sess)
+          if engine_util.is_gui_mode
+            engine_util.emit_gui_event "phase" [
+              json.kv "phase" "downloading",
+              json.kv "detail" "Action needed: enter your Google password"
+            ]
+          gui_msg = "Google asks for your password before it lets anyone download a Takeout archive.\n1. Type your Google account password below (or fill it from Latch).\n2. Click Continue.\nAutotakeout enters it on Google's page for you, keeps it only in memory for this run (for the other archives), and never stores it."
+          pw = (engine_util.prompt_secret "Action needed: your Google password" gui_msg "Google password for Takeout reauth (not stored): ")?
+          password_box = [pw]
+          if (not pw.is_empty) and (_submit_google_password sess pw)
+            engine_util.out_println "Submitted Google password challenge."
+            password_submitted = true
+            waiting_for_auth = true
+            continue
+        if (not waiting_for_auth) and sess.headless
+          return Err "SIGNIN_NEEDED:$cur_url"
+        if not waiting_for_auth
+          engine_util.out_println "Google is asking for interactive verification before downloading."
+          engine_util.out_println "Finish the Google verification in the browser; the script will continue automatically."
+          engine_util.emit_gui_event "phase" [
+            json.kv "phase" "downloading",
+            json.kv "detail" "Action needed: finish Google's verification in the Brave window"
+          ]
+          attn = "Google wants you to confirm it's you before the Takeout download can continue.\n1. Go to the Brave window Autotakeout just brought to the front.\n2. Finish Google's verification there (password, phone prompt or code).\nThe download resumes by itself afterwards. Don't close Brave."
+          engine_util.emit_gui_event "attention" [
+            json.kv "title" "Action needed: verify with Google",
+            json.kv "message" attn
+          ]
+          raise_browser_window None
+          waiting_for_auth = true
+        continue
+      if waiting_for_auth
+        engine_util.out_println "Google verification finished; retrying the archive download."
+        engine_util.emit_gui_event "prompt_resolved" []
+        sess.clear_pending
+        waiting_for_auth = false
+        start_deadline = engine_util.monotonic_ms + 120000
+        _ = (sess.call "Page.navigate" (json.obj [json.kv "url" target_url]) 30)?
+        continue
+      if engine_util.monotonic_ms > start_deadline
+        return Err "No browser download started for item $index/$total: ${summary.1}"
+      continue
+
+    event = ev_opt.unwrap
+    method = (event.get "method").str_or ""
+    params = event.get "params"
+    if method == "Browser.downloadWillBegin"
+      active_guid = (params.get "guid").str_or ""
+      sug = (params.get "suggestedFilename").str_or ""
+      filename = if sug.is_empty then active_guid else sug
+      if not filename.is_empty
+        st = engine_extract.existing_download_status raw filename
+        if st == "complete"
+          if not active_guid.is_empty
+            _ = sess.call "Browser.cancelDownload" (json.obj [json.kv "guid" active_guid]) 10
+          sz = fs.file_size (raw.join filename).str
+          engine_extract.record_completed_download raw filename sz (Some target_url)
+          engine_util.out_println "already downloaded $filename"
+          return Ok filename
+        if st == "invalid"
+          if not active_guid.is_empty
+            _ = sess.call "Browser.cancelDownload" (json.obj [json.kv "guid" active_guid]) 10
+          _remove_incomplete_download raw filename
+          return Err "DOWNLOAD_CANCELED:Removed incomplete existing download $filename"
+      engine_util.out_println "downloading $filename"
+      continue
+
+    if method != "Browser.downloadProgress"
+      continue
+    guid = (params.get "guid").str_or ""
+    if (not active_guid.is_empty) and guid != active_guid
+      continue
+    if active_guid.is_empty
+      active_guid = guid
+    dstate = (params.get "state").str_or ""
+    recv_b = (params.get "receivedBytes").as_i64 ?? 0
+    tot_b = (params.get "totalBytes").as_i64 ?? 0
+    disp_name = if filename.is_empty then active_guid else filename
+
+    if dstate == "completed"
+      last_progress_width = _print_download_progress disp_name recv_b tot_b last_progress_width true
+      eff_recv = if recv_b > 0 then recv_b else tot_b
+      engine_util.emit_gui_event "download_progress" [
+        json.kv "filename" disp_name,
+        json.kv_int "index" index,
+        json.kv_int "total" total,
+        json.kv_int "received" eff_recv,
+        json.kv_int "total_bytes" tot_b,
+        json.kv "state" "completed"
+      ]
+      engine_extract.record_completed_download raw disp_name tot_b (Some target_url)
+      engine_util.out_println "downloaded $disp_name"
+      return Ok disp_name
+
+    if dstate == "canceled"
+      if (not filename.is_empty) and (engine_extract.existing_download_status raw filename) == "complete"
+        _finish_progress_line last_progress_width
+        engine_util.out_println "downloaded $filename before browser reported cancellation"
+        return Ok filename
+      _finish_progress_line last_progress_width
+      return Err "DOWNLOAD_CANCELED:Browser canceled download $disp_name"
+
+    now_ms = engine_util.monotonic_ms
+    rep_int = if engine_util.is_gui_mode then 1000 else 30000
+    if (now_ms - last_report_ms) >= rep_int
+      last_report_ms = now_ms
+      if engine_util.is_gui_mode
+        engine_util.emit_gui_event "download_progress" [
+          json.kv "filename" disp_name,
+          json.kv_int "index" index,
+          json.kv_int "total" total,
+          json.kv_int "received" recv_b,
+          json.kv_int "total_bytes" tot_b,
+          json.kv "state" "in_progress"
+        ]
+      else
+        last_progress_width = _print_download_progress disp_name recv_b tot_b last_progress_width false
+  Err "Download loop terminated unexpectedly"
+
+def browser_download links:Array[String] raw:path.Path profile:path.Path browser_opt:Option[path.Path] google_password:String="" inout pipe:Option[engine_extract.ExtractionPipeline]=None -> Result[(), String]
+  if browser_opt.is_none
+    return Err "A Chrome/Brave/Chromium executable is required for browser downloads"
+  _ = raw.mkdir_p
+  _remove_crdownloads raw
+
+  mut pw_box: Array[String] = []
+  if not google_password.is_empty
+    pw_box.push google_password
+
+  pair0 = (open_browser_with_devtools profile browser_opt "about:blank" true)?
+  mut bp = pair0.0
+  mut sess = pair0.1
+  sess.set_timeout_ms 5000
+  if let Err(e) = _enable_browser_downloads sess raw
+    sess.close
+    stop_browser bp
+    return Err e
+
+  mut idx: i64 = 0
+  while idx < links.length
+    target_url = links[idx]
+    disp_i = idx + 1
+    if let Some(done_name) = engine_extract.archive_download_complete raw target_url
+      engine_util.out_println "already downloaded $done_name; skipping (no re-download)"
+      if let Some(p_val) = pipe
+        mut pp = p_val
+        enq_res = pp.enqueue (raw.join done_name)
+        pipe = Some pp
+        if let Err(e) = enq_res
+          sess.close
+          stop_browser bp
+          return Err e
+      idx += 1
+      continue
+
+    mut signins: i64 = 0
+    mut attempt: i64 = 0
+    while attempt < engine_util.BROWSER_DOWNLOAD_RETRIES
+      attempt += 1
+      sess.clear_pending
+      suffix = if attempt > 1 then " attempt $attempt/${engine_util.BROWSER_DOWNLOAD_RETRIES}" else ""
+      engine_util.out_println "browser download $disp_i/${links.length}$suffix"
+
+      nav_res = sess.call "Page.navigate" (json.obj [json.kv "url" target_url]) 30
+      mut dl_res: Result[String, String] = Err ""
+      if let Err(ne) = nav_res
+        dl_res = Err ne
+      else
+        dl_res = _wait_for_browser_download sess raw disp_i links.length target_url pw_box
+
+      match dl_res
+        Ok(fname) ->
+          if (not fname.is_empty)
+            if let Some(p_val) = pipe
+              mut pp = p_val
+              enq_res = pp.enqueue (raw.join fname)
+              pipe = Some pp
+              if let Err(e) = enq_res
+                sess.close
+                stop_browser bp
+                return Err e
+          break
+        Err(e) ->
+          if e == "INTERRUPTED"
+            sess.close
+            stop_browser bp
+            return Err "INTERRUPTED"
+          if e.starts_with "SIGNIN_NEEDED:"
+            signins += 1
+            if signins > 3
+              sess.close
+              stop_browser bp
+              return Err "Google kept asking for a sign-in during the download"
+            signin_url = e[14:]
+            sess.close
+            stop_browser bp
+            _remove_crdownloads raw
+            if let Err(se) = interactive_google_signin profile browser_opt signin_url "before the Takeout download can continue"
+              return Err se
+            re_pair = (open_browser_with_devtools profile browser_opt "about:blank" true)?
+            bp = re_pair.0
+            sess = re_pair.1
+            sess.set_timeout_ms 5000
+            if let Err(ee) = _enable_browser_downloads sess raw
+              sess.close
+              stop_browser bp
+              return Err ee
+            attempt -= 1
+          elif e.starts_with "DOWNLOAD_CANCELED:"
+            msg = e[18:]
+            if attempt == engine_util.BROWSER_DOWNLOAD_RETRIES
+              sess.close
+              stop_browser bp
+              return Err msg
+            engine_util.out_println "$msg; retrying"
+            wait_s = if (attempt * 5) > 30 then 30 else (attempt * 5)
+            _ = libc.sleep_ms (wait_s * 1000)
+          elif (e.starts_with "WS_CLOSED:") or (e.starts_with "WS_TIMEOUT:")
+            if attempt == engine_util.BROWSER_DOWNLOAD_RETRIES
+              sess.close
+              stop_browser bp
+              return Err "Lost browser connection on item $disp_i/${links.length}: $e"
+            engine_util.out_println "Lost browser connection ($e); relaunching browser and retrying"
+            sess.close
+            stop_browser bp
+            _remove_crdownloads raw
+            wait_s = if (attempt * 5) > 30 then 30 else (attempt * 5)
+            _ = libc.sleep_ms (wait_s * 1000)
+            re_pair = (open_browser_with_devtools profile browser_opt "about:blank" true)?
+            bp = re_pair.0
+            sess = re_pair.1
+            sess.set_timeout_ms 5000
+            if let Err(ee) = _enable_browser_downloads sess raw
+              sess.close
+              stop_browser bp
+              return Err ee
+          else
+            sess.close
+            stop_browser bp
+            return Err e
+    idx += 1
+
+  sess.close
+  stop_browser bp
+  Ok ()
+
+## ── Netscape Cookie Export & aria2c / curl Downloaders ──────────────────────
+
+def format_netscape_cookies cookies_arr:Array[json.Json] -> String
+  mut lines: Array[String] = ["# Netscape HTTP Cookie File", ""]
+  for c in cookies_arr
+    domain = (c.get "domain").str_or ""
+    if domain.is_empty
+      continue
+    http_only = (c.get "httpOnly").as_bool ?? false
+    dom_col = if http_only then "#HttpOnly_$domain" else domain
+    sub_col = if domain.starts_with "." then "TRUE" else "FALSE"
+    path_col = (c.get "path").str_or "/"
+    sec_col = if ((c.get "secure").as_bool ?? false) then "TRUE" else "FALSE"
+    mut exp: i64 = 0
+    if let Some(ef) = (c.get "expires").as_f64
+      if ef > 0.0
+        exp = ef as i64
+    elif let Some(ei) = (c.get "expires").as_i64
+      if ei > 0
+        exp = ei
+    name_col = ((c.get "name").str_or "").string.replace "\t" " "
+    val_col = ((c.get "value").str_or "").string.replace "\t" " "
+    lines.push "$dom_col\t$sub_col\t$path_col\t$sec_col\t$exp\t$name_col\t$val_col"
+  "${lines.string.join "\n"}\n"
+
+def export_cookies profile:path.Path browser_opt:Option[path.Path] -> Result[path.Path, String]
+  if browser_opt.is_none
+    return Err "A Chrome/Brave/Chromium executable is required to export logged-in cookies"
+  cookie_file = config.state_dir.join "cookies.txt"
+  pair = (open_browser_with_devtools profile browser_opt "https://takeout.google.com/settings/takeout" true)?
+  bp = pair.0
+  mut sess = pair.1
+  _ = sess.call "Network.enable" "{}" 15
+  res = sess.call "Network.getAllCookies" "{}" 15
+  sess.close
+  stop_browser bp
+  doc = res?
+  cookies = (doc.get "cookies").as_array ?? []
+  content = format_netscape_cookies cookies
+  (config.write_private_json cookie_file content)?
+  engine_util.out_println "exported ${cookies.length} cookies to ${cookie_file.str}"
+  Ok cookie_file
+
+def choose_downloader which:String browser_opt:Option[path.Path] -> Result[String, String]
+  if which != "auto"
+    return Ok which
+  if browser_opt.is_some
+    return Ok "browser"
+  if not (process.which "aria2c").is_empty
+    return Ok "aria2c"
+  if not (process.which "curl").is_empty
+    return Ok "curl"
+  Err "Install aria2c or curl"
+
+def download links:Array[String] raw:path.Path profile:path.Path browser_opt:Option[path.Path] which:String google_password:String="" inout pipe:Option[engine_extract.ExtractionPipeline]=None -> Result[(), String]
+  _ = raw.mkdir_p
+  tool = (choose_downloader which browser_opt)?
+  if tool == "browser"
+    return browser_download links raw profile browser_opt google_password pipe
+
+  cookie_file = (export_cookies profile browser_opt)?
+  if tool == "aria2c"
+    tmp_dir = (fs.mkdtemp "autotakeout-aria2-")?
+    list_file = (path.new tmp_dir).join "links.txt"
+    mut list_txt = ""
+    for u in links
+      list_txt += "$u\n  dir=${raw.str}\n"
+    _ = config.write_private_json list_file list_txt
+    args = [
+      "--load-cookies", cookie_file.str,
+      "--continue=true",
+      "--content-disposition=true",
+      "--auto-file-renaming=false",
+      "--max-connection-per-server=1",
+      "--split=1",
+      "--file-allocation=none",
+      "--max-tries=10",
+      "--retry-wait=30",
+      "--user-agent", engine_util.UA,
+      "--input-file", list_file.str
+    ]
+    rc_res = engine_util.run_cmd_inherit "aria2c" args
+    _ = fs.remove_tree tmp_dir
+    rc = rc_res?
+    if rc != 0
+      return Err "aria2c failed with exit code $rc"
+    if let Some(p_val) = pipe
+      mut pp = p_val
+      for arch in engine_extract.completed_archive_files raw
+        (pp.enqueue arch)?
+      pipe = Some pp
+    return Ok ()
+
+  for u in links
+    args = [
+      "--fail", "--location", "--continue-at", "-", "--remote-name",
+      "--remote-header-name", "--cookie", cookie_file.str, "--user-agent", engine_util.UA, u
+    ]
+    rc = (engine_util.run_cmd_inherit "curl" args [] raw.str)?
+    if rc != 0
+      return Err "curl download failed with exit code $rc"
+    if let Some(p_val) = pipe
+      mut pp = p_val
+      for arch in engine_extract.completed_archive_files raw
+        (pp.enqueue arch)?
+      pipe = Some pp
+  Ok ()
+
+test "engine_browser_ws_frame_cookies_and_sqlite"
+  ## Verify RFC 6455 client masking frame encoding
+  payload = libc.string_to_bytes "hi"
+  mask: Array[u8] = [1, 2, 3, 4]
+  frame = encode_ws_client_frame 1 payload mask
+  assert_eq frame.length 8
+  assert_eq (frame[0] as i64) 129
+  assert_eq (frame[1] as i64) 130
+  assert_eq (frame[6] as i64) ((104 ^ 1) & 255)
+  assert_eq (frame[7] as i64) ((105 ^ 2) & 255)
+
+  ## Verify Netscape cookie formatter
+  c_json = json.parse "[{\"domain\":\".google.com\",\"httpOnly\":true,\"path\":\"/\",\"secure\":true,\"expires\":1893456000,\"name\":\"SID\",\"value\":\"abc\"}]"
+  c_arr = c_json.as_array ?? []
+  ns = format_netscape_cookies c_arr
+  assert (ns.contains "#HttpOnly_.google.com\tTRUE\t/\tTRUE\t1893456000\tSID\tabc")
+
+  ## Verify Chromium SQLite cookie DB detection on a real temp SQLite database
+  tmp = (fs.mkdtemp "autotakeout-br-").unwrap
+  prof = path.new tmp
+  db_dir = prof.join "Default/Network"
+  _ = db_dir.mkdir_p
+  db_path = db_dir.join "Cookies"
+  mut conn = sqlite.open db_path.str
+  _ = sqlite.exec conn "CREATE TABLE cookies (host_key TEXT, name TEXT);"
+  _ = sqlite.exec conn "INSERT INTO cookies VALUES ('.google.com', '__Secure-1PSID');"
+  sqlite.close conn
+  assert (browser_profile_ready prof)
+  _ = fs.remove_tree tmp

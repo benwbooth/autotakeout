@@ -2,6 +2,7 @@
 ## --screenshot / --headless support, and retained BenUI QML window.
 import bridge
 import config
+import engine_cli
 import env
 import fs
 import json
@@ -32,6 +33,10 @@ Usage:
     --headless            Render visible UI text from the retained QML scene and exit
     --help, -h            Show this help
     --version, -V         Show version
+
+  autotakeout <SUBCOMMAND> [ARGS...]
+    cli, takeout, login, run, links, download, extract, backup,
+    restic, snapshots, prune, verify, mount, backrest, rclone
 """
 
 def _eprintln msg:String -> ()
@@ -81,6 +86,28 @@ def _collect_visible_text item:i64 inout out:Array[String] -> ()
 
 def main -> ()
   args = cli_args
+  if args.length >= 2
+    first = args[1]
+    if first == "cli"
+      mut sub_args: Array[String] = []
+      mut k: i64 = 2
+      while k < args.length
+        sub_args.push args[k]
+        k += 1
+      rc = engine_cli.run_cli sub_args
+      if rc != 0
+        process.exit rc
+      return ()
+    elif engine_cli.is_engine_subcommand first
+      mut sub_args: Array[String] = []
+      mut k: i64 = 1
+      while k < args.length
+        sub_args.push args[k]
+        k += 1
+      rc = engine_cli.run_cli sub_args
+      if rc != 0
+        process.exit rc
+      return ()
   mut headless = false
   mut tui_cols: i64 = 120
   mut tui_rows: i64 = 40

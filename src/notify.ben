@@ -7,10 +7,13 @@ import process
 import string
 
 def notifications_disabled -> bool
-  if env.has_env "AUTOTAKEOUT_NO_NOTIFY"
+  if (env.has_env "AUTOTAKEOUT_NO_NOTIFY") or (env.has_env "AUTOTAKEOUT_TEST") or (env.has_env "AUTOTAKEOUT_SCREENSHOT") or (env.has_env "BENUI_SCREENSHOT") or (env.has_env "UIPROBE_SCRIPT") or (env.has_env "BEN_NO_CRASH_UI")
     return true
-  addr = env.get_env_or "DBUS_SESSION_BUS_ADDRESS" ""
-  addr == "disabled:"
+  if env.has_env "DBUS_SESSION_BUS_ADDRESS"
+    addr = (env.get_env_or "DBUS_SESSION_BUS_ADDRESS" "").trim
+    if addr.is_empty or addr == "disabled:"
+      return true
+  false
 
 def _send_notify_msg summary:String body:String urgent:bool timeout_ms:i64 -> i64
   if notifications_disabled

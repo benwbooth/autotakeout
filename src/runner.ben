@@ -1,5 +1,4 @@
-## Ported from src/runner.rs via ben-port v3 (AST-based Rust -> BenLang LLVM 21).
-## Non-blocking POSIX pipe subprocess runner for `uv run autotakeout.py`, `cairn-cli`, and FUSE `mount`.
+## Non-blocking POSIX pipe subprocess runner for the native BenLang `autotakeout cli` engine, `cairn-cli`, and FUSE `mount`.
 import cairn
 import config
 import env
@@ -309,7 +308,7 @@ def _alloc_cstr s:String -> i64
       ffi.write_u8 ptr s.length 0
   ptr
 
-## Spawns `prog` with `args` in `workdir`, setting `AUTOTAKEOUT_GUI=1` and `PYTHONUNBUFFERED=1`,
+## Spawns `prog` with `args` in `workdir`, setting `AUTOTAKEOUT_GUI=1`,
 ## returning `[pid, stdin_write_fd, stdout_read_fd, stderr_read_fd]` (or `[-1, -1, -1, -1]` on failure).
 def _spawn_piped prog:String args:Array[String] workdir:String with_stdin:bool -> Array[i64]
   fail_res = [-1, -1, -1, -1]
@@ -366,11 +365,6 @@ def _spawn_piped prog:String args:Array[String] workdir:String with_stdin:bool -
             _ = ffi.call3 fn_setenv k1 v1 1
             ffi.free v1
             ffi.free k1
-            k2 = ffi.cstr "PYTHONUNBUFFERED"
-            v2 = ffi.cstr "1"
-            _ = ffi.call3 fn_setenv k2 v2 1
-            ffi.free v2
-            ffi.free k2
           if with_stdin
             _ = libc.dup2 in_pipe[0] 0
             _ = libc.close in_pipe[0]
@@ -453,20 +447,17 @@ def _killed_by_signal code:i64 sig:i64 -> bool
     return true
   code == 129 or code == 130 or code == 137 or code == 143
 
-def _build_uv_prog_and_args extra_args:Array[String] -> (String, Array[String], String)
-  script_dir = config.find_script_dir
-  script = (script_dir.join "autotakeout.py").str
-  py_ov = (env.get_env_or "AUTOTAKEOUT_PYTHON" "").trim
-  mut prog = "uv"
-  mut args: Array[String] = []
-  if not py_ov.is_empty
-    prog = py_ov
-    args.push script
-  else
-    args = ["run", "--project", script_dir.str, script]
+def _build_native_prog_and_args extra_args:Array[String] -> (String, Array[String], String)
+  work_dir = config.find_script_dir
+  mut prog = config.current_exe_path
+  if prog.is_empty
+    prog = process.which "autotakeout"
+  if prog.is_empty
+    prog = (config.home_dir.join ".local/bin/autotakeout").str
+  mut args: Array[String] = ["cli"]
   for a in extra_args
     args.push a
-  (prog, args, script_dir.str)
+  (prog, args, work_dir.str)
 
 def run_state_json st:RunState -> String
   json.obj [
@@ -683,10 +674,10 @@ impl Runner
   def _spawn_uv_main inout self kind:String label:String extra_args:Array[String] counts_as_backup:bool followup:CairnFollowup -> Result[(), String]
     if self.child.active
       return Err "Another Autotakeout operation is already running."
-    cmd = _build_uv_prog_and_args extra_args
+    cmd = _build_native_prog_and_args extra_args
     fds = _spawn_piped cmd.0 cmd.1 cmd.2 true
     if fds[0] <= 0
-      return Err "Failed to launch uv / autotakeout.py. Ensure `uv` is installed and on PATH."
+      return Err "Failed to launch native autotakeout engine (${cmd.0})."
     started_at = config.now_unix_secs
     self.child = ActiveChild
       active: true
@@ -950,7 +941,7 @@ impl Runner
     mut extra = ["snapshots", "--json"]
     if show_all
       extra.push "--all"
-    cmd = _build_uv_prog_and_args extra
+    cmd = _build_native_prog_and_args extra
     match process.run_cmd cmd.0 cmd.1
       Ok(stdout) ->
         idx = str_index_of stdout "["
@@ -1004,7 +995,7 @@ impl Runner
     mut extra = ["mount"]
     if snap_label != "latest"
       extra.push snap_label
-    cmd = _build_uv_prog_and_args extra
+    cmd = _build_native_prog_and_args extra
     fds = _spawn_piped cmd.0 cmd.1 cmd.2 false
     if fds[0] <= 0
       return Err "Failed to spawn restic mount."

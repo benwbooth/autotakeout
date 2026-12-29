@@ -1,0 +1,1024 @@
+## Pure-BenLang Autotakeout CLI parser, preferences resolver, pending export tracker,
+## guided Takeout+backup workflow with automatic retries, and full subcommand dispatch.
+import config
+import engine_browser
+import engine_extract
+import engine_gmail
+import engine_restic
+import engine_util
+import env
+import fs
+import json
+import libc
+import path
+import string
+
+struct CliArgs
+  cmd: String
+  credentials: String
+  token: String
+  browser: String
+  profile: String
+  raw: String
+  merged: String
+  query: String
+  max_emails: i64
+  poll: i64
+  timeout: i64
+  create_export: bool
+  new_export: bool
+  products_raw: String
+  products: Array[String]
+  skip_extract: bool
+  downloader: String
+  google_password: String
+  restic: bool
+  restic_repo: String
+  restic_password_file: String
+  b2_bucket: String
+  b2_prefix: String
+  b2_key_id: String
+  b2_key: String
+  verify_restic: bool
+  restic_check_subset: String
+  restic_full_check: bool
+  restic_sample_count: i64
+  restic_sample_max_mib: i64
+  rclone_remote: String
+  rclone_sync: bool
+  force_login: bool
+  force: bool
+  ## Subcommand-specific flags & positionals
+  show: bool
+  repo_override: String
+  filter_path: String
+  latest: i64
+  show_all: bool
+  as_json: bool
+  keep_last: i64
+  dry_run: bool
+  yes: bool
+  snapshot_arg: String
+  snapshot_path: String
+  mountpoint: String
+  open_fm: bool
+  bind_address: String
+  backrest_config: String
+  backrest_data: String
+  docker_image: String
+  docker_name: String
+  open_browser: bool
+  index_snapshots: bool
+  sync_flag: bool
+  positionals: Array[String]
+  help_requested: bool
+
+def default_cli_args -> CliArgs
+  CliArgs
+    cmd: ""
+    credentials: ""
+    token: ""
+    browser: ""
+    profile: ""
+    raw: ""
+    merged: ""
+    query: engine_util.TAKEOUT_QUERY
+    max_emails: 50
+    poll: 300
+    timeout: 0
+    create_export: true
+    new_export: false
+    products_raw: ""
+    products: []
+    skip_extract: false
+    downloader: "auto"
+    google_password: ""
+    restic: true
+    restic_repo: ""
+    restic_password_file: ""
+    b2_bucket: ""
+    b2_prefix: ""
+    b2_key_id: ""
+    b2_key: ""
+    verify_restic: true
+    restic_check_subset: "1%"
+    restic_full_check: false
+    restic_sample_count: 5
+    restic_sample_max_mib: 512
+    rclone_remote: ""
+    rclone_sync: false
+    force_login: false
+    force: false
+    show: false
+    repo_override: ""
+    filter_path: ""
+    latest: 0
+    show_all: false
+    as_json: false
+    keep_last: 1
+    dry_run: false
+    yes: false
+    snapshot_arg: ""
+    snapshot_path: ""
+    mountpoint: engine_util.restic_mountpoint_default.str
+    open_fm: true
+    bind_address: "127.0.0.1:9898"
+    backrest_config: ""
+    backrest_data: ""
+    docker_image: engine_util.BACKREST_DOCKER_IMAGE_REF
+    docker_name: engine_util.BACKREST_DOCKER_CONTAINER
+    open_browser: true
+    index_snapshots: true
+    sync_flag: false
+    positionals: []
+    help_requested: false
+
+def is_engine_subcommand tok:String -> bool
+  tok == "cli" or tok == "takeout" or tok == "login" or tok == "run" or tok == "links" or tok == "download" or tok == "extract" or tok == "backup" or tok == "restic" or tok == "snapshots" or tok == "prune" or tok == "verify" or tok == "mount" or tok == "backrest" or tok == "rclone"
+
+def cli_usage_text -> String
+  """
+Autotakeout CLI (native BenLang engine)
+
+Usage:
+  autotakeout cli [OPTIONS] [SUBCOMMAND] [ARGS...]
+  autotakeout <SUBCOMMAND> [ARGS...]
+
+Subcommands:
+  takeout (default)  Guided workflow: B2/restic setup, Gmail poll, Takeout export, download, extract & backup
+  login              Log into Google in a dedicated browser profile (and optional Gmail OAuth)
+  run                Find newest Takeout email, download archives, extract and back up
+  links              Print and cache download links from the newest Takeout email
+  download           Download cached links from links.json
+  extract            Extract and merge downloaded .tgz archives
+  backup             Back up existing merged output with restic
+  restic             Run restic backup on arbitrary paths
+  snapshots          List restic snapshots (--json, --all, --latest N, --path DIR)
+  prune              Keep only the latest snapshot(s) and reclaim space (--keep-last N, --dry-run, --yes)
+  verify             Verify restic backup markers, counts, sizes, samples, and repo integrity
+  mount              FUSE-mount and browse a restic snapshot
+  backrest           Start Backrest web UI in Docker connected to the configured restic repo
+  rclone             Run rclone copy/sync on a source and remote
+"""
+
+def _next_val args:Array[String] inout i:i64 flag:String -> Result[String, String]
+  if (i + 1) >= args.length
+    return Err "Option $flag requires a value"
+  i += 1
+  Ok args[i]
+
+def _next_i64 args:Array[String] inout i:i64 flag:String -> Result[i64, String]
+  s = (_next_val args i flag)?
+  match string.try_parse_i64 s
+    Some(n) -> Ok n
+    None -> Err "Invalid integer for $flag: $s"
+
+def parse_cli_args raw_args:Array[String] -> Result[CliArgs, String]
+  mut a = default_cli_args
+  mut i: i64 = 0
+  while i < raw_args.length
+    tok = raw_args[i]
+    if tok == "--help" or tok == "-h"
+      a.help_requested = true
+      return Ok a
+    elif a.cmd.is_empty and (not (tok.starts_with "-"))
+      if is_engine_subcommand tok
+        if tok == "takeout" or tok == "cli"
+          a.cmd = ""
+        else
+          a.cmd = tok
+      else
+        return Err "Unknown subcommand: $tok"
+    elif tok == "--credentials"
+      a.credentials = (_next_val raw_args i tok)?
+    elif tok == "--token"
+      a.token = (_next_val raw_args i tok)?
+    elif tok == "--browser"
+      a.browser = (_next_val raw_args i tok)?
+    elif tok == "--profile"
+      a.profile = (_next_val raw_args i tok)?
+    elif tok == "--raw"
+      a.raw = (_next_val raw_args i tok)?
+    elif tok == "--merged"
+      a.merged = (_next_val raw_args i tok)?
+    elif tok == "--query"
+      a.query = (_next_val raw_args i tok)?
+    elif tok == "--max-emails"
+      a.max_emails = (_next_i64 raw_args i tok)?
+    elif tok == "--poll"
+      a.poll = (_next_i64 raw_args i tok)?
+    elif tok == "--timeout"
+      a.timeout = (_next_i64 raw_args i tok)?
+    elif tok == "--create-export"
+      a.create_export = true
+    elif tok == "--no-create-export"
+      a.create_export = false
+    elif tok == "--new-export"
+      a.new_export = true
+    elif tok == "--products"
+      a.products_raw = (_next_val raw_args i tok)?
+    elif tok == "--skip-extract"
+      a.skip_extract = true
+    elif tok == "--downloader"
+      dl = (_next_val raw_args i tok)?
+      if dl != "auto" and dl != "browser" and dl != "aria2c" and dl != "curl"
+        return Err "Invalid --downloader '$dl' (choose auto, browser, aria2c, curl)"
+      a.downloader = dl
+    elif tok == "--google-password"
+      a.google_password = (_next_val raw_args i tok)?
+    elif tok == "--restic"
+      a.restic = true
+    elif tok == "--no-restic"
+      a.restic = false
+    elif tok == "--restic-repo"
+      a.restic_repo = (_next_val raw_args i tok)?
+    elif tok == "--restic-password-file"
+      a.restic_password_file = (_next_val raw_args i tok)?
+    elif tok == "--b2-bucket"
+      a.b2_bucket = (_next_val raw_args i tok)?
+    elif tok == "--b2-prefix"
+      a.b2_prefix = (_next_val raw_args i tok)?
+    elif tok == "--b2-key-id"
+      a.b2_key_id = (_next_val raw_args i tok)?
+    elif tok == "--b2-key"
+      a.b2_key = (_next_val raw_args i tok)?
+    elif tok == "--verify-restic"
+      a.verify_restic = true
+    elif tok == "--no-verify-restic"
+      a.verify_restic = false
+    elif tok == "--restic-check-subset"
+      a.restic_check_subset = (_next_val raw_args i tok)?
+    elif tok == "--restic-full-check"
+      a.restic_full_check = true
+    elif tok == "--restic-sample-count"
+      a.restic_sample_count = (_next_i64 raw_args i tok)?
+    elif tok == "--restic-sample-max-mib"
+      a.restic_sample_max_mib = (_next_i64 raw_args i tok)?
+    elif tok == "--rclone-remote"
+      a.rclone_remote = (_next_val raw_args i tok)?
+    elif tok == "--rclone-sync"
+      a.rclone_sync = true
+    elif tok == "--force-login"
+      a.force_login = true
+    elif tok == "--force"
+      a.force = true
+    elif tok == "--show"
+      a.show = true
+    elif tok == "--repo"
+      a.repo_override = (_next_val raw_args i tok)?
+    elif tok == "--path"
+      v = (_next_val raw_args i tok)?
+      if a.cmd == "mount"
+        a.snapshot_path = v
+      else
+        a.filter_path = v
+    elif tok == "--latest"
+      a.latest = (_next_i64 raw_args i tok)?
+    elif tok == "--all"
+      a.show_all = true
+    elif tok == "--json"
+      a.as_json = true
+    elif tok == "--keep-last"
+      a.keep_last = (_next_i64 raw_args i tok)?
+    elif tok == "--dry-run"
+      a.dry_run = true
+    elif tok == "--yes"
+      a.yes = true
+    elif tok == "--mountpoint"
+      a.mountpoint = (_next_val raw_args i tok)?
+    elif tok == "--open"
+      a.open_fm = true
+    elif tok == "--no-open"
+      a.open_fm = false
+    elif tok == "--bind-address"
+      a.bind_address = (_next_val raw_args i tok)?
+    elif tok == "--backrest-config"
+      a.backrest_config = (_next_val raw_args i tok)?
+    elif tok == "--backrest-data"
+      a.backrest_data = (_next_val raw_args i tok)?
+    elif tok == "--docker-image"
+      a.docker_image = (_next_val raw_args i tok)?
+    elif tok == "--docker-name"
+      a.docker_name = (_next_val raw_args i tok)?
+    elif tok == "--open-browser"
+      a.open_browser = true
+    elif tok == "--no-open-browser"
+      a.open_browser = false
+    elif tok == "--index-snapshots"
+      a.index_snapshots = true
+    elif tok == "--no-index-snapshots"
+      a.index_snapshots = false
+    elif tok == "--sync"
+      a.sync_flag = true
+    elif tok.starts_with "-"
+      return Err "Unknown option: $tok"
+    else
+      a.positionals.push tok
+    i += 1
+  if a.cmd == "mount" and (not a.positionals.is_empty)
+    a.snapshot_arg = a.positionals[0]
+  Ok a
+
+## ── Preferences Resolution & Config Persistence ─────────────────────────────
+
+def _prompt_existing_path label:String -> Result[path.Path, String]
+  if (libc.isatty 0) == 0
+    return Err "$label is required"
+  while true
+    engine_util.out_write "$label: "
+    match engine_util.read_stdin_line
+      None -> return Err "INTERRUPTED"
+      Some(raw) ->
+        s = raw.trim
+        if s.is_empty
+          engine_util.out_println "A value is required."
+          continue
+        p = config.expand_tilde s
+        if not p.exists
+          engine_util.out_println "Path does not exist: ${p.str}"
+          continue
+        return Ok p
+  Err "$label is required"
+
+def _usable_cfg_path raw:String -> Option[path.Path]
+  if raw.trim.is_empty
+    return None
+  p = config.expand_tilde raw
+  if p.exists
+    return Some p
+  None
+
+def resolve_preferences inout a:CliArgs need_creds:bool need_browser:bool need_raw:bool need_merged:bool need_products:bool need_restic:bool save:bool -> Result[(), String]
+  mut cfg = config.load_takeout_config
+  mut raw_cfg_doc = json.parse "{}"
+  if config.config_file.is_file
+    raw_cfg_doc = json.parse (config.config_file.read ?? "{}")
+  mut changed = false
+
+  if a.token.trim.is_empty
+    if not cfg.token.trim.is_empty
+      a.token = (config.expand_tilde cfg.token).str
+    else
+      a.token = config.default_token_file.str
+  else
+    a.token = (config.expand_tilde a.token).str
+
+  if need_creds
+    mut cred_opt: Option[path.Path] = None
+    if not a.credentials.trim.is_empty
+      cred_opt = Some (config.expand_tilde a.credentials)
+    elif let Some(p) = _usable_cfg_path cfg.credentials
+      cred_opt = Some p
+    else
+      cred_opt = (engine_util.discover_credentials_cli)?
+    if cred_opt.is_none
+      engine_util.explain_missing_credentials
+      cred_opt = Some ((_prompt_existing_path "Path to downloaded client_secret_*.json file")?)
+    cp = cred_opt.unwrap
+    a.credentials = cp.str
+    cfg.credentials = cp.str
+    changed = true
+  elif a.credentials.trim.is_empty and (not cfg.credentials.trim.is_empty)
+    a.credentials = (config.expand_tilde cfg.credentials).str
+
+  if need_browser
+    mut br_opt: Option[path.Path] = None
+    if not a.browser.trim.is_empty
+      br_opt = Some (config.expand_tilde a.browser)
+    elif let Some(p) = _usable_cfg_path cfg.browser
+      br_opt = Some p
+    else
+      br_opt = engine_util.find_browser_cli
+    if br_opt.is_none
+      br_opt = Some ((_prompt_existing_path "Browser executable path")?)
+    bp = br_opt.unwrap
+    a.browser = bp.str
+    cfg.browser = bp.str
+    changed = true
+    if a.profile.trim.is_empty
+      if not cfg.profile.trim.is_empty
+        a.profile = (config.expand_tilde cfg.profile).str
+      else
+        a.profile = config.default_profile_dir.str
+    else
+      a.profile = (config.expand_tilde a.profile).str
+    cfg.profile = a.profile
+    changed = true
+
+  if need_raw
+    if a.raw.trim.is_empty
+      if not cfg.raw.trim.is_empty
+        a.raw = cfg.resolved_raw_path.str
+      else
+        a.raw = "data/raw"
+    else
+      a.raw = (config.expand_tilde a.raw).str
+    cfg.raw = a.raw
+    changed = true
+
+  if need_merged
+    if a.merged.trim.is_empty
+      if not cfg.merged.trim.is_empty
+        a.merged = cfg.resolved_merged_path.str
+      else
+        a.merged = "data/merged"
+    else
+      a.merged = (config.expand_tilde a.merged).str
+    cfg.merged = a.merged
+    changed = true
+
+  if need_products
+    if not a.products_raw.trim.is_empty
+      a.products = (engine_util.parse_takeout_products_str a.products_raw)?
+    else
+      mut base_prods = cfg.products
+      if base_prods.is_empty
+        base_prods = engine_util.default_takeout_products
+      parsed_prods = (engine_util.parse_takeout_products_list base_prods)?
+      pv = (raw_cfg_doc.get "products_version").as_i64 ?? 0
+      if parsed_prods.length == 1 and parsed_prods[0] == "Google Photos" and pv != engine_util.TAKEOUT_PRODUCTS_CONFIG_VERSION
+        a.products = engine_util.default_takeout_products
+      else
+        a.products = parsed_prods
+    cfg.products = a.products
+    changed = true
+
+  if need_restic
+    explicit_bucket = not a.b2_bucket.trim.is_empty
+    if a.restic_repo.trim.is_empty and (not explicit_bucket)
+      env_repo = env.get_env_or "RESTIC_REPOSITORY" ""
+      if not env_repo.trim.is_empty
+        a.restic_repo = env_repo.trim
+      elif not cfg.restic_repo.trim.is_empty
+        a.restic_repo = cfg.restic_repo.trim
+    if a.restic_password_file.trim.is_empty
+      env_pw = env.get_env_or "RESTIC_PASSWORD_FILE" ""
+      if not env_pw.trim.is_empty
+        a.restic_password_file = env_pw.trim
+      elif not cfg.restic_password_file.trim.is_empty
+        a.restic_password_file = (config.expand_tilde cfg.restic_password_file).str
+    if not explicit_bucket
+      a.b2_bucket = cfg.b2_bucket.trim
+    if a.b2_prefix.trim.is_empty
+      a.b2_prefix = if cfg.b2_prefix.trim.is_empty then "autotakeout-restic" else cfg.b2_prefix.trim
+    cfg.b2_prefix = a.b2_prefix
+    changed = true
+
+  if changed and save
+    (cfg.save)?
+    engine_util.out_println "preferences: ${config.config_file.str}"
+  Ok ()
+
+def _to_restic_opts a:CliArgs -> engine_restic.ResticOpts
+  engine_restic.ResticOpts
+    restic_repo: a.restic_repo
+    restic_password_file: a.restic_password_file
+    b2_bucket: a.b2_bucket
+    b2_prefix: a.b2_prefix
+    b2_key_id: a.b2_key_id
+    b2_key: a.b2_key
+    verify_restic: a.verify_restic
+    restic_check_subset: a.restic_check_subset
+    restic_full_check: a.restic_full_check
+    restic_sample_count: a.restic_sample_count
+    restic_sample_max_mib: a.restic_sample_max_mib
+
+## ── Pending Export Marker (`pending-export.json`) ───────────────────────────
+
+def clear_pending_takeout_export -> ()
+  p = config.pending_export_file
+  if p.exists
+    _ = p.remove
+
+def write_pending_takeout_export products:Array[String] -> ()
+  mut p_items: Array[String] = []
+  for pr in products
+    p_items.push (json.quote pr)
+  ts = config.now_unix_secs
+  body = json.obj [
+    "\"products\":${json.arr p_items}",
+    json.kv "requested_at" engine_util.now_iso8601_local,
+    json.kv_int "requested_at_unix" ts
+  ]
+  pretty = "${(json.parse body).to_string_pretty}\n"
+  _ = config.write_private_json config.pending_export_file pretty
+
+def _same_products a:Array[String] b:Array[String] -> bool
+  if a.length != b.length
+    return false
+  mut i: i64 = 0
+  while i < a.length
+    if a[i] != b[i]
+      return false
+    i += 1
+  true
+
+def pending_takeout_export_active products:Array[String] -> bool
+  pf = config.pending_export_file
+  if not pf.is_file
+    return false
+  raw = pf.read ?? ""
+  doc = json.parse raw
+  if not doc.is_object
+    return false
+  mut req_ts: i64 = 0
+  if let Some(rf) = (doc.get "requested_at_unix").as_f64
+    req_ts = rf as i64
+  elif let Some(ri) = (doc.get "requested_at_unix").as_i64
+    req_ts = ri
+  if req_ts <= 0
+    return false
+  mut raw_p: Array[String] = []
+  if let Some(arr) = (doc.get "products").as_array
+    for item in arr
+      if let Some(s) = item.as_str
+        raw_p.push s
+  elif (doc.get "product").is_string
+    raw_p.push ((doc.get "product").str_or "")
+  match engine_util.parse_takeout_products_list raw_p
+    Err(_) -> return false
+    Ok(pending) ->
+      if not (_same_products pending products)
+        return false
+  age = config.now_unix_secs - req_ts
+  if age <= engine_util.PENDING_EXPORT_MAX_AGE_SECONDS
+    return true
+  clear_pending_takeout_export
+  false
+
+## ── Guided Workflow & Automatic Retries ─────────────────────────────────────
+
+def _browser_opt raw:String -> Option[path.Path]
+  if raw.trim.is_empty
+    return None
+  Some (path.new raw)
+
+def _extract_urls items:Array[engine_gmail.LinkItem] -> Array[String]
+  mut out: Array[String] = []
+  for item in items
+    out.push item.url
+  out
+
+def _urls_equal a:Array[String] b:Array[String] -> bool
+  if a.length != b.length
+    return false
+  mut i: i64 = 0
+  while i < a.length
+    if a[i] != b[i]
+      return false
+    i += 1
+  true
+
+def guided a:CliArgs -> Result[(), String]
+  engine_util.out_println "state: ${config.state_dir.str}"
+  engine_util.out_println "takeout products: ${engine_util.takeout_products_text a.products}"
+  engine_util.out_println "raw archives: ${a.raw}"
+  engine_util.out_println "merged output: ${a.merged}"
+  engine_util.out_println ""
+
+  ropts = _to_restic_opts a
+  mut restic_plan_opt: Option[engine_restic.ResticPlan] = None
+  if a.restic
+    engine_util.emit_gui_event "phase" [
+      json.kv "phase" "b2",
+      json.kv "detail" "Checking Backblaze B2 and restic"
+    ]
+    engine_util.out_println "0. Checking Backblaze B2 and restic."
+    rp = (engine_restic.setup_restic ropts true true false)?
+    restic_plan_opt = Some rp
+    engine_util.out_println ""
+
+  engine_util.emit_gui_event "phase" [
+    json.kv "phase" "gmail",
+    json.kv "detail" "Checking Gmail OAuth"
+  ]
+  engine_util.out_println "1. Checking Gmail OAuth."
+  mut svc = (engine_gmail.gmail_service (path.new a.credentials) (path.new a.token))?
+
+  engine_util.emit_gui_event "phase" [
+    json.kv "phase" "browser",
+    json.kv "detail" "Checking browser login"
+  ]
+  engine_util.out_println "2. Checking browser login."
+  profile_p = path.new a.profile
+  browser_opt = _browser_opt a.browser
+  if a.force_login or (not (engine_browser.browser_profile_ready profile_p))
+    engine_util.out_println "Opening browser. Log into Google, then press Enter here."
+    (engine_browser.browser_login profile_p browser_opt)?
+  else
+    engine_util.out_println "Browser profile looks logged in."
+
+  engine_util.emit_gui_event "phase" [
+    json.kv "phase" "checking_email",
+    json.kv "detail" "Looking for Takeout email"
+  ]
+  engine_util.out_println "3. Looking for Takeout email."
+  mut after_ms: i64 = 0
+  mut found_opt: Option[engine_gmail.TakeoutEmail] = None
+
+  if a.new_export
+    after_ms = config.now_unix_secs * 1000
+    clear_pending_takeout_export
+    engine_util.out_println "--new-export set; ignoring any earlier Takeout email and creating a fresh export."
+    if a.create_export
+      engine_util.out_println "Creating a Takeout export for ${engine_util.takeout_products_text a.products} automatically."
+      (engine_browser.create_takeout_export profile_p browser_opt a.products)?
+    else
+      engine_util.out_println "Opening Takeout for manual export creation."
+      (engine_browser.open_takeout profile_p browser_opt a.products "")?
+    write_pending_takeout_export a.products
+  else
+    mut gmail_uncertain = false
+    match engine_gmail.find_takeout_links_from_service svc a.query a.max_emails 0
+      Ok(opt) -> found_opt = opt
+      Err(e) ->
+        if not (engine_gmail.is_retryable_gmail_error e)
+          return Err e
+        engine_util.out_println "Takeout download email check failed; will not create a new export yet: ${engine_gmail.format_gmail_error e}"
+        gmail_uncertain = true
+
+    if found_opt.is_none
+      engine_util.out_println "No ready Takeout email found."
+      if a.create_export
+        mut req_opt: Option[engine_gmail.TakeoutRequestEmail] = None
+        mut req_uncertain = false
+        match engine_gmail.find_takeout_request_from_service svc engine_util.TAKEOUT_REQUEST_QUERY a.max_emails
+          Ok(ro) -> req_opt = ro
+          Err(e) ->
+            if not (engine_gmail.is_retryable_gmail_error e)
+              return Err e
+            engine_util.out_println "Takeout request confirmation email check failed; will not create a new export yet: ${engine_gmail.format_gmail_error e}"
+            req_uncertain = true
+
+        if let Some(req_em) = req_opt
+          engine_util.out_println "Found a recent Takeout request confirmation email; waiting instead of creating another export."
+          engine_gmail.print_takeout_request req_em
+        elif gmail_uncertain or req_uncertain
+          engine_util.out_println "Gmail state is uncertain; waiting instead of creating another export."
+        elif pending_takeout_export_active a.products
+          engine_util.out_println "Local pending export marker is active; waiting on Gmail instead of creating another export."
+        else
+          engine_util.out_println "Creating a Takeout export for ${engine_util.takeout_products_text a.products} automatically."
+          (engine_browser.create_takeout_export profile_p browser_opt a.products)?
+          write_pending_takeout_export a.products
+      else
+        engine_util.out_println "Opening Takeout for manual export creation."
+        (engine_browser.open_takeout profile_p browser_opt a.products "")?
+        write_pending_takeout_export a.products
+
+  mut found = if let Some(em) = found_opt
+    em
+  else
+    engine_util.emit_gui_event "phase" [
+      json.kv "phase" "waiting_email",
+      json.kv "detail" "Waiting for Takeout download email from Google"
+    ]
+    (engine_gmail.wait_for_takeout_links svc a.query a.max_emails a.poll a.timeout after_ms)?
+
+  clear_pending_takeout_export
+  (engine_gmail.save_links found)?
+  engine_gmail.print_links found false
+  engine_util.emit_gui_event "email_ready" [
+    json.kv "message_id" found.id,
+    json.kv "subject" found.subject,
+    json.kv_int "link_count" found.links.length
+  ]
+
+  engine_util.emit_gui_event "phase" [
+    json.kv "phase" "resolving",
+    json.kv "detail" "Resolving archive download links"
+  ]
+  orig_urls = _extract_urls found.links
+  archive_links = (engine_browser.resolve_archive_download_links orig_urls profile_p browser_opt)?
+  if not (_urls_equal archive_links orig_urls)
+    mut resolved_items: Array[engine_gmail.LinkItem] = []
+    for u in archive_links
+      resolved_items.push engine_gmail.LinkItem { url: u, text: "resolved archive download" }
+    found.links = resolved_items
+    (engine_gmail.save_links found)?
+
+  raw_p = path.new a.raw
+  merged_p = path.new a.merged
+  (engine_extract.prepare_raw_directory raw_p archive_links a.force)?
+
+  engine_util.emit_gui_event "phase" [
+    json.kv "phase" "downloading",
+    json.kv "detail" "Downloading ${archive_links.length} archive(s)",
+    json.kv_int "total" archive_links.length
+  ]
+  engine_util.out_println "4. Downloading archives."
+  if a.skip_extract
+    mut no_pipe: Option[engine_extract.ExtractionPipeline] = None
+    (engine_browser.download archive_links raw_p profile_p browser_opt a.downloader a.google_password no_pipe)?
+    engine_util.out_println "5. Skipping extract."
+  else
+    engine_util.out_println "5. Extracting and merging archives while downloads continue."
+    mut pipe = engine_extract.new_extraction_pipeline raw_p merged_p archive_links.length
+    (pipe.start)?
+    mut pipe_opt: Option[engine_extract.ExtractionPipeline] = Some pipe
+    dl_res = engine_browser.download archive_links raw_p profile_p browser_opt a.downloader a.google_password pipe_opt
+    if let Err(e) = dl_res
+      return Err e
+    if let Some(p_done) = pipe_opt
+      mut pp = p_done
+      (pp.finish)?
+
+  if a.restic
+    engine_util.emit_gui_event "phase" [
+      json.kv "phase" "backup",
+      json.kv "detail" "Running restic backup and verification"
+    ]
+    engine_util.out_println "6. Running restic backup."
+    if a.skip_extract and (not merged_p.exists)
+      engine_util.out_println "Skipping restic backup because --skip-extract left no merged output to back up."
+    elif let Some(plan) = restic_plan_opt
+      (engine_restic.run_backup_flow ropts plan [merged_p])?
+
+  if not a.rclone_remote.trim.is_empty
+    engine_util.emit_gui_event "phase" [
+      json.kv "phase" "backup",
+      json.kv "detail" "Running rclone backup"
+    ]
+    engine_util.out_println "6. Running rclone backup."
+    rc_op = if a.rclone_sync then "sync" else "copy"
+    rc = (engine_util.run_cmd_inherit "rclone" [rc_op, merged_p.str, a.rclone_remote.trim, "--progress"])?
+    if rc != 0
+      return Err "rclone $rc_op failed with exit code $rc"
+
+  engine_util.emit_gui_event "phase" [
+    json.kv "phase" "complete",
+    json.kv "detail" "Takeout export and backup complete"
+  ]
+  Ok ()
+
+def guided_with_retries a:CliArgs -> Result[(), String]
+  delays = engine_util.guided_retry_delays
+  mut attempt: i64 = 0
+  while attempt <= delays.length
+    match guided a
+      Ok(_) -> return Ok ()
+      Err(e) ->
+        if e == "INTERRUPTED"
+          return Err "INTERRUPTED"
+        if attempt >= delays.length
+          engine_util.out_println "Giving up after ${attempt + 1} tries."
+          return Err e
+        delay = delays[attempt]
+        at_str = engine_util.format_hhmm_local (config.now_unix_secs + delay)
+        engine_util.out_println "This try failed: $e"
+        engine_util.out_println "Trying again at $at_str (${attempt + 1}/${delays.length} retries); Stop Run cancels."
+        engine_util.emit_gui_event "phase" [
+          json.kv "phase" "retry_wait",
+          json.kv "detail" "Something went wrong ($e). Autotakeout tries again by itself at $at_str."
+        ]
+        _ = libc.sleep_ms (delay * 1000)
+        engine_util.emit_gui_event "phase" [
+          json.kv "phase" "starting",
+          json.kv "detail" "Trying again"
+        ]
+    attempt += 1
+  Ok ()
+
+## ── Top-Level CLI Dispatch ──────────────────────────────────────────────────
+
+def run_cli raw_args:Array[String] -> i64
+  engine_util.init_sigusr1_wake
+  _ = config.state_dir.mkdir_p
+
+  mut a = match parse_cli_args raw_args
+    Ok(parsed) -> parsed
+    Err(e) ->
+      engine_util.err_println "autotakeout: $e"
+      return 2
+
+  if a.help_requested
+    engine_util.out_println cli_usage_text
+    return 0
+
+  res: Result[(), String] = match a.cmd
+    "" ->
+      if let Err(e) = resolve_preferences a true true true true true a.restic true
+        Err e
+      else
+        guided_with_retries a
+    "login" ->
+      has_cred = not a.credentials.trim.is_empty
+      if let Err(e) = resolve_preferences a has_cred true false false false false true
+        Err e
+      else
+        mut ok_res: Result[(), String] = Ok ()
+        if not a.credentials.trim.is_empty
+          match engine_gmail.gmail_service (path.new a.credentials) config.default_token_file
+            Ok(_) -> _ = 0
+            Err(e) -> ok_res = Err e
+        if ok_res.is_ok
+          ok_res = engine_browser.browser_login (path.new a.profile) (_browser_opt a.browser)
+        ok_res
+    "links" ->
+      if let Err(e) = resolve_preferences a true false false false false false false
+        Err e
+      else
+        match engine_gmail.find_takeout_links (path.new a.credentials) (path.new a.token) a.query a.max_emails
+          Err(e) -> Err e
+          Ok(found) ->
+            if let Err(e) = engine_gmail.save_links found
+              Err e
+            else
+              engine_gmail.print_links found a.show
+              Ok ()
+    "download" ->
+      if let Err(e) = resolve_preferences a false true true false false false false
+        Err e
+      else
+        match engine_gmail.load_links
+          Err(e) -> Err e
+          Ok(cached) ->
+            prof_p = path.new a.profile
+            br_opt = _browser_opt a.browser
+            match engine_browser.resolve_archive_download_links cached prof_p br_opt
+              Err(e) -> Err e
+              Ok(archive_links) ->
+                raw_p = path.new a.raw
+                if let Err(e) = engine_extract.prepare_raw_directory raw_p archive_links a.force
+                  Err e
+                else
+                  mut no_pipe: Option[engine_extract.ExtractionPipeline] = None
+                  engine_browser.download archive_links raw_p prof_p br_opt a.downloader a.google_password no_pipe
+    "extract" ->
+      if let Err(e) = resolve_preferences a false false true true false false false
+        Err e
+      else
+        engine_extract.extract_all (path.new a.raw) (path.new a.merged)
+    "run" ->
+      if let Err(e) = resolve_preferences a true true true true true a.restic true
+        Err e
+      else
+        ropts = _to_restic_opts a
+        mut plan_opt: Option[engine_restic.ResticPlan] = None
+        mut step_err = ""
+        if a.restic
+          match engine_restic.setup_restic ropts true true false
+            Ok(p) -> plan_opt = Some p
+            Err(e) -> step_err = e
+        if not step_err.is_empty
+          Err step_err
+        else
+          match engine_gmail.find_takeout_links (path.new a.credentials) (path.new a.token) a.query a.max_emails
+            Err(e) -> Err e
+            Ok(found) ->
+              _ = engine_gmail.save_links found
+              engine_gmail.print_links found false
+              prof_p = path.new a.profile
+              br_opt = _browser_opt a.browser
+              match engine_browser.resolve_archive_download_links (_extract_urls found.links) prof_p br_opt
+                Err(e) -> Err e
+                Ok(archive_links) ->
+                  raw_p = path.new a.raw
+                  merged_p = path.new a.merged
+                  if let Err(e) = engine_extract.prepare_raw_directory raw_p archive_links a.force
+                    Err e
+                  else
+                    mut dl_err = ""
+                    if not a.skip_extract
+                      mut pipe = engine_extract.new_extraction_pipeline raw_p merged_p archive_links.length
+                      if let Err(e) = pipe.start
+                        dl_err = e
+                      else
+                        mut pipe_opt: Option[engine_extract.ExtractionPipeline] = Some pipe
+                        if let Err(e) = engine_browser.download archive_links raw_p prof_p br_opt a.downloader a.google_password pipe_opt
+                          dl_err = e
+                        elif let Some(p_done) = pipe_opt
+                          mut pp = p_done
+                          if let Err(e) = pp.finish
+                            dl_err = e
+                    else
+                      mut no_pipe: Option[engine_extract.ExtractionPipeline] = None
+                      if let Err(e) = engine_browser.download archive_links raw_p prof_p br_opt a.downloader a.google_password no_pipe
+                        dl_err = e
+                    if not dl_err.is_empty
+                      Err dl_err
+                    elif a.restic
+                      if a.skip_extract and (not merged_p.exists)
+                        engine_util.out_println "Skipping restic backup because --skip-extract left no merged output to back up."
+                        Ok ()
+                      elif let Some(plan) = plan_opt
+                        engine_restic.run_backup_flow ropts plan [merged_p]
+                      else
+                        Ok ()
+                    else
+                      Ok ()
+    "backup" ->
+      if let Err(e) = resolve_preferences a false false false true false true true
+        Err e
+      else
+        ropts = _to_restic_opts a
+        match engine_restic.setup_restic ropts true true false
+          Err(e) -> Err e
+          Ok(plan) -> engine_restic.run_backup_flow ropts plan [path.new a.merged]
+    "restic" ->
+      repo = if not a.repo_override.trim.is_empty then a.repo_override.trim else (env.get_env_or "RESTIC_REPOSITORY" "").trim
+      if repo.is_empty
+        Err "--repo or RESTIC_REPOSITORY is required"
+      elif a.positionals.is_empty
+        Err "At least one backup path is required"
+      else
+        mut rargs = ["-r", repo, "backup"]
+        for p in a.positionals
+          rargs.push p
+        match engine_util.run_cmd_inherit "restic" rargs
+          Err(e) -> Err e
+          Ok(code) -> if code == 0 then Ok () else Err "restic backup failed with exit code $code"
+    "snapshots" ->
+      if let Err(e) = resolve_preferences a false false false false false true false
+        Err e
+      else
+        engine_restic.list_restic_snapshots (_to_restic_opts a) a.filter_path a.show_all a.latest a.as_json
+    "prune" ->
+      if let Err(e) = resolve_preferences a false false false false false true false
+        Err e
+      else
+        engine_restic.prune_restic_snapshots (_to_restic_opts a) a.filter_path a.keep_last a.show_all a.dry_run a.yes
+    "verify" ->
+      if let Err(e) = resolve_preferences a false false true true false true false
+        Err e
+      else
+        ropts = _to_restic_opts a
+        raw_p = path.new a.raw
+        merged_p = path.new a.merged
+        marker_p = engine_util.first_existing_path [merged_p.join engine_util.RESTIC_RESTORE_MARKER, raw_p.join engine_util.RESTIC_RESTORE_MARKER] (merged_p.join engine_util.RESTIC_RESTORE_MARKER)
+        manifest_p = engine_util.first_existing_path [merged_p.join engine_util.RESTIC_VALIDATION_MANIFEST, raw_p.join engine_util.RESTIC_VALIDATION_MANIFEST] (merged_p.join engine_util.RESTIC_VALIDATION_MANIFEST)
+        match engine_restic.setup_restic ropts false false false
+          Err(e) -> Err e
+          Ok(plan) -> engine_restic.verify_restic_backup plan (Some marker_p) (Some manifest_p) a.restic_check_subset a.restic_full_check
+    "mount" ->
+      if let Err(e) = resolve_preferences a false false false true false true false
+        Err e
+      else
+        mut sp_opt: Option[path.Path] = None
+        if not a.snapshot_path.trim.is_empty
+          sp_opt = Some (path.new a.snapshot_path)
+        engine_restic.mount_restic_snapshot (_to_restic_opts a) a.snapshot_arg (path.new a.merged) sp_opt (path.new a.mountpoint) a.open_fm
+    "backrest" ->
+      if let Err(e) = resolve_preferences a false false false true false true false
+        Err e
+      else
+        engine_restic.start_backrest (_to_restic_opts a) (path.new a.merged) a.bind_address a.backrest_config a.backrest_data a.docker_image a.docker_name a.open_browser a.index_snapshots
+    "rclone" ->
+      if a.positionals.length < 2
+        Err "rclone requires <source> <remote>"
+      else
+        op = if a.sync_flag then "sync" else "copy"
+        match engine_util.run_cmd_inherit "rclone" [op, a.positionals[0], a.positionals[1], "--progress"]
+          Err(e) -> Err e
+          Ok(code) -> if code == 0 then Ok () else Err "rclone $op failed with exit code $code"
+    _ ->
+      Err "Unknown subcommand: ${a.cmd}"
+
+  match res
+    Ok(_) -> 0
+    Err(e) ->
+      if e == "INTERRUPTED"
+        return 130
+      engine_util.err_println "autotakeout: $e"
+      1
+
+test "engine_cli_arg_parsing_all_subcommands"
+  a1 = (parse_cli_args ["--poll", "120", "--timeout", "0", "--downloader", "browser", "--products", "photos,drive", "--no-create-export", "--new-export", "--force-login", "--force", "--skip-extract", "--no-restic"]).unwrap
+  assert_eq a1.cmd ""
+  assert_eq a1.poll 120
+  assert_eq a1.downloader "browser"
+  assert_eq a1.products_raw "photos,drive"
+  assert (not a1.create_export)
+  assert a1.new_export
+  assert a1.force_login
+  assert a1.force
+  assert a1.skip_extract
+  assert (not a1.restic)
+
+  a2 = (parse_cli_args ["snapshots", "--json", "--all", "--latest", "5"]).unwrap
+  assert_eq a2.cmd "snapshots"
+  assert a2.as_json
+  assert a2.show_all
+  assert_eq a2.latest 5
+
+  a3 = (parse_cli_args ["prune", "--keep-last", "2", "--dry-run", "--yes"]).unwrap
+  assert_eq a3.cmd "prune"
+  assert_eq a3.keep_last 2
+  assert a3.dry_run
+  assert a3.yes
+
+  a4 = (parse_cli_args ["mount", "abcd1234", "--no-open", "--path", "/data/merged"]).unwrap
+  assert_eq a4.cmd "mount"
+  assert_eq a4.snapshot_arg "abcd1234"
+  assert (not a4.open_fm)
+  assert_eq a4.snapshot_path "/data/merged"
+
+  a5 = (parse_cli_args ["verify", "--restic-full-check", "--restic-check-subset", "5%"]).unwrap
+  assert_eq a5.cmd "verify"
+  assert a5.restic_full_check
+  assert_eq a5.restic_check_subset "5%"
+
+  a6 = (parse_cli_args ["backup", "--verify-restic", "--restic-sample-count", "10"]).unwrap
+  assert_eq a6.cmd "backup"
+  assert a6.verify_restic
+  assert_eq a6.restic_sample_count 10

@@ -1,0 +1,1421 @@
+## Pure-BenLang Restic backup, Backblaze B2 provisioning, validation manifest &
+## sample restore verification, FUSE snapshot mount, and Backrest Docker runner.
+import config
+import crypto
+import engine_util
+import env
+import ffi
+import fs
+import http_client
+import json
+import libc
+import net
+import path
+import process
+import string
+
+struct ResticPlan
+  repo: String
+  password_file: path.Path
+  env_pairs: Array[(String, String)]
+
+struct ResticOpts
+  restic_repo: String
+  restic_password_file: String
+  b2_bucket: String
+  b2_prefix: String
+  b2_key_id: String
+  b2_key: String
+  verify_restic: bool
+  restic_check_subset: String
+  restic_full_check: bool
+  restic_sample_count: i64
+  restic_sample_max_mib: i64
+
+struct RootSummary
+  root_path: String
+  file_count: i64
+  total_bytes: i64
+
+struct RegFileEntry
+  root: path.Path
+  file: path.Path
+  size: i64
+
+## ── Secrets & Backblaze B2 Provisioning ─────────────────────────────────────
+
+def load_secrets -> Result[json.Json, String]
+  sf = config.secrets_file
+  if not sf.exists
+    return Ok (json.parse "{}")
+  _ = libc.chmod sf.str 384
+  raw = sf.read ?? ""
+  if raw.trim.is_empty
+    return Ok (json.parse "{}")
+  doc = json.parse raw
+  if not doc.is_object
+    return Err "Invalid secrets file ${sf.str}"
+  Ok doc
+
+def save_backblaze_b2_secrets key_id:String key:String -> Result[(), String]
+  data = (load_secrets)?
+  cur = data.get "backblaze_b2"
+  cur_id = (cur.get "key_id").str_or ""
+  cur_key = (cur.get "key").str_or ""
+  if cur_id == key_id and cur_key == key
+    return Ok ()
+  (config.save_b2_credentials key_id key)?
+  engine_util.out_println "stored Backblaze B2 credentials: ${config.secrets_file.str}"
+  Ok ()
+
+def b2_env opts:ResticOpts -> Result[Array[(String, String)], String]
+  secrets_doc = (load_secrets)?
+  stored = secrets_doc.get "backblaze_b2"
+  mut key_id = opts.b2_key_id.trim
+  if key_id.is_empty
+    key_id = (env.get_env_or "B2_ACCOUNT_ID" "").trim
+  if key_id.is_empty
+    key_id = (env.get_env_or "B2_APPLICATION_KEY_ID" "").trim
+  if key_id.is_empty
+    key_id = ((stored.get "key_id").str_or "").trim
+
+  mut key = opts.b2_key.trim
+  if key.is_empty
+    key = (env.get_env_or "B2_ACCOUNT_KEY" "").trim
+  if key.is_empty
+    key = (env.get_env_or "B2_APPLICATION_KEY" "").trim
+  if key.is_empty
+    key = ((stored.get "key").str_or "").trim
+
+  if key_id.is_empty
+    key_id = ((engine_util.prompt_text "Backblaze B2 Key ID" "Enter your Backblaze B2 application key ID: " "")?).trim
+  if key.is_empty
+    key = ((engine_util.prompt_secret "Backblaze B2 Application Key" "Enter your Backblaze B2 application key:" "Backblaze application key: ")?).trim
+  if key_id.is_empty or key.is_empty
+    return Err "Backblaze B2 credentials are required for --restic"
+
+  (save_backblaze_b2_secrets key_id key)?
+
+  mut acct_info = env.get_env_or "B2_ACCOUNT_INFO" ""
+  if acct_info.is_empty
+    acct_info = (config.state_dir.join "b2-account-info.sqlite").str
+
+  Ok [
+    ("B2_ACCOUNT_ID", key_id),
+    ("B2_ACCOUNT_KEY", key),
+    ("B2_APPLICATION_KEY_ID", key_id),
+    ("B2_APPLICATION_KEY", key),
+    ("B2_ACCOUNT_INFO", acct_info)
+  ]
+
+def bucket_from_restic_repo repo:String -> Option[String]
+  if not (repo.starts_with "b2:")
+    return None
+  rest = repo[3:]
+  col = str_index_of rest ":"
+  bucket = if col >= 0 then rest[0:col] else rest
+  if bucket.is_empty
+    return None
+  Some bucket
+
+def b2_cli -> Result[String, String]
+  for nm in ["b2", "backblaze-b2", "b2v4", "b2v3"]
+    w = process.which nm
+    if not w.is_empty
+      return Ok nm
+  Err "Backblaze B2 CLI is not on PATH"
+
+def authorize_b2 env_pairs:Array[(String, String)] b2:String -> Result[(), String]
+  probe = (engine_util.run_cmd_capture b2 ["bucket", "list"] env_pairs)?
+  if probe.code == 0
+    return Ok ()
+  engine_util.out_println "Authorizing Backblaze B2 CLI."
+  rc = (engine_util.run_cmd_inherit b2 ["account", "authorize"] env_pairs)?
+  if rc != 0
+    return Err "b2 account authorize failed with exit code $rc"
+  Ok ()
+
+def ensure_b2_bucket bucket:String env_pairs:Array[(String, String)] -> Result[(), String]
+  b2 = (b2_cli)?
+  (authorize_b2 env_pairs b2)?
+  listing = (engine_util.run_cmd_capture b2 ["bucket", "list"] env_pairs)?
+  if listing.code != 0
+    return Err "b2 bucket list failed: ${listing.stderr.trim}"
+  for line in listing.stdout.string.split "\n"
+    for tok in line.trim.string.split " "
+      if tok.trim == bucket
+        engine_util.out_println "B2 bucket exists: $bucket"
+        return Ok ()
+  engine_util.out_println "Creating private B2 bucket: $bucket"
+  rc = (engine_util.run_cmd_inherit b2 ["bucket", "create", bucket, "allPrivate"] env_pairs)?
+  if rc != 0
+    return Err "b2 bucket create $bucket failed with exit code $rc"
+  Ok ()
+
+## ── Restic Core Setup & Commands ────────────────────────────────────────────
+
+def ensure_restic_password_file raw_path:String create:bool=true -> Result[path.Path, String]
+  p = if raw_path.trim.is_empty then config.default_restic_password_file else (config.expand_tilde raw_path)
+  if p.exists
+    return Ok p
+  if not create
+    return Err "Restic password file does not exist: ${p.str}"
+  tok = (engine_util.random_urlsafe_token 48)?
+  (config.write_private_json p "$tok\n")?
+  engine_util.out_println "created new restic password file: ${p.str}"
+  engine_util.out_println "Keep a separate copy of that password file; it is required for restores."
+  Ok p
+
+def restic_base_args repo:String pw_file:path.Path -> Array[String]
+  ["-r", repo, "--password-file", pw_file.str]
+
+def ensure_restic_repo repo:String pw_file:path.Path env_pairs:Array[(String, String)] -> Result[(), String]
+  mut probe_args = restic_base_args repo pw_file
+  probe_args.push "snapshots"
+  probe_args.push "--json"
+  probe = (engine_util.run_cmd_capture "restic" probe_args env_pairs)?
+  if probe.code == 0
+    engine_util.out_println "restic repo is already initialized."
+    return Ok ()
+  engine_util.out_println "Initializing restic repo."
+  mut init_args = restic_base_args repo pw_file
+  init_args.push "init"
+  rc = (engine_util.run_cmd_inherit "restic" init_args env_pairs)?
+  if rc != 0
+    return Err "restic init failed with exit code $rc"
+  Ok ()
+
+def setup_restic opts:ResticOpts initialize:bool=true save:bool=true quiet:bool=false -> Result[ResticPlan, String]
+  mut repo = opts.restic_repo.trim
+  mut bucket = (bucket_from_restic_repo repo) ?? opts.b2_bucket.trim
+  prefix = if opts.b2_prefix.trim.is_empty then "autotakeout-restic" else opts.b2_prefix.trim
+
+  if repo.is_empty
+    if bucket.is_empty
+      bucket = ((engine_util.prompt_text "Backblaze B2 Bucket" "Enter your Backblaze B2 bucket name for restic: " "")?).trim
+    if bucket.is_empty
+      return Err "--b2-bucket is required when --restic-repo is not set"
+    repo = "b2:$bucket:$prefix"
+
+  pw_file = (ensure_restic_password_file opts.restic_password_file initialize)?
+  mut env_pairs: Array[(String, String)] = []
+  if repo.starts_with "b2:"
+    env_pairs = (b2_env opts)?
+    bucket = (bucket_from_restic_repo repo) ?? bucket
+  if initialize and (not bucket.is_empty) and (repo.starts_with "b2:")
+    (ensure_b2_bucket bucket env_pairs)?
+  if initialize
+    (ensure_restic_repo repo pw_file env_pairs)?
+
+  if save
+    mut cfg = config.load_takeout_config
+    cfg.restic_repo = repo
+    cfg.restic_password_file = pw_file.str
+    if not bucket.is_empty
+      cfg.b2_bucket = bucket
+    cfg.b2_prefix = prefix
+    (cfg.save)?
+
+  if not quiet
+    engine_util.out_println "restic repo: $repo"
+    engine_util.out_println "restic password file: ${pw_file.str}"
+
+  Ok ResticPlan
+    repo
+    password_file: pw_file
+    env_pairs
+
+def run_restic_backup plan:ResticPlan paths:Array[path.Path] -> Result[(), String]
+  mut args = restic_base_args plan.repo plan.password_file
+  args.push "backup"
+  args.push "--skip-if-unchanged"
+  args.push "--ignore-inode"
+  args.push "--tag"
+  args.push "autotakeout"
+  for p in paths
+    args.push p.str
+  rc = (engine_util.run_cmd_inherit "restic" args plan.env_pairs)?
+  if rc != 0
+    return Err "restic backup failed with exit code $rc"
+  Ok ()
+
+## ── Snapshots & Prune ───────────────────────────────────────────────────────
+
+def snapshot_short_id snap:json.Json -> Result[String, String]
+  sid = (snap.get "short_id").str_or ""
+  if not sid.is_empty
+    return Ok sid
+  id = (snap.get "id").str_or ""
+  if id.length >= 8
+    return Ok id[0:8]
+  if not id.is_empty
+    return Ok id
+  Err "Snapshot has no id: ${snap.stringify}"
+
+def _sort_snapshots_by_time snaps_in:Array[json.Json] -> Array[json.Json]
+  mut xs = snaps_in
+  mut i: i64 = 1
+  while i < xs.length
+    cur = xs[i]
+    cur_t = (cur.get "time").str_or ""
+    mut j = i - 1
+    while j >= 0 and (engine_util.str_cmp ((xs[j].get "time").str_or "") cur_t) > 0
+      xs[j + 1] = xs[j]
+      j -= 1
+    xs[j + 1] = cur
+    i += 1
+  xs
+
+def restic_snapshots plan:ResticPlan path_filter:Option[path.Path] tag_opt:Option[String] latest:i64=0 -> Result[Array[json.Json], String]
+  mut args = restic_base_args plan.repo plan.password_file
+  args.push "snapshots"
+  args.push "--json"
+  if let Some(t) = tag_opt
+    if not t.is_empty
+      args.push "--tag"
+      args.push t
+  if latest > 0
+    args.push "--latest"
+    args.push "$latest"
+  if let Some(pf) = path_filter
+    args.push "--path"
+    args.push pf.str
+
+  res = (engine_util.run_cmd_capture "restic" args plan.env_pairs)?
+  if res.code != 0
+    if not res.stderr.trim.is_empty
+      engine_util.err_println res.stderr.trim
+    return Err "restic snapshots failed with exit code ${res.code}"
+  doc = json.parse res.stdout
+  if not doc.is_array
+    return Err "Unexpected restic snapshots JSON shape"
+  Ok (doc.as_array ?? [])
+
+def _pad_right s:String width:i64 -> String
+  mut out = s
+  while out.length < width
+    out += " "
+  out
+
+def format_restic_snapshots_table snaps_in:Array[json.Json] -> String
+  if snaps_in.is_empty
+    return "No restic snapshots found."
+  snaps = _sort_snapshots_by_time snaps_in
+  mut ids: Array[String] = []
+  mut times: Array[String] = []
+  mut hosts: Array[String] = []
+  mut tags_l: Array[String] = []
+  mut paths_l: Array[String] = []
+
+  mut w_id: i64 = 8
+  mut w_time: i64 = 4
+  mut w_host: i64 = 4
+  mut w_tags: i64 = 4
+
+  for s in snaps
+    sid = (snapshot_short_id s) ?? ""
+    tm = (s.get "time").str_or ""
+    hst = (s.get "hostname").str_or ""
+    mut ts: Array[String] = []
+    if let Some(ta) = (s.get "tags").as_array
+      for x in ta
+        if let Some(xs) = x.as_str
+          ts.push xs
+    t_str = ts.string.join ","
+    mut ps: Array[String] = []
+    if let Some(pa) = (s.get "paths").as_array
+      for x in pa
+        if let Some(xs) = x.as_str
+          ps.push xs
+    p_str = ps.string.join ", "
+    ids.push sid
+    times.push tm
+    hosts.push hst
+    tags_l.push t_str
+    paths_l.push p_str
+    if sid.length > w_id
+      w_id = sid.length
+    if tm.length > w_time
+      w_time = tm.length
+    if hst.length > w_host
+      w_host = hst.length
+    if t_str.length > w_tags
+      w_tags = t_str.length
+
+  mut lines: Array[String] = [
+    "${_pad_right "ID" w_id}  ${_pad_right "Time" w_time}  ${_pad_right "Host" w_host}  ${_pad_right "Tags" w_tags}  Paths"
+  ]
+  mut idx: i64 = 0
+  while idx < snaps.length
+    lines.push "${_pad_right ids[idx] w_id}  ${_pad_right times[idx] w_time}  ${_pad_right hosts[idx] w_host}  ${_pad_right tags_l[idx] w_tags}  ${paths_l[idx]}"
+    idx += 1
+  lines.string.join "\n"
+
+def list_restic_snapshots opts:ResticOpts path_filter_s:String show_all:bool latest:i64 as_json:bool -> Result[(), String]
+  plan = (setup_restic opts false false as_json)?
+  mut pf: Option[path.Path] = None
+  if not path_filter_s.trim.is_empty
+    pf = Some (engine_util.resolve_abs_path (path.new path_filter_s))
+  tag_opt = if show_all then None else (Some "autotakeout")
+  snaps = (restic_snapshots plan pf tag_opt latest)?
+  sorted_snaps = _sort_snapshots_by_time snaps
+  if as_json
+    mut items: Array[String] = []
+    for s in sorted_snaps
+      items.push s.to_string_pretty
+    raw_arr = "[${items.string.join ","}]"
+    engine_util.out_println (json.parse raw_arr).to_string_pretty
+  else
+    engine_util.out_println (format_restic_snapshots_table sorted_snaps)
+  Ok ()
+
+def prune_restic_snapshots opts:ResticOpts path_filter_s:String keep_last:i64 show_all:bool dry_run:bool yes:bool -> Result[(), String]
+  plan = (setup_restic opts false false false)?
+  tag_opt = if show_all then None else (Some "autotakeout")
+  mut pf: Option[path.Path] = None
+  if not path_filter_s.trim.is_empty
+    pf = Some (engine_util.resolve_abs_path (path.new path_filter_s))
+  snaps = (restic_snapshots plan pf tag_opt 0)?
+  if snaps.is_empty
+    engine_util.out_println "No matching restic snapshots found; nothing to prune."
+    return Ok ()
+
+  keep = if keep_last < 1 then 1 else keep_last
+  engine_util.out_println "Current snapshots (${snaps.length}):"
+  engine_util.out_println (format_restic_snapshots_table snaps)
+  forgetting = if snaps.length > keep then (snaps.length - keep) else 0
+  engine_util.out_println "\nKeeping the $keep most recent snapshot(s); $forgetting older snapshot(s) would be forgotten and their unique data pruned from the repo."
+
+  mut args = restic_base_args plan.repo plan.password_file
+  args.push "forget"
+  args.push "--group-by"
+  args.push "host"
+  args.push "--keep-last"
+  args.push "$keep"
+  if let Some(t) = tag_opt
+    args.push "--tag"
+    args.push t
+  if let Some(p) = pf
+    args.push "--path"
+    args.push p.str
+  if dry_run
+    args.push "--dry-run"
+    engine_util.out_println "Dry run: no changes will be made."
+  else
+    args.push "--prune"
+    if not yes
+      confirmed = (engine_util.prompt_yes_no "This permanently removes the older snapshots and their data from the backup. Continue?" false)?
+      if not confirmed
+        engine_util.out_println "Aborted."
+        return Ok ()
+
+  rc = (engine_util.run_cmd_inherit "restic" args plan.env_pairs)?
+  if rc != 0
+    return Err "restic forget failed with exit code $rc"
+  if not dry_run
+    engine_util.out_println "\nRemaining snapshots:"
+    rem = (restic_snapshots plan pf tag_opt 0)?
+    engine_util.out_println (format_restic_snapshots_table rem)
+  Ok ()
+
+## ── Validation Manifest & Restore Verification ──────────────────────────────
+
+def is_validation_metadata p:path.Path -> bool
+  nm = p.name
+  nm == engine_util.RAW_EXPORT_MARKER or nm == engine_util.RAW_DOWNLOADS_MARKER or nm == engine_util.MERGED_EXTRACTED_MARKER or nm == engine_util.RESTIC_RESTORE_MARKER or nm == engine_util.RESTIC_VALIDATION_MANIFEST
+
+def _walk_regular_files root:path.Path dir:path.Path inout out:Array[RegFileEntry] -> ()
+  if not dir.is_dir
+    return ()
+  for nm in engine_util.sort_strings (fs.list_dir dir.str)
+    cand = dir.join nm
+    if engine_util.is_symlink_path cand.str
+      continue
+    if cand.is_dir
+      _walk_regular_files root cand out
+    elif not (is_validation_metadata cand)
+      abs = engine_util.resolve_abs_path cand
+      st = libc.stat_info abs.str
+      if st.ok and abs.is_file
+        out.push RegFileEntry
+          root
+          file: abs
+          size: if st.size > 0 then st.size else 0
+
+def iter_regular_files roots:Array[path.Path] -> Array[RegFileEntry]
+  mut out: Array[RegFileEntry] = []
+  for r in roots
+    abs_r = engine_util.resolve_abs_path r
+    _walk_regular_files abs_r abs_r out
+  out
+
+def summarize_local_root root:path.Path -> Result[RootSummary, String]
+  abs_r = engine_util.resolve_abs_path root
+  if not abs_r.exists
+    return Err "Validation path does not exist: ${abs_r.str}"
+  entries = iter_regular_files [abs_r]
+  mut count: i64 = 0
+  mut total: i64 = 0
+  for e in entries
+    count += 1
+    total += e.size
+  Ok RootSummary
+    root_path: abs_r.str
+    file_count: count
+    total_bytes: total
+
+def write_restic_restore_marker root:path.Path -> Result[path.Path, String]
+  _ = root.mkdir_p
+  marker = root.join engine_util.RESTIC_RESTORE_MARKER
+  body = json.obj [
+    json.kv "purpose" "autotakeout restic restore verification",
+    json.kv "root" root.str,
+    json.kv_int "version" 1
+  ]
+  (engine_util.write_private_json_if_changed marker "${(json.parse body).to_string_pretty}\n")?
+  Ok marker
+
+struct SampleCand
+  sort_hash: String
+  entry: RegFileEntry
+
+def _rel_posix root_s:String full_s:String -> String
+  mut pfx = root_s
+  if not (pfx.ends_with "/")
+    pfx += "/"
+  if full_s.starts_with pfx
+    return full_s[pfx.length:]
+  full_s
+
+def write_restic_validation_manifest root:path.Path paths:Array[path.Path] sample_count:i64 sample_max_mib:i64 -> Result[path.Path, String]
+  _ = root.mkdir_p
+  mut abs_roots: Array[path.Path] = []
+  for p in paths
+    abs_roots.push (engine_util.resolve_abs_path p)
+
+  mut path_objs: Array[String] = []
+  mut total_files: i64 = 0
+  mut total_bytes: i64 = 0
+  for r in abs_roots
+    s = (summarize_local_root r)?
+    total_files += s.file_count
+    total_bytes += s.total_bytes
+    path_objs.push (json.obj [
+      json.kv_int "file_count" s.file_count,
+      json.kv "path" s.root_path,
+      json.kv_int "total_bytes" s.total_bytes
+    ])
+
+  max_bytes: i64 = if sample_max_mib <= 0 then -1 else (sample_max_mib * 1048576)
+  mut sample_objs: Array[String] = []
+  if sample_count > 0
+    mut cands: Array[SampleCand] = []
+    for e in iter_regular_files abs_roots
+      if max_bytes >= 0 and e.size > max_bytes
+        continue
+      cands.push SampleCand
+        sort_hash: crypto.sha256 e.file.str
+        entry: e
+    ## Insertion sort by sort_hash ascending
+    mut i: i64 = 1
+    while i < cands.length
+      cur = cands[i]
+      mut j = i - 1
+      while j >= 0 and (engine_util.str_cmp cands[j].sort_hash cur.sort_hash) > 0
+        cands[j + 1] = cands[j]
+        j -= 1
+      cands[j + 1] = cur
+      i += 1
+    mut k: i64 = 0
+    while k < cands.length and k < sample_count
+      e = cands[k].entry
+      h = (engine_util.sha256_file e.file.str)?
+      rel = _rel_posix e.root.str e.file.str
+      sample_objs.push (json.obj [
+        json.kv "path" e.file.str,
+        json.kv "relative_path" rel,
+        json.kv "root" e.root.str,
+        json.kv "sha256" h,
+        json.kv_int "size" e.size
+      ])
+      k += 1
+
+  max_b_json = if max_bytes < 0 then "null" else "$max_bytes"
+  manifest_str = json.obj [
+    "\"paths\":${json.arr path_objs}",
+    "\"sample_max_bytes\":$max_b_json",
+    "\"samples\":${json.arr sample_objs}",
+    json.kv_int "version" 1
+  ]
+  mpath = root.join engine_util.RESTIC_VALIDATION_MANIFEST
+  (engine_util.write_private_json_if_changed mpath "${(json.parse manifest_str).to_string_pretty}\n")?
+  engine_util.out_println "validation manifest: $total_files files, ${engine_util.format_bytes total_bytes}, ${sample_objs.length} sample(s)"
+  Ok mpath
+
+def _restic_dump_args plan:ResticPlan target:path.Path path_selector:Option[path.Path]=None -> Array[String]
+  mut args = restic_base_args plan.repo plan.password_file
+  args.push "dump"
+  args.push "--tag"
+  args.push "autotakeout"
+  if let Some(ps) = path_selector
+    args.push "--path"
+    args.push (engine_util.resolve_abs_path ps).str
+  args.push "latest"
+  args.push (engine_util.resolve_abs_path target).str
+  args
+
+def restic_dump_text plan:ResticPlan target:path.Path path_selector:Option[path.Path]=None required:bool=true -> Result[Option[String], String]
+  args = _restic_dump_args plan target path_selector
+  res = (engine_util.run_cmd_capture "restic" args plan.env_pairs)?
+  if res.code != 0
+    if required
+      if not res.stderr.trim.is_empty
+        engine_util.err_println res.stderr.trim
+      return Err "restic dump failed with exit code ${res.code}"
+    return Ok None
+  Ok (Some res.stdout)
+
+def restic_dump_sha256 plan:ResticPlan target:path.Path path_selector:Option[path.Path]=None -> Result[(String, i64), String]
+  args = _restic_dump_args plan target path_selector
+  mut cmd = process.Command.new "restic"
+  cmd.args args
+  cmd.envs plan.env_pairs
+  cmd.stdout 1
+  mut child = (cmd.spawn)?
+  mut out_fd: i64 = -1
+  if let Some(p) = child.stdout
+    out_fd = p.fd
+  if out_fd < 0
+    _ = child.kill
+    _ = child.wait
+    return Err "restic dump did not provide stdout"
+  hash_res = engine_util.sha256_fd out_fd
+  _ = libc.close out_fd
+  child.stdout = None
+  st = (child.wait)?
+  code = st.code ?? -1
+  if code != 0
+    return Err "restic dump failed with exit code $code"
+  hash_res
+
+def _compare_summary label:String path_s:String exp_files:i64 exp_bytes:i64 act:RootSummary -> Result[(), String]
+  mut errs: Array[String] = []
+  if act.file_count != exp_files
+    errs.push "file_count: ${act.file_count} != $exp_files"
+  if act.total_bytes != exp_bytes
+    errs.push "total_bytes: ${act.total_bytes} != $exp_bytes"
+  if not errs.is_empty
+    return Err "$label summary mismatch for $path_s: ${errs.string.join ", "}"
+  Ok ()
+
+def summarize_restic_root plan:ResticPlan root:path.Path -> Result[RootSummary, String]
+  abs_r = engine_util.resolve_abs_path root
+  mut args = restic_base_args plan.repo plan.password_file
+  args.push "ls"
+  args.push "latest"
+  args.push "--tag"
+  args.push "autotakeout"
+  args.push "--path"
+  args.push abs_r.str
+  args.push "--recursive"
+  args.push "--json"
+  args.push abs_r.str
+  res = (engine_util.run_cmd_capture "restic" args plan.env_pairs)?
+  if res.code != 0
+    return Err "restic ls failed with exit code ${res.code}: ${res.stderr.trim}"
+  mut count: i64 = 0
+  mut total: i64 = 0
+  for line in res.stdout.string.split "\n"
+    t = line.trim
+    if t.is_empty
+      continue
+    item = json.parse t
+    if (item.get "message_type").str_or "" != "node" or (item.get "type").str_or "" != "file"
+      continue
+    p = path.new ((item.get "path").str_or "")
+    if is_validation_metadata p
+      continue
+    count += 1
+    total += (item.get "size").as_i64 ?? 0
+  Ok RootSummary
+    root_path: abs_r.str
+    file_count: count
+    total_bytes: total
+
+def verify_restic_backup plan:ResticPlan marker_opt:Option[path.Path]=None manifest_opt:Option[path.Path]=None subset:String="1%" full:bool=false -> Result[(), String]
+  mut verified_marker = false
+  if let Some(mp) = marker_opt
+    if mp.exists
+      expected = mp.read ?? ""
+      abs_m = engine_util.resolve_abs_path mp
+      restored_opt = (restic_dump_text plan abs_m (Some abs_m.parent) true)?
+      restored = restored_opt ?? ""
+      if restored != expected
+        return Err "Restic restore marker mismatch for ${abs_m.str}"
+      engine_util.out_println "restic marker restore verified: ${abs_m.str}"
+      verified_marker = true
+  if not verified_marker
+    engine_util.out_println "No restore marker found; skipping marker dump verification."
+
+  mut manifest_doc_opt: Option[json.Json] = None
+  if let Some(mf) = manifest_opt
+    abs_mf = engine_util.resolve_abs_path mf
+    local_exists = abs_mf.exists
+    local_txt = if local_exists then (abs_mf.read ?? "") else ""
+    if let Some(restored) = (restic_dump_text plan abs_mf (Some abs_mf.parent) local_exists)?
+      if local_exists and restored != local_txt
+        return Err "Restic validation manifest mismatch for ${abs_mf.str}"
+      engine_util.out_println "restic validation manifest restore verified: ${abs_mf.str}"
+      doc = json.parse restored
+      if doc.is_object
+        manifest_doc_opt = Some doc
+
+  if let Some(manifest) = manifest_doc_opt
+    ## 1. Verify restic snapshot counts & sizes
+    if let Some(parr) = (manifest.get "paths").as_array
+      for expected in parr
+        ps = (expected.get "path").str_or ""
+        ef = (expected.get "file_count").as_i64 ?? 0
+        eb = (expected.get "total_bytes").as_i64 ?? 0
+        act = (summarize_restic_root plan (path.new ps))?
+        (_compare_summary "restic snapshot" ps ef eb act)?
+      engine_util.out_println "restic file counts and sizes match validation manifest"
+
+      ## 2. Verify local filesystem counts & sizes
+      mut checked: i64 = 0
+      mut missing: Array[String] = []
+      for expected in parr
+        ps = (expected.get "path").str_or ""
+        ef = (expected.get "file_count").as_i64 ?? 0
+        eb = (expected.get "total_bytes").as_i64 ?? 0
+        rp = path.new ps
+        if not rp.exists
+          missing.push ps
+          continue
+        act = (summarize_local_root rp)?
+        (_compare_summary "local filesystem" ps ef eb act)?
+        checked += 1
+      if checked > 0
+        engine_util.out_println "local file counts and sizes match validation manifest"
+      if not missing.is_empty
+        engine_util.out_println "local path(s) missing; skipped local comparison for: ${missing.string.join ", "}"
+
+    ## 3. Verify sample files via streaming SHA-256
+    samples = (manifest.get "samples").as_array ?? []
+    if samples.is_empty
+      engine_util.out_println "No sample files in validation manifest."
+    else
+      mut si: i64 = 0
+      while si < samples.length
+        smp = samples[si]
+        sp = path.new ((smp.get "path").str_or "")
+        sr = path.new ((smp.get "root").str_or "")
+        rel = (smp.get "relative_path").str_or ""
+        exp_sz = (smp.get "size").as_i64 ?? 0
+        exp_h = (smp.get "sha256").str_or ""
+        got = (restic_dump_sha256 plan sp (Some sr))?
+        if got.1 != exp_sz
+          return Err "Restored sample size mismatch for ${sp.str}: ${got.1} != $exp_sz"
+        if got.0 != exp_h
+          return Err "Restored sample sha256 mismatch for ${sp.str}"
+        engine_util.out_println "restic sample ${si + 1}/${samples.length} verified: $rel (${engine_util.format_bytes got.1})"
+        si += 1
+  else
+    engine_util.out_println "No validation manifest found; skipping count, size, and sample-file verification."
+
+  mut chk_args = restic_base_args plan.repo plan.password_file
+  chk_args.push "check"
+  mut desc_parts = ["restic", "check"]
+  if full
+    chk_args.push "--read-data"
+    desc_parts.push "--read-data"
+  elif not subset.trim.is_empty
+    chk_args.push "--read-data-subset"
+    chk_args.push subset.trim
+    desc_parts.push "--read-data-subset"
+    desc_parts.push subset.trim
+  engine_util.out_println "Running ${desc_parts.string.join " "}"
+  rc = (engine_util.run_cmd_inherit "restic" chk_args plan.env_pairs)?
+  if rc != 0
+    return Err "restic check failed with exit code $rc"
+  engine_util.out_println "restic verification completed"
+  Ok ()
+
+def run_backup_flow opts:ResticOpts plan:ResticPlan paths:Array[path.Path] -> Result[(), String]
+  mut existing: Array[path.Path] = []
+  mut missing: Array[String] = []
+  for p in paths
+    if p.exists
+      existing.push p
+    else
+      missing.push p.str
+  if not missing.is_empty
+    return Err "Backup path does not exist: ${missing.string.join ", "}"
+  if existing.is_empty
+    return Err "No backup paths were provided"
+
+  marker_root = existing[0]
+  marker = (write_restic_restore_marker marker_root)?
+  manifest = (write_restic_validation_manifest marker_root existing opts.restic_sample_count opts.restic_sample_max_mib)?
+  (run_restic_backup plan existing)?
+  if opts.verify_restic
+    engine_util.out_println "Verifying restic backup."
+    (verify_restic_backup plan (Some marker) (Some manifest) opts.restic_check_subset opts.restic_full_check)?
+  Ok ()
+
+## ── FUSE Snapshot Mount ─────────────────────────────────────────────────────
+
+def select_restic_snapshot plan:ResticPlan snap_prefix:String path_filter:Option[path.Path]=None -> Result[json.Json, String]
+  mut snaps = (restic_snapshots plan path_filter (Some "autotakeout") 0)?
+  if snaps.is_empty and path_filter.is_some
+    engine_util.out_println "No autotakeout snapshots matched ${(path_filter.unwrap).str}; checking all autotakeout snapshots."
+    snaps = (restic_snapshots plan None (Some "autotakeout") 0)?
+  if snaps.is_empty
+    return Err "No autotakeout restic snapshots found"
+  if (not snap_prefix.is_empty) and snap_prefix != "latest"
+    mut matches: Array[json.Json] = []
+    for s in snaps
+      id = (s.get "id").str_or ""
+      sid = (s.get "short_id").str_or ""
+      if (id.starts_with snap_prefix) or (sid.starts_with snap_prefix)
+        matches.push s
+    if matches.is_empty
+      return Err "No autotakeout restic snapshot matched '$snap_prefix'"
+    if matches.length > 1
+      mut ids: Array[String] = []
+      for m in matches
+        ids.push ((snapshot_short_id m) ?? "")
+      return Err "Snapshot prefix '$snap_prefix' is ambiguous: ${ids.string.join ", "}"
+    return Ok matches[0]
+  sorted_snaps = _sort_snapshots_by_time snaps
+  Ok sorted_snaps[sorted_snaps.length - 1]
+
+def snapshot_mount_path mountpoint:path.Path short_id:String browse_opt:Option[path.Path] -> path.Path
+  root = (mountpoint.join "ids").join short_id
+  if browse_opt.is_none
+    return root
+  bp = config.expand_tilde (browse_opt.unwrap).str
+  if bp.str.is_empty or bp.str == "."
+    return root
+  if bp.str.starts_with "/"
+    return root.join bp.str[1:]
+  root.join bp.str
+
+def choose_snapshot_browse_path snap:json.Json requested_opt:Option[path.Path] -> Option[path.Path]
+  mut paths: Array[String] = []
+  if let Some(arr) = (snap.get "paths").as_array
+    for x in arr
+      if let Some(xs) = x.as_str
+        if not xs.is_empty
+          paths.push xs
+  if requested_opt.is_none
+    if paths.is_empty
+      return None
+    return Some (path.new paths[0])
+  req = config.expand_tilde (requested_opt.unwrap).str
+  for p in paths
+    if p == req.str
+      return Some req
+  req_abs = (engine_util.resolve_abs_path req).str
+  for raw in paths
+    cand = config.expand_tilde raw
+    if (engine_util.resolve_abs_path cand).str == req_abs
+      return Some cand
+  if not paths.is_empty
+    engine_util.out_println "Configured browse path is not in the snapshot; opening snapshot path: ${paths[0]}"
+    return Some (path.new paths[0])
+  None
+
+def restic_mount_active mountpoint:path.Path -> bool
+  if not mountpoint.exists
+    return false
+  mp_bin = process.which "mountpoint"
+  if not mp_bin.is_empty
+    return (engine_util.run_cmd_quiet mp_bin ["-q", mountpoint.str]) == 0
+  false
+
+def unmount_restic_mount mountpoint:path.Path -> bool
+  mut cmds: Array[(String, Array[String])] = []
+  for nm in ["fusermount3", "fusermount"]
+    b = process.which nm
+    if not b.is_empty
+      cmds.push (b, ["-u", mountpoint.str])
+      cmds.push (b, ["-uz", mountpoint.str])
+  um = process.which "umount"
+  if not um.is_empty
+    cmds.push (um, [mountpoint.str])
+  for c in cmds
+    if (engine_util.run_cmd_quiet c.0 c.1) == 0
+      return true
+  false
+
+def prepare_restic_mountpoint raw_mp:path.Path -> Result[path.Path, String]
+  mp = config.expand_tilde raw_mp.str
+  _ = mp.mkdir_p
+  if restic_mount_active mp
+    engine_util.out_println "Unmounting existing restic mount: ${mp.str}"
+    if not (unmount_restic_mount mp)
+      return Err "Could not unmount existing mountpoint: ${mp.str}"
+  entries = fs.list_dir mp.str
+  if not entries.is_empty
+    return Err "Mountpoint is not empty: ${mp.str}"
+  Ok mp
+
+def _init_stop_signalfd -> i64
+  mut sfd: i64 = -1
+  unsafe
+    h = ffi.dlopen ""
+    fn_empty = ffi.dlsym h "sigemptyset"
+    fn_add = ffi.dlsym h "sigaddset"
+    fn_mask = ffi.dlsym h "sigprocmask"
+    fn_sfd = ffi.dlsym h "signalfd"
+    if fn_empty != 0 and fn_add != 0 and fn_mask != 0 and fn_sfd != 0
+      mask = ffi.alloc 128
+      if mask != 0
+        ffi.memset mask 0 128
+        _ = ffi.call1 fn_empty mask
+        _ = ffi.call2 fn_add mask libc.SIGINT
+        _ = ffi.call2 fn_add mask libc.SIGTERM
+        _ = ffi.call3 fn_mask 0 mask 0
+        sfd = libc.c_i32 (ffi.call3 fn_sfd -1 mask 526336)
+        ffi.free mask
+  sfd
+
+def _stop_mount_child inout child:process.Child mountpoint:path.Path -> ()
+  if child.done or child.pid <= 0
+    return ()
+  ## Signal process group (-pid)
+  _ = libc.kill (0 - child.pid) libc.SIGINT
+  mut waited: i64 = 0
+  while waited < 10000
+    if let Ok(Some(_)) = child.try_wait
+      return ()
+    _ = libc.sleep_ms 100
+    waited += 100
+  if restic_mount_active mountpoint
+    engine_util.out_println "restic mount did not exit yet; unmounting fallback: ${mountpoint.str}"
+    _ = unmount_restic_mount mountpoint
+  waited = 0
+  while waited < 5000
+    if let Ok(Some(_)) = child.try_wait
+      return ()
+    _ = libc.sleep_ms 100
+    waited += 100
+  _ = libc.kill (0 - child.pid) libc.SIGTERM
+  waited = 0
+  while waited < 5000
+    if let Ok(Some(_)) = child.try_wait
+      return ()
+    _ = libc.sleep_ms 100
+    waited += 100
+  _ = libc.kill (0 - child.pid) libc.SIGKILL
+  _ = child.wait
+
+def mount_restic_snapshot opts:ResticOpts snap_arg:String merged_p:path.Path snap_path_opt:Option[path.Path] mountpoint_in:path.Path open_fm:bool -> Result[(), String]
+  plan = (setup_restic opts false false false)?
+  mut req_p = engine_util.resolve_abs_path merged_p
+  if let Some(sp) = snap_path_opt
+    req_p = engine_util.resolve_abs_path sp
+  snap = (select_restic_snapshot plan snap_arg (Some req_p))?
+  sid = (snapshot_short_id snap)?
+  snap_time = (snap.get "time").str_or "unknown time"
+  mut spaths: Array[String] = []
+  if let Some(pa) = (snap.get "paths").as_array
+    for x in pa
+      if let Some(xs) = x.as_str
+        spaths.push xs
+  browse_p = choose_snapshot_browse_path snap (Some req_p)
+  mp = (prepare_restic_mountpoint mountpoint_in)?
+
+  mut args = restic_base_args plan.repo plan.password_file
+  args.push "mount"
+  args.push "--tag"
+  args.push "autotakeout"
+  args.push "--path-template"
+  args.push "ids/%i"
+  args.push mp.str
+
+  engine_util.out_println "Mounting restic repo: ${plan.repo}"
+  engine_util.out_println "Selected snapshot: $sid ($snap_time)"
+  if not spaths.is_empty
+    engine_util.out_println "Snapshot paths: ${spaths.string.join ", "}"
+  engine_util.out_println "Mountpoint: ${mp.str}"
+
+  sfd = _init_stop_signalfd
+  mut cmd = process.Command.new "restic"
+  cmd.args args
+  cmd.envs plan.env_pairs
+  cmd.use_setsid = true
+  mut child = (cmd.spawn)?
+
+  fallback = (mp.join "ids").join sid
+  target = snapshot_mount_path mp sid browse_p
+
+  ## Wait up to 30s for target or fallback
+  deadline = engine_util.monotonic_ms + 30000
+  mut fb_seen_ms: i64 = 0
+  mut opened_path: Option[path.Path] = None
+  mut interrupted = false
+  while engine_util.monotonic_ms < deadline
+    if sfd >= 0
+      pfd = libc.poll_one sfd libc.POLLIN 0
+      if (pfd.revents & libc.POLLIN) != 0
+        interrupted = true
+        break
+    if let Ok(Some(st)) = child.try_wait
+      if sfd >= 0
+        _ = libc.close sfd
+      return Err "restic mount exited early with status ${st.code ?? -1}"
+    if target.exists
+      opened_path = Some target
+      break
+    if fallback.exists
+      if fb_seen_ms == 0
+        fb_seen_ms = engine_util.monotonic_ms
+      elif (engine_util.monotonic_ms - fb_seen_ms) >= 3000
+        opened_path = Some fallback
+        break
+    _ = libc.sleep_ms 250
+
+  if (not interrupted) and opened_path.is_none and fallback.exists
+    opened_path = Some fallback
+
+  if (not interrupted) and opened_path.is_some
+    op = opened_path.unwrap
+    engine_util.out_println "Browse path: ${op.str}"
+    if open_fm
+      if engine_util.open_target op.str
+        engine_util.out_println "Opened file manager. If it did not appear, open: ${op.str}"
+      else
+        engine_util.out_println "Could not open a file manager automatically; open this path: ${op.str}"
+    engine_util.out_println "Press Ctrl-C to unmount and exit."
+    while true
+      if let Ok(Some(_)) = child.try_wait
+        break
+      if sfd >= 0
+        pfd = libc.poll_one sfd libc.POLLIN 500
+        if (pfd.revents & libc.POLLIN) != 0
+          interrupted = true
+          break
+      else
+        _ = libc.sleep_ms 500
+
+  engine_util.out_println "Stopping restic mount: ${mp.str}"
+  _stop_mount_child child mp
+  if restic_mount_active mp
+    engine_util.out_println "Unmounting restic mount fallback: ${mp.str}"
+    if not (unmount_restic_mount mp)
+      engine_util.out_println "Mountpoint is still active, possibly because a file manager is using it: ${mp.str}"
+  if sfd >= 0
+    _ = libc.close sfd
+  if interrupted
+    return Err "INTERRUPTED"
+  if opened_path.is_none
+    return Err "Timed out waiting for restic mount at ${target.str}"
+  Ok ()
+
+## ── Backrest Docker Integration ─────────────────────────────────────────────
+
+def backrest_display_url bind_address:String -> String
+  if bind_address.starts_with ":"
+    return "http://127.0.0.1$bind_address"
+  if bind_address.starts_with "0.0.0.0:"
+    return "http://127.0.0.1:${bind_address[8:]}"
+  "http://$bind_address"
+
+def backrest_socket_target bind_address:String -> Option[(String, i64)]
+  if bind_address.starts_with ":"
+    if let Some(p) = string.try_parse_i64 bind_address[1:]
+      return Some ("127.0.0.1", p)
+    return None
+  if (bind_address.starts_with "[") and (bind_address.contains "]:")
+    idx = str_rfind bind_address "]:"
+    host = bind_address[1:idx]
+    if let Some(p) = string.try_parse_i64 bind_address[(idx + 2):]
+      return Some (host, p)
+    return None
+  col = str_rfind bind_address ":"
+  if col < 0
+    return None
+  mut host = bind_address[0:col]
+  if host.is_empty or host == "0.0.0.0" or host == "::"
+    host = "127.0.0.1"
+  if let Some(p) = string.try_parse_i64 bind_address[(col + 1):]
+    return Some (host, p)
+  None
+
+def docker_publish_arg bind_address:String -> Result[String, String]
+  t_opt = backrest_socket_target bind_address
+  if t_opt.is_none
+    return Err "Cannot parse Backrest bind address for Docker: $bind_address"
+  t = t_opt.unwrap
+  if t.0.is_empty or t.0 == "0.0.0.0" or t.0 == "::"
+    return Ok "${t.1}:${t.1}"
+  Ok "${t.0}:${t.1}:${t.1}"
+
+def docker_mount_arg source:path.Path target:String readonly:bool=false -> String
+  mut parts = ["type=bind", "source=${source.str}", "target=$target"]
+  if readonly
+    parts.push "readonly"
+  parts.string.join ","
+
+def _is_hex64 s:String -> bool
+  if s.length != 64
+    return false
+  mut i: i64 = 0
+  while i < 64
+    b = str_byte_at s i
+    ok = (b >= 48 and b <= 57) or (b >= 97 and b <= 102)
+    if not ok
+      return false
+    i += 1
+  true
+
+def restic_repo_guid plan:ResticPlan -> Result[String, String]
+  mut args = restic_base_args plan.repo plan.password_file
+  args.push "cat"
+  args.push "config"
+  args.push "--json"
+  res = (engine_util.run_cmd_capture "restic" args plan.env_pairs)?
+  if res.code != 0
+    if not res.stderr.trim.is_empty
+      engine_util.err_println res.stderr.trim
+    return Err "restic cat config failed with exit code ${res.code}"
+  doc = json.parse res.stdout
+  guid = (doc.get "id").str_or ""
+  if not (_is_hex64 guid)
+    return Err "Restic repo id is not a 64-character hex value: '$guid'"
+  Ok guid
+
+def _merge_json_obj existing:json.Json overrides:Array[(String, String)] -> String
+  mut fields: Array[String] = []
+  if existing.is_object
+    for k in existing.keys
+      mut overridden = false
+      for ov in overrides
+        if ov.0 == k
+          overridden = true
+      if not overridden
+        sub = existing.get k
+        if sub.found
+          fields.push "${json.quote k}:${sub.to_string_pretty}"
+  for ov in overrides
+    fields.push "${json.quote ov.0}:${ov.1}"
+  json.obj fields
+
+def _upsert_backrest_arr arr:Array[json.Json] item_id:String overrides:Array[(String, String)] -> String
+  mut out: Array[String] = []
+  mut replaced = false
+  for ex in arr
+    if (ex.get "id").str_or "" == item_id
+      out.push (_merge_json_obj ex overrides)
+      replaced = true
+    else
+      out.push ex.to_string_pretty
+  if not replaced
+    out.push (_merge_json_obj (json.parse "{}") overrides)
+  json.arr out
+
+def write_backrest_config plan:ResticPlan merged:path.Path cfg_path:path.Path -> Result[path.Path, String]
+  repo_id = "autotakeout-restic"
+  plan_id = "google-photos-merged"
+  pw_abs = (engine_util.resolve_abs_path plan.password_file).str
+  merged_abs = (engine_util.resolve_abs_path merged).str
+  guid = (restic_repo_guid plan)?
+
+  mut doc = json.parse "{}"
+  if cfg_path.exists
+    raw = cfg_path.read ?? ""
+    if not raw.trim.is_empty
+      parsed = json.parse raw
+      if not parsed.is_object
+        return Err "Invalid Backrest config file ${cfg_path.str}"
+      doc = parsed
+
+  ## Check & drop legacy multihost identity if present
+  mut drop_sync = false
+  sync_v = doc.get "sync"
+  if sync_v.is_object
+    ident = sync_v.get "identity"
+    if ident.is_object
+      kid = (ident.get "keyId").str_or ""
+      priv = (ident.get "ed25519priv").str_or ""
+      pubk = (ident.get "ed25519pub").str_or ""
+      looks_cur = (kid.starts_with "ed25519.") and (not priv.is_empty) and (not (priv.starts_with "-----BEGIN ")) and (not pubk.is_empty) and (not (pubk.starts_with "-----BEGIN "))
+      if not looks_cur
+        engine_util.out_println "Removing legacy Backrest multihost identity; Backrest will generate a new one."
+        drop_sync = true
+
+  repos_arr = (doc.get "repos").as_array ?? []
+  plans_arr = (doc.get "plans").as_array ?? []
+
+  new_repos = _upsert_backrest_arr repos_arr repo_id [
+    ("id", json.quote repo_id),
+    ("uri", json.quote plan.repo),
+    ("guid", json.quote guid),
+    ("env", json.arr [json.quote "RESTIC_PASSWORD_FILE=$pw_abs"]),
+    ("autoUnlock", "true"),
+    ("autoInitialize", "false"),
+    ("prunePolicy", "{\"schedule\":{\"disabled\":true}}"),
+    ("checkPolicy", "{\"schedule\":{\"disabled\":true}}")
+  ]
+  new_plans = _upsert_backrest_arr plans_arr plan_id [
+    ("id", json.quote plan_id),
+    ("repo", json.quote repo_id),
+    ("paths", json.arr [json.quote merged_abs]),
+    ("schedule", "{\"disabled\":true}"),
+    ("retention", "{\"policyKeepAll\":true}"),
+    ("backup_flags", json.arr [json.quote "--tag autotakeout", json.quote "--ignore-inode"]),
+    ("skipIfUnchanged", "true")
+  ]
+
+  mut root_fields: Array[String] = []
+  if doc.is_object
+    for k in doc.keys
+      if k == "repos" or k == "plans" or (drop_sync and k == "sync")
+        continue
+      sub = doc.get k
+      if sub.found
+        root_fields.push "${json.quote k}:${sub.to_string_pretty}"
+  if not (doc.get "version").found
+    root_fields.push (json.kv_int "version" 6)
+  if not (doc.get "instance").found
+    root_fields.push (json.kv "instance" "autotakeout")
+  if not (doc.get "auth").found
+    root_fields.push "\"auth\":{\"disabled\":true}"
+  root_fields.push "\"repos\":$new_repos"
+  root_fields.push "\"plans\":$new_plans"
+
+  pretty = "${(json.parse (json.obj root_fields)).to_string_pretty}\n"
+  (engine_util.write_private_json_if_changed cfg_path pretty)?
+  Ok cfg_path
+
+def _host_port_in_use bind_address:String -> bool
+  t_opt = backrest_socket_target bind_address
+  if t_opt.is_none
+    return false
+  t = t_opt.unwrap
+  match net.TcpStream.connect "${t.0}:${t.1}"
+    Ok(s) ->
+      s.close
+      true
+    Err(_) -> false
+
+def _wait_for_backrest_listener bind_address:String timeout_secs:i64=30 -> bool
+  t_opt = backrest_socket_target bind_address
+  if t_opt.is_none
+    _ = libc.sleep_ms 2000
+    return true
+  t = t_opt.unwrap
+  deadline = engine_util.monotonic_ms + (timeout_secs * 1000)
+  while engine_util.monotonic_ms < deadline
+    if let Ok(s) = net.TcpStream.connect "${t.0}:${t.1}"
+      s.close
+      return true
+    _ = libc.sleep_ms 250
+  false
+
+def _request_backrest_snapshot_index base_url:String -> bool
+  mut ep = base_url
+  while ep.ends_with "/"
+    ep = ep[0:(ep.length - 1)]
+  ep += "/v1.Backrest/DoRepoTask"
+  payload = json.obj [
+    json.kv "repoId" "autotakeout-restic",
+    json.kv "task" "TASK_INDEX_SNAPSHOTS"
+  ]
+  resp = http_client.http_request "POST" ep payload ["Content-Type: application/json"] 15000
+  if resp.error.is_empty and resp.status >= 200 and resp.status < 300
+    engine_util.out_println "Requested Backrest snapshot index."
+    return true
+  engine_util.out_println "Could not request Backrest snapshot index automatically: HTTP ${resp.status} ${resp.error}"
+  false
+
+def start_backrest opts:ResticOpts merged:path.Path bind_address:String cfg_in:String data_in:String docker_image:String docker_name:String open_browser:bool index_snapshots:bool -> Result[(), String]
+  plan = (setup_restic opts false false false)?
+  cfg_path = if cfg_in.trim.is_empty then engine_util.backrest_config_default else (config.expand_tilde cfg_in)
+  data_dir = if data_in.trim.is_empty then engine_util.backrest_data_default else (config.expand_tilde data_in)
+  _ = data_dir.mkdir_p
+  _ = (write_backrest_config plan merged cfg_path)?
+
+  docker = process.which "docker"
+  if docker.is_empty
+    return Err "Docker CLI is not on PATH. Install/start Docker, then rerun this command."
+
+  info_res = (engine_util.run_cmd_capture docker ["info", "--format", "{{.ServerVersion}}"])?
+  if info_res.code != 0
+    msg = if not info_res.stderr.trim.is_empty then info_res.stderr.trim else info_res.stdout.trim
+    return Err "Docker is not running or is not reachable: $msg"
+  engine_util.out_println "Docker daemon: ${info_res.stdout.trim}"
+
+  ## Check container state
+  insp_run = (engine_util.run_cmd_capture docker ["container", "inspect", "-f", "{{.State.Running}}", docker_name])?
+  running = insp_run.code == 0 and insp_run.stdout.trim == "true"
+  exists = (engine_util.run_cmd_quiet docker ["container", "inspect", docker_name]) == 0
+  if exists and (not running)
+    rc_rm = (engine_util.run_cmd_inherit docker ["container", "rm", docker_name])?
+    if rc_rm != 0
+      return Err "Failed to remove stopped container $docker_name"
+
+  if not running
+    if _host_port_in_use bind_address
+      return Err "$bind_address is already in use. Stop the existing Backrest process/container or pass --bind-address with a free local port."
+    if (engine_util.run_cmd_quiet docker ["image", "inspect", docker_image]) != 0
+      engine_util.out_println "Pulling Backrest Docker image: $docker_image"
+      rc_pull = (engine_util.run_cmd_inherit docker ["pull", docker_image])?
+      if rc_pull != 0
+        return Err "Failed to pull Docker image $docker_image"
+
+  for d in [engine_util.backrest_dir, data_dir, engine_util.backrest_cache_dir, engine_util.backrest_tmp_dir, engine_util.backrest_home_dir, engine_util.backrest_restore_dir]
+    _ = d.mkdir_p
+
+  t_opt = backrest_socket_target bind_address
+  mut port: i64 = 9898
+  if let Some(t) = t_opt
+    port = t.1
+  pub_arg = (docker_publish_arg bind_address)?
+  pw_abs = engine_util.resolve_abs_path plan.password_file
+  cfg_dir = engine_util.resolve_abs_path cfg_path.parent
+  tz = env.get_env_or "TZ" "America/Los_Angeles"
+
+  mut d_args: Array[String] = [
+    "run", "--rm",
+    "--name", docker_name,
+    "--hostname", "autotakeout-backrest",
+    "--user", "${libc.getuid}:${libc.getgid}",
+    "--publish", pub_arg,
+    "--mount", docker_mount_arg cfg_dir "/config" false,
+    "--mount", docker_mount_arg (engine_util.resolve_abs_path data_dir) "/data" false,
+    "--mount", docker_mount_arg (engine_util.resolve_abs_path engine_util.backrest_cache_dir) "/cache" false,
+    "--mount", docker_mount_arg (engine_util.resolve_abs_path engine_util.backrest_tmp_dir) "/tmp" false,
+    "--mount", docker_mount_arg (engine_util.resolve_abs_path engine_util.backrest_restore_dir) "/restore" false,
+    "--mount", docker_mount_arg (engine_util.resolve_abs_path engine_util.backrest_home_dir) "/data/home" false,
+    "--mount", docker_mount_arg pw_abs pw_abs.str true,
+    "--env", "BACKREST_DATA=/data",
+    "--env", "BACKREST_CONFIG=/config/${cfg_path.name}",
+    "--env", "BACKREST_PORT=0.0.0.0:$port",
+    "--env", "XDG_CACHE_HOME=/cache",
+    "--env", "TMPDIR=/tmp",
+    "--env", "HOME=/data/home",
+    "--env", "TZ=$tz"
+  ]
+  for pair in plan.env_pairs
+    if pair.0 == "B2_ACCOUNT_ID" or pair.0 == "B2_ACCOUNT_KEY" or pair.0 == "B2_APPLICATION_KEY_ID" or pair.0 == "B2_APPLICATION_KEY"
+      if not pair.1.is_empty
+        d_args.push "--env"
+        d_args.push pair.0
+  merged_abs = engine_util.resolve_abs_path merged
+  if merged_abs.exists
+    d_args.push "--mount"
+    d_args.push (docker_mount_arg merged_abs merged_abs.str true)
+  if not (plan.repo.starts_with "b2:")
+    rp = config.expand_tilde plan.repo
+    if rp.exists
+      rp_abs = engine_util.resolve_abs_path rp
+      d_args.push "--mount"
+      d_args.push (docker_mount_arg rp_abs rp_abs.str false)
+  d_args.push docker_image
+
+  url_s = backrest_display_url bind_address
+  if running
+    engine_util.out_println "Backrest Docker container is already running: $docker_name"
+  else
+    engine_util.out_println "Backrest Docker image: $docker_image"
+  engine_util.out_println "Backrest config: ${cfg_path.str}"
+  engine_util.out_println "Backrest data: ${data_dir.str}"
+  engine_util.out_println "Backrest restore directory: ${engine_util.backrest_restore_dir.str}"
+  engine_util.out_println "Backrest URL: $url_s"
+  if index_snapshots
+    engine_util.out_println "Indexing Backrest snapshots after the web server starts."
+  if open_browser
+    engine_util.out_println "Opening Backrest in your browser. If it does not open, visit: $url_s"
+  engine_util.out_println "Press Ctrl-C to stop Backrest."
+
+  mut run_env = plan.env_pairs
+  run_env.push ("RESTIC_PASSWORD_FILE", pw_abs.str)
+
+  sfd = _init_stop_signalfd
+  mut cmd = process.Command.new docker
+  if running
+    cmd.args ["logs", "-f", docker_name]
+  else
+    cmd.args d_args
+    cmd.envs run_env
+  mut child = (cmd.spawn)?
+
+  mut startup_done = (not index_snapshots) and (not open_browser)
+  mut startup_deadline = engine_util.monotonic_ms + 30000
+  mut interrupted = false
+  mut exit_code: i64 = 0
+
+  while true
+    if not startup_done
+      if _host_port_in_use bind_address
+        if index_snapshots
+          _ = _request_backrest_snapshot_index url_s
+        if open_browser
+          if not (engine_util.open_target url_s)
+            engine_util.out_println "Could not open a browser automatically; open this URL: $url_s"
+        startup_done = true
+      elif engine_util.monotonic_ms >= startup_deadline
+        engine_util.out_println "Backrest did not become reachable yet; open this URL after it starts: $url_s"
+        startup_done = true
+
+    if let Ok(Some(st)) = child.try_wait
+      exit_code = st.code ?? 0
+      break
+    if sfd >= 0
+      pfd = libc.poll_one sfd libc.POLLIN 250
+      if (pfd.revents & libc.POLLIN) != 0
+        interrupted = true
+        break
+    else
+      _ = libc.sleep_ms 250
+
+  if interrupted or exit_code == 130
+    engine_util.out_println "Stopping Backrest Docker container: $docker_name"
+    _ = engine_util.run_cmd_quiet docker ["container", "stop", docker_name]
+    _ = child.kill
+    _ = child.wait
+    if sfd >= 0
+      _ = libc.close sfd
+    return Err "INTERRUPTED"
+
+  if sfd >= 0
+    _ = libc.close sfd
+  if exit_code != 0
+    return Err "docker backrest exited with code $exit_code"
+  Ok ()
+
+test "engine_restic_helpers_and_validation_manifest"
+  assert_eq ((bucket_from_restic_repo "b2:my-bucket:autotakeout-restic") ?? "") "my-bucket"
+  assert (bucket_from_restic_repo "/tmp/local-repo").is_none
+  assert_eq (backrest_display_url ":9898") "http://127.0.0.1:9898"
+  assert_eq (backrest_display_url "0.0.0.0:9898") "http://127.0.0.1:9898"
+  assert_eq ((docker_publish_arg "127.0.0.1:9898").unwrap) "127.0.0.1:9898:9898"
+
+  ## Test local summary and validation manifest generation on a temp tree
+  tmp = (fs.mkdtemp "autotakeout-restic-").unwrap
+  root = path.new tmp
+  _ = (root.join "sub").mkdir_p
+  _ = (root.join "a.txt").write "alpha"
+  _ = (root.join "sub/b.txt").write "bravo-123"
+  _ = (root.join engine_util.MERGED_EXTRACTED_MARKER).write "{}"
+
+  s = (summarize_local_root root).unwrap
+  assert_eq s.file_count 2
+  assert_eq s.total_bytes 14
+
+  mf = (write_restic_validation_manifest root [root] 5 512).unwrap
+  assert mf.is_file
+  mf_doc = json.parse (mf.read ?? "")
+  samples = (mf_doc.get "samples").as_array ?? []
+  assert_eq samples.length 2
+
+  ## Test snapshot table formatting
+  snaps = (json.parse "[{\"id\":\"1234567890abcdef\",\"time\":\"2026-12-01T10:00:00Z\",\"hostname\":\"box\",\"tags\":[\"autotakeout\"],\"paths\":[\"/data/merged\"]}]").as_array ?? []
+  tbl = format_restic_snapshots_table snaps
+  assert (tbl.contains "12345678")
+  assert (tbl.contains "autotakeout")
+  assert (tbl.contains "/data/merged")
+  _ = fs.remove_tree tmp

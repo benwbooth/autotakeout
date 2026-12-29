@@ -1,0 +1,892 @@
+## Pure-BenLang Autotakeout engine utilities, constants, GUI event protocol,
+## signal handling, streaming SHA-256, product aliases, and subprocess helpers.
+import config
+import crypto
+import datetime
+import encoding
+import env
+import ffi
+import fs
+import json
+import libc
+import path
+import process
+import rpassword
+import string
+import url
+
+def BACKREST_DOCKER_IMAGE -> String = "garethgeorge/backrest"
+def BACKREST_DOCKER_TAG -> String = "v1.13.0"
+def BACKREST_DOCKER_IMAGE_REF -> String = "garethgeorge/backrest:v1.13.0"
+def BACKREST_DOCKER_CONTAINER -> String = "autotakeout-backrest"
+
+def TAKEOUT_PRODUCTS_CONFIG_VERSION -> i64 = 2
+def SCOPES_GMAIL_READONLY -> String = "https://www.googleapis.com/auth/gmail.readonly"
+def TAKEOUT_QUERY -> String = "(\"Google data is ready to download\" OR \"Your Google data is ready\" OR \"Your Google Takeout export is ready\" OR \"Takeout\") newer_than:8d"
+def TAKEOUT_REQUEST_QUERY -> String = "from:no-reply@accounts.google.com (\"Archive of Google data requested\" OR \"Google data archive requested\" OR \"Google Takeout export requested\") newer_than:8d"
+def UA -> String = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/125 Safari/537.36"
+
+def BROWSER_DOWNLOAD_RETRIES -> i64 = 5
+def PENDING_EXPORT_MAX_AGE_SECONDS -> i64 = 7 * 24 * 60 * 60
+def RAW_EXPORT_MARKER -> String = ".autotakeout-export.json"
+def RAW_DOWNLOADS_MARKER -> String = ".autotakeout-downloads.json"
+def MERGED_EXTRACTED_MARKER -> String = ".autotakeout-extracted.json"
+def RESTIC_RESTORE_MARKER -> String = ".autotakeout-restore-marker.json"
+def RESTIC_VALIDATION_MANIFEST -> String = ".autotakeout-validation.json"
+
+def default_takeout_products -> Array[String] = ["Google Photos", "Mail", "Drive"]
+def legacy_default_takeout_products -> Array[String] = ["Google Photos"]
+def guided_retry_delays -> Array[i64] = [300, 900, 3600]
+
+def backrest_dir -> path.Path = config.state_dir.join "backrest"
+def backrest_config_default -> path.Path = backrest_dir.join "config.json"
+def backrest_data_default -> path.Path = backrest_dir.join "data"
+def backrest_cache_dir -> path.Path = backrest_dir.join "cache"
+def backrest_tmp_dir -> path.Path = backrest_dir.join "tmp"
+def backrest_home_dir -> path.Path = backrest_dir.join "home"
+def backrest_restore_dir -> path.Path = backrest_dir.join "restores"
+def restic_mountpoint_default -> path.Path = config.state_dir.join "restic-mount"
+
+## ── GUI Mode & Stdout/Stderr Output ─────────────────────────────────────────
+
+def is_gui_mode -> bool
+  (env.get_env_or "AUTOTAKEOUT_GUI" "") == "1"
+
+def out_println msg:String -> ()
+  _ = libc.write_str 1 "$msg\n"
+
+def out_write msg:String -> ()
+  _ = libc.write_str 1 msg
+
+def err_println msg:String -> ()
+  _ = libc.write_str 2 "$msg\n"
+
+def emit_gui_event event_type:String fields:Array[String] -> ()
+  if not is_gui_mode
+    return ()
+  mut all_f: Array[String] = [json.kv "event" event_type]
+  for f in fields
+    all_f.push f
+  payload = json.obj all_f
+  out_println "@@AUTOTAKEOUT_EVENT $payload"
+
+## ── Async-Signal-Safe SIGUSR1 Wake FD (Linux signalfd) ──────────────────────
+
+static mut G_SIGUSR1_FD: i64 = -1
+
+def init_sigusr1_wake -> ()
+  if not is_gui_mode
+    return ()
+  if G_SIGUSR1_FD >= 0
+    return ()
+  unsafe
+    h = ffi.dlopen ""
+    fn_empty = ffi.dlsym h "sigemptyset"
+    fn_add = ffi.dlsym h "sigaddset"
+    fn_mask = ffi.dlsym h "sigprocmask"
+    fn_sfd = ffi.dlsym h "signalfd"
+    if fn_empty != 0 and fn_add != 0 and fn_mask != 0 and fn_sfd != 0
+      mask = ffi.alloc 128
+      if mask != 0
+        ffi.memset mask 0 128
+        _ = ffi.call1 fn_empty mask
+        _ = ffi.call2 fn_add mask libc.SIGUSR1
+        ## SIG_BLOCK = 0 on Linux
+        _ = ffi.call3 fn_mask 0 mask 0
+        ## SFD_NONBLOCK | SFD_CLOEXEC = 2048 | 524288 = 526336
+        sfd = libc.c_i32 (ffi.call3 fn_sfd -1 mask 526336)
+        if sfd >= 0
+          G_SIGUSR1_FD = sfd
+        ffi.free mask
+
+## Sleeps up to `seconds` seconds; returns `true` if woken early by `SIGUSR1`.
+def wait_poll_sleep seconds:i64 -> bool
+  if seconds <= 0
+    return false
+  if G_SIGUSR1_FD >= 0
+    ## Drain any stale queued SIGUSR1 before sleeping
+    while true
+      stale = libc.read_bytes G_SIGUSR1_FD 128
+      if stale.is_empty
+        break
+    deadline = monotonic_ms + (seconds * 1000)
+    while true
+      rem = deadline - monotonic_ms
+      if rem <= 0
+        return false
+      mut wait_ms = rem
+      if wait_ms > 1000
+        wait_ms = 1000
+      pfd = libc.poll_one G_SIGUSR1_FD libc.POLLIN wait_ms
+      if (pfd.revents & libc.POLLIN) != 0
+        _ = libc.read_bytes G_SIGUSR1_FD 128
+        return true
+  else
+    _ = libc.sleep_ms (seconds * 1000)
+  false
+
+## ── Time Helpers ────────────────────────────────────────────────────────────
+
+def monotonic_ms -> i64
+  mut ms: i64 = 0
+  unsafe
+    h = ffi.dlopen ""
+    fn_cg = ffi.dlsym h "clock_gettime"
+    if fn_cg != 0
+      ts = ffi.alloc 16
+      if ts != 0
+        ffi.memset ts 0 16
+        ## CLOCK_MONOTONIC = 1
+        rc = libc.c_i32 (ffi.call2 fn_cg 1 ts)
+        if rc == 0
+          sec = ffi.read_i64 ts 0
+          nsec = ffi.read_i64 ts 8
+          ms = (sec * 1000) + (nsec / 1000000)
+        ffi.free ts
+  if ms > 0
+    return ms
+  config.now_unix_secs * 1000
+
+def now_unix_f64 -> f64
+  ns = datetime.now_unix_secs_nanos
+  if ns.length >= 2
+    return (ns[0] as f64) + ((ns[1] as f64) / 1000000000.0)
+  (config.now_unix_secs as f64)
+
+def _local_dt_at unix_secs:i64 -> datetime.DateTime
+  ## Compute local timezone offset using localtime_r via libc so strftime matches Python's local time.
+  mut offset_secs: i64 = 0
+  unsafe
+    h = ffi.dlopen ""
+    fn_lt = ffi.dlsym h "localtime_r"
+    if fn_lt != 0
+      tbox = ffi.alloc 8
+      tm = ffi.alloc 64
+      if tbox != 0 and tm != 0
+        ffi.write_i64 tbox 0 unix_secs
+        ffi.memset tm 0 64
+        r = ffi.call2 fn_lt tbox tm
+        if r != 0
+          ## On Linux x86_64 glibc struct tm, tm_gmtoff is a long at byte offset 40.
+          offset_secs = ffi.read_i64 tm 40
+      if tbox != 0
+        ffi.free tbox
+      if tm != 0
+        ffi.free tm
+  datetime.from_timestamp_offset unix_secs 0 offset_secs
+
+def now_iso8601_local -> String
+  dt = _local_dt_at config.now_unix_secs
+  datetime.strftime dt "%Y-%m-%dT%H:%M:%S%z"
+
+def format_hhmm_local unix_secs:i64 -> String
+  dt = _local_dt_at unix_secs
+  datetime.strftime dt "%H:%M"
+
+## ── Stdin & Interactive Prompts ─────────────────────────────────────────────
+
+def read_stdin_line -> Option[String]
+  mut out = ""
+  mut got_any = false
+  unsafe
+    buf = ffi.alloc 1
+    if buf != 0
+      while true
+        n = libc.read 0 buf 1
+        if n <= 0
+          break
+        got_any = true
+        b = ffi.read_u8 buf 0
+        if b == 10
+          break
+        if b != 13
+          out += str_from_byte b
+      ffi.free buf
+  if not got_any
+    return None
+  Some out
+
+def gui_prompt kind:String title:String message:String secret:bool=false default_val:String="" -> Result[String, String]
+  emit_gui_event "prompt" [
+    json.kv "kind" kind,
+    json.kv "title" title,
+    json.kv "message" message,
+    json.kv_bool "secret" secret,
+    json.kv "default" default_val
+  ]
+  match read_stdin_line
+    Some(line) ->
+      emit_gui_event "prompt_resolved" [json.kv "kind" kind]
+      Ok line
+    None ->
+      Err "INTERRUPTED"
+
+def prompt_text title:String cli_prompt:String default_val:String="" -> Result[String, String]
+  if is_gui_mode
+    return gui_prompt "text" title cli_prompt false default_val
+  out_write cli_prompt
+  match read_stdin_line
+    Some(s) -> Ok s.trim
+    None -> Err "INTERRUPTED"
+
+def prompt_secret title:String gui_message:String cli_prompt:String -> Result[String, String]
+  if is_gui_mode
+    return gui_prompt "password" title gui_message true ""
+  if (libc.isatty 0) != 0
+    match rpassword.prompt_password cli_prompt
+      Ok(pw) -> return Ok pw
+      Err(_) ->
+        out_write cli_prompt
+        match read_stdin_line
+          Some(s) -> return Ok s
+          None -> return Err "INTERRUPTED"
+  out_write cli_prompt
+  match read_stdin_line
+    Some(s) -> Ok s
+    None -> Err "INTERRUPTED"
+
+def prompt_yes_no prompt:String default_val:bool=false -> Result[bool, String]
+  if is_gui_mode
+    def_s = if default_val then "yes" else "no"
+    ans = ((gui_prompt "yes_no" "Action needed: please choose" prompt false def_s)?).trim.string.to_ascii_lower
+    if ans.is_empty
+      return Ok default_val
+    return Ok (ans == "y" or ans == "yes" or ans == "true" or ans == "1")
+  if (libc.isatty 0) == 0
+    return Ok default_val
+  suffix = if default_val then " [Y/n] " else " [y/N] "
+  while true
+    out_write "$prompt$suffix"
+    match read_stdin_line
+      None -> return Err "INTERRUPTED"
+      Some(raw) ->
+        ans = raw.trim.string.to_ascii_lower
+        if ans.is_empty
+          return Ok default_val
+        if ans == "y" or ans == "yes"
+          return Ok true
+        if ans == "n" or ans == "no"
+          return Ok false
+        out_println "Please answer yes or no."
+  Ok default_val
+
+## ── Product Normalization ───────────────────────────────────────────────────
+
+def _collapse_ws_sep s:String -> String
+  mut out = ""
+  mut prev_space = true
+  mut i: i64 = 0
+  while i < s.length
+    b = str_byte_at s i
+    is_sep = b == 32 or b == 9 or b == 10 or b == 13 or b == 45 or b == 95
+    if is_sep
+      if not prev_space
+        out += " "
+        prev_space = true
+    else
+      if b >= 65 and b <= 90
+        out += str_from_byte (b + 32)
+      else
+        out += str_from_byte b
+      prev_space = false
+    i += 1
+  out.trim
+
+def _lookup_product_alias key:String -> Option[String]
+  if key == "photos" or key == "google photos" or key == "googlephotos"
+    return Some "Google Photos"
+  if key == "drive" or key == "google drive" or key == "googledrive"
+    return Some "Drive"
+  if key == "gmail" or key == "mail"
+    return Some "Mail"
+  None
+
+def normalize_takeout_product value:String -> Result[String, String]
+  k1 = _collapse_ws_sep value
+  if let Some(p) = _lookup_product_alias k1
+    return Ok p
+  k2 = k1.string.replace " " ""
+  if let Some(p) = _lookup_product_alias k2
+    return Ok p
+  Err "Unsupported Takeout product '$value'. Supported aliases: drive, gmail, google drive, google photos, googledrive, googlephotos, mail, photos"
+
+def parse_takeout_products_str raw:String -> Result[Array[String], String]
+  mut parts: Array[String] = []
+  for seg in raw.string.split ","
+    for sub in seg.string.split ";"
+      t = sub.trim
+      if not t.is_empty
+        parts.push t
+  parse_takeout_products_list parts
+
+def parse_takeout_products_list items:Array[String] -> Result[Array[String], String]
+  mut products: Array[String] = []
+  for item in items
+    t = item.trim
+    if t.is_empty
+      continue
+    p = (normalize_takeout_product t)?
+    mut dup = false
+    for ex in products
+      if ex == p
+        dup = true
+    if not dup
+      products.push p
+  if products.is_empty
+    return Err "At least one Takeout product is required"
+  Ok products
+
+def takeout_products_text products:Array[String] -> String
+  products.string.join ", "
+
+## ── Streaming SHA-256 (1 MiB chunks via OpenSSL EVP) ────────────────────────
+
+def sha256_file file_path:String -> Result[String, String]
+  fd = libc.open file_path libc.O_RDONLY 0
+  if fd < 0
+    return Err "Cannot open file for sha256: $file_path"
+  mut hex_out = ""
+  mut ok = false
+  unsafe
+    mut hc = ffi.dlopen "libcrypto.so.3"
+    if hc == 0
+      hc = ffi.dlopen "libcrypto.so"
+    if hc != 0
+      fn_new = ffi.dlsym hc "EVP_MD_CTX_new"
+      fn_free = ffi.dlsym hc "EVP_MD_CTX_free"
+      fn_sha256 = ffi.dlsym hc "EVP_sha256"
+      fn_init = ffi.dlsym hc "EVP_DigestInit_ex"
+      fn_upd = ffi.dlsym hc "EVP_DigestUpdate"
+      fn_fin = ffi.dlsym hc "EVP_DigestFinal_ex"
+      if fn_new != 0 and fn_free != 0 and fn_sha256 != 0 and fn_init != 0 and fn_upd != 0 and fn_fin != 0
+        ctx = ffi.call0 fn_new
+        md = ffi.call0 fn_sha256
+        buf = ffi.alloc 1048576
+        digest = ffi.alloc 64
+        dlen_box = ffi.alloc 8
+        if ctx != 0 and md != 0 and buf != 0 and digest != 0 and dlen_box != 0
+          if (libc.c_i32 (ffi.call3 fn_init ctx md 0)) == 1
+            mut read_ok = true
+            while true
+              n = libc.read fd buf 1048576
+              if n == 0
+                break
+              if n < 0
+                read_ok = false
+                break
+              if (libc.c_i32 (ffi.call3 fn_upd ctx buf n)) != 1
+                read_ok = false
+                break
+            if read_ok
+              ffi.write_i32 dlen_box 0 0
+              if (libc.c_i32 (ffi.call3 fn_fin ctx digest dlen_box)) == 1
+                dlen = ffi.read_u32 dlen_box 0
+                hex_out = crypto.hex_encode (libc.ptr_to_bytes digest dlen)
+                ok = true
+        if dlen_box != 0
+          ffi.free dlen_box
+        if digest != 0
+          ffi.free digest
+        if buf != 0
+          ffi.free buf
+        if ctx != 0
+          _ = ffi.call1 fn_free ctx
+  _ = libc.close fd
+  if not ok
+    return Err "Failed to compute SHA-256 for $file_path"
+  Ok hex_out
+
+def sha256_fd fd:i64 -> Result[(String, i64), String]
+  mut hex_out = ""
+  mut total_size: i64 = 0
+  mut ok = false
+  unsafe
+    mut hc = ffi.dlopen "libcrypto.so.3"
+    if hc == 0
+      hc = ffi.dlopen "libcrypto.so"
+    if hc != 0
+      fn_new = ffi.dlsym hc "EVP_MD_CTX_new"
+      fn_free = ffi.dlsym hc "EVP_MD_CTX_free"
+      fn_sha256 = ffi.dlsym hc "EVP_sha256"
+      fn_init = ffi.dlsym hc "EVP_DigestInit_ex"
+      fn_upd = ffi.dlsym hc "EVP_DigestUpdate"
+      fn_fin = ffi.dlsym hc "EVP_DigestFinal_ex"
+      if fn_new != 0 and fn_free != 0 and fn_sha256 != 0 and fn_init != 0 and fn_upd != 0 and fn_fin != 0
+        ctx = ffi.call0 fn_new
+        md = ffi.call0 fn_sha256
+        buf = ffi.alloc 1048576
+        digest = ffi.alloc 64
+        dlen_box = ffi.alloc 8
+        if ctx != 0 and md != 0 and buf != 0 and digest != 0 and dlen_box != 0
+          if (libc.c_i32 (ffi.call3 fn_init ctx md 0)) == 1
+            mut read_ok = true
+            while true
+              n = libc.read fd buf 1048576
+              if n == 0
+                break
+              if n < 0
+                read_ok = false
+                break
+              total_size += n
+              if (libc.c_i32 (ffi.call3 fn_upd ctx buf n)) != 1
+                read_ok = false
+                break
+            if read_ok
+              ffi.write_i32 dlen_box 0 0
+              if (libc.c_i32 (ffi.call3 fn_fin ctx digest dlen_box)) == 1
+                dlen = ffi.read_u32 dlen_box 0
+                hex_out = crypto.hex_encode (libc.ptr_to_bytes digest dlen)
+                ok = true
+        if dlen_box != 0
+          ffi.free dlen_box
+        if digest != 0
+          ffi.free digest
+        if buf != 0
+          ffi.free buf
+        if ctx != 0
+          _ = ffi.call1 fn_free ctx
+  if not ok
+    return Err "Failed to compute SHA-256 from stream"
+  Ok (hex_out, total_size)
+
+def same_file a:path.Path b:path.Path -> bool
+  sa = libc.stat_info a.str
+  sb = libc.stat_info b.str
+  if (not sa.ok) or (not sb.ok)
+    return false
+  if sa.size != sb.size
+    return false
+  ha = sha256_file a.str
+  hb = sha256_file b.str
+  if ha.is_err or hb.is_err
+    return false
+  ha.unwrap == hb.unwrap
+
+def _split_stem_suffix name:String -> (String, String)
+  dot = str_rfind name "."
+  if dot <= 0
+    return (name, "")
+  (name[0:dot], name[dot:])
+
+def collision_name dst:path.Path src:path.Path -> path.Path
+  h_full = (sha256_file src.str) ?? "000000000000"
+  h = if h_full.length >= 12 then h_full[0:12] else h_full
+  parent = dst.parent
+  base = dst.name
+  ss = _split_stem_suffix base
+  mut candidate = parent.join "${ss.0}.collision-$h${ss.1}"
+  mut n: i64 = 2
+  while candidate.exists
+    if same_file candidate src
+      return candidate
+    candidate = parent.join "${ss.0}.collision-$h-$n${ss.1}"
+    n += 1
+  candidate
+
+## ── File, Path, Formatting & JSON Helpers ───────────────────────────────────
+
+def write_private_json_if_changed target:path.Path content_in:String -> Result[(), String]
+  mut content = content_in
+  if not (content.ends_with "\n")
+    content += "\n"
+  if target.exists
+    prev = target.read ?? ""
+    if prev == content
+      _ = libc.chmod target.str 384
+      return Ok ()
+  config.write_private_json target content
+
+def first_existing_path paths:Array[path.Path] default_p:path.Path -> path.Path
+  for p in paths
+    if p.exists
+      return p
+  default_p
+
+def resolve_abs_path p:path.Path -> path.Path
+  exp = config.expand_tilde p.str
+  rp = fs.realpath exp.str
+  if not rp.is_empty
+    return path.new rp
+  if exp.str.starts_with "/"
+    return exp
+  cwd = env.current_dir ?? ""
+  if cwd.is_empty
+    return exp
+  (path.new cwd).join exp.str
+
+def is_symlink_path p:String -> bool
+  mode = libc.lstat_mode p
+  if mode < 0
+    return false
+  (mode & libc.S_IFMT) == libc.S_IFLNK
+
+def format_fixed1 v:f64 -> String
+  neg = v < 0.0
+  av = if neg then (0.0 - v) else v
+  tenths = ((av * 10.0) + 0.5) as i64
+  whole = tenths / 10
+  frac = tenths % 10
+  pfx = if neg then "-" else ""
+  "$pfx$whole.$frac"
+
+def format_fixed2 v:f64 -> String
+  neg = v < 0.0
+  av = if neg then (0.0 - v) else v
+  hundredths = ((av * 100.0) + 0.5) as i64
+  whole = hundredths / 100
+  frac = hundredths % 100
+  pfx = if neg then "-" else ""
+  f_s = if frac < 10 then "0$frac" else "$frac"
+  "$pfx$whole.$f_s"
+
+def format_bytes size:i64 -> String
+  if size < 1024
+    return "$size B"
+  mut val = size as f64
+  units = ["B", "KiB", "MiB", "GiB", "TiB"]
+  mut idx: i64 = 0
+  while idx < (units.length - 1) and val >= 1024.0
+    val = val / 1024.0
+    idx += 1
+  "${format_fixed1 val} ${units[idx]}"
+
+def format_gib_rounded size:i64 -> String
+  gib = ((size as f64) / 1073741824.0 + 0.5) as i64
+  ## Add thousands commas
+  s = "$gib"
+  n = s.length
+  if n <= 3
+    return "$s GiB"
+  mut out = ""
+  mut i: i64 = 0
+  while i < n
+    if i > 0 and ((n - i) % 3) == 0
+      out += ","
+    out += str_from_byte (str_byte_at s i)
+    i += 1
+  "$out GiB"
+
+def sort_strings arr:Array[String] -> Array[String]
+  mut xs = arr
+  mut i: i64 = 1
+  while i < xs.length
+    cur = xs[i]
+    mut j = i - 1
+    while j >= 0 and (str_cmp xs[j] cur) > 0
+      xs[j + 1] = xs[j]
+      j -= 1
+    xs[j + 1] = cur
+    i += 1
+  xs
+
+def str_cmp a:String b:String -> i64
+  na = a.length
+  nb = b.length
+  mut i: i64 = 0
+  while i < na and i < nb
+    ba = str_byte_at a i
+    bb = str_byte_at b i
+    if ba != bb
+      return ba - bb
+    i += 1
+  na - nb
+
+def dedup_strings items:Array[String] -> Array[String]
+  mut out: Array[String] = []
+  for s in items
+    mut seen = false
+    for ex in out
+      if ex == s
+        seen = true
+    if not seen
+      out.push s
+  out
+
+## ── URL & HTML Helpers ──────────────────────────────────────────────────────
+
+def redact_url raw:String -> String
+  p = url.parse raw
+  mut netloc = p.host
+  if not p.port.is_empty
+    netloc = "${p.host}:${p.port}"
+  "${p.scheme}://$netloc${p.path}?..."
+
+def archive_download_key raw_url:String -> String
+  p = url.parse raw_url
+  job = (url.query_get p.query "j") ?? ""
+  idx = (url.query_get p.query "i") ?? ""
+  if (not job.is_empty) and (not idx.is_empty)
+    return "$job:$idx"
+  raw_url
+
+def takeout_export_id_from_url raw_url:String -> Option[String]
+  p = url.parse raw_url
+  if let Some(j) = url.query_get p.query "j"
+    if not j.is_empty
+      return Some j
+  m_idx = str_index_of p.path "/manage/archive/"
+  if m_idx >= 0
+    rest = p.path[(m_idx + 16):]
+    mut end_i = rest.length
+    sl = str_index_of rest "/"
+    if sl >= 0 and sl < end_i
+      end_i = sl
+    if end_i > 0
+      return Some rest[0:end_i]
+  for qp in url.parse_query p.query
+    if qp.key == "continue" or qp.key == "followup"
+      if let Some(nested_id) = takeout_export_id_from_url qp.value
+        return Some nested_id
+  None
+
+def takeout_export_id urls:Array[String] -> Option[String]
+  for u in urls
+    if let Some(id) = takeout_export_id_from_url u
+      return Some id
+  None
+
+def _parse_hex_i64 s:String -> i64
+  mut acc: i64 = 0
+  mut i: i64 = 0
+  while i < s.length
+    b = str_byte_at s i
+    mut v: i64 = -1
+    if b >= 48 and b <= 57
+      v = b - 48
+    elif b >= 65 and b <= 70
+      v = b - 55
+    elif b >= 97 and b <= 102
+      v = b - 87
+    if v < 0
+      return -1
+    acc = (acc * 16) + v
+    i += 1
+  acc
+
+def _utf8_encode_cp cp:i64 -> String
+  if cp < 128
+    return str_from_byte cp
+  if cp < 2048
+    return "${str_from_byte (192 | (cp >> 6))}${str_from_byte (128 | (cp & 63))}"
+  if cp < 65536
+    return "${str_from_byte (224 | (cp >> 12))}${str_from_byte (128 | ((cp >> 6) & 63))}${str_from_byte (128 | (cp & 63))}"
+  "${str_from_byte (240 | (cp >> 18))}${str_from_byte (128 | ((cp >> 12) & 63))}${str_from_byte (128 | ((cp >> 6) & 63))}${str_from_byte (128 | (cp & 63))}"
+
+def html_unescape s:String -> String
+  mut out = ""
+  n = s.length
+  mut i: i64 = 0
+  while i < n
+    b = str_byte_at s i
+    if b == 38
+      semi = str_index_of s[i:] ";"
+      if semi > 1 and semi <= 12
+        ent = s[(i + 1):(i + semi)]
+        mut rep = ""
+        mut matched = true
+        if ent == "amp"
+          rep = "&"
+        elif ent == "lt"
+          rep = "<"
+        elif ent == "gt"
+          rep = ">"
+        elif ent == "quot"
+          rep = "\""
+        elif ent == "apos" or ent == "#39" or ent == "#x27"
+          rep = "'"
+        elif ent == "nbsp"
+          rep = " "
+        elif ent.starts_with "#x" or ent.starts_with "#X"
+          cp = _parse_hex_i64 ent[2:]
+          if cp > 0
+            rep = _utf8_encode_cp cp
+          else
+            matched = false
+        elif ent.starts_with "#"
+          if let Some(cp) = string.try_parse_i64 ent[1:]
+            if cp > 0
+              rep = _utf8_encode_cp cp
+            else
+              matched = false
+          else
+            matched = false
+        else
+          matched = false
+        if matched
+          out += rep
+          i += semi + 1
+          continue
+    out += str_from_byte b
+    i += 1
+  out
+
+## ── Subprocess Helpers with Custom Env & Passthrough/Capture ────────────────
+
+struct CmdResult
+  code: i64
+  stdout: String
+  stderr: String
+
+def run_cmd_capture prog:String args:Array[String] env_pairs:Array[(String, String)]=[] cwd:String="" -> Result[CmdResult, String]
+  mut cmd = process.Command.new prog
+  cmd.args args
+  cmd.envs env_pairs
+  if not cwd.is_empty
+    cmd.current_dir cwd
+  cmd.stdout 1
+  cmd.stderr 1
+  mut child = (cmd.spawn)?
+  out = (child.wait_with_output)?
+  Ok CmdResult
+    code: out.status.code ?? -1
+    stdout: out.stdout
+    stderr: out.stderr
+
+def run_cmd_inherit prog:String args:Array[String] env_pairs:Array[(String, String)]=[] cwd:String="" -> Result[i64, String]
+  mut cmd = process.Command.new prog
+  cmd.args args
+  cmd.envs env_pairs
+  if not cwd.is_empty
+    cmd.current_dir cwd
+  mut child = (cmd.spawn)?
+  st = (child.wait)?
+  Ok (st.code ?? -1)
+
+def run_cmd_quiet prog:String args:Array[String] env_pairs:Array[(String, String)]=[] -> i64
+  mut cmd = process.Command.new prog
+  cmd.args args
+  cmd.envs env_pairs
+  cmd.stdout 2
+  cmd.stderr 2
+  match cmd.spawn
+    Ok(child_val) ->
+      mut ch = child_val
+      match ch.wait
+        Ok(st) -> st.code ?? -1
+        Err(_) -> -1
+    Err(_) -> -1
+
+def open_target target:String -> bool
+  opener = process.which "xdg-open"
+  if opener.is_empty
+    return false
+  pid = process.spawn_detached opener [target]
+  pid > 0
+
+def random_urlsafe_token num_bytes:i64 -> Result[String, String]
+  bs = (crypto.random_bytes num_bytes)?
+  Ok (encoding.URL_SAFE_NO_PAD.encode bs)
+
+def find_browser_cli -> Option[path.Path]
+  for name in ["brave", "brave-browser", "google-chrome", "chromium", "chromium-browser"]
+    found = process.which name
+    if not found.is_empty
+      return Some (path.new found)
+  None
+
+def credential_search_dirs -> Array[path.Path]
+  [config.home_dir.join "Downloads", config.config_dir]
+
+def _matches_cred_pattern nm:String -> bool
+  if not (nm.ends_with ".json")
+    return false
+  (nm.starts_with "client_secret") or (nm.starts_with "credentials") or (nm.starts_with "google_oauth") or (nm.starts_with "oauth")
+
+def discover_credentials_cli -> Result[Option[path.Path], String]
+  mut candidates: Array[path.Path] = []
+  for dir in credential_search_dirs
+    if not dir.is_dir
+      continue
+    names = sort_strings (fs.list_dir dir.str)
+    for nm in names
+      if _matches_cred_pattern nm
+        p = dir.join nm
+        if p.is_file
+          candidates.push p
+  if candidates.length == 1
+    out_println "Found Google OAuth client JSON: ${candidates[0].str}"
+    return Ok (Some candidates[0])
+  if candidates.is_empty
+    return Ok None
+  out_println "Found multiple possible Google OAuth client JSON files:"
+  mut idx: i64 = 0
+  while idx < candidates.length
+    out_println "${idx + 1}. ${candidates[idx].str}"
+    idx += 1
+  if (libc.isatty 0) == 0
+    return Err "Pass --credentials because multiple OAuth JSON files were found"
+  while true
+    out_write "Use which file? "
+    match read_stdin_line
+      None -> return Err "INTERRUPTED"
+      Some(raw) ->
+        if let Some(n) = string.try_parse_i64 raw.trim
+          if n >= 1 and n <= candidates.length
+            return Ok (Some candidates[n - 1])
+        out_println "Enter one of the listed numbers."
+  Ok None
+
+def explain_missing_credentials -> ()
+  out_println ""
+  out_println "I need one Gmail API setup file so I can monitor your inbox for the Takeout email."
+  out_println "This is not your Google password and it is not a Takeout archive."
+  out_println "It is the OAuth client JSON downloaded from Google Cloud, usually named like:"
+  out_println "  client_secret_1234567890-abc.apps.googleusercontent.com.json"
+  out_println ""
+  out_println "Step-by-step:"
+  out_println "  1. Open https://console.cloud.google.com/apis/library/gmail.googleapis.com"
+  out_println "  2. Select or create a Google Cloud project."
+  out_println "  3. Click Enable for the Gmail API."
+  out_println "  4. Open https://console.cloud.google.com/auth/overview"
+  out_println "  5. If Google Auth Platform is not configured, click Get started."
+  out_println "  6. App name: autotakeout. User support email: your email."
+  out_println "  7. Audience: choose Internal if this is a Workspace account and it is offered;"
+  out_println "     otherwise choose External/Testing and add your own Gmail as a test user if asked."
+  out_println "  8. Contact email: your email. Accept the user data policy and finish."
+  out_println "  9. Open https://console.cloud.google.com/auth/clients"
+  out_println " 10. Click Create client, choose Application type: Desktop app."
+  out_println " 11. Name it autotakeout, click Create, then download the JSON file."
+  out_println " 12. Put that JSON in this repo, ~/Downloads, or ~/.config/autotakeout."
+  out_println ""
+  out_println "I looked in:"
+  for dir in credential_search_dirs
+    out_println "  ${dir.str}"
+  out_println ""
+  out_println "Paste the path to the downloaded JSON below, or press Ctrl-C and rerun after moving it."
+
+test "engine_util_products_urls_and_html"
+  p1 = parse_takeout_products_str "photos, gmail, google-drive, photos"
+  assert p1.is_ok
+  prods = p1.unwrap
+  assert_eq prods.length 3
+  assert_eq prods[0] "Google Photos"
+  assert_eq prods[1] "Mail"
+  assert_eq prods[2] "Drive"
+  assert_eq (takeout_products_text prods) "Google Photos, Mail, Drive"
+  assert (normalize_takeout_product "unknown_thing").is_err
+
+  u = "https://takeout.google.com/takeout/download?j=abc-123&i=2&user=999"
+  assert_eq (archive_download_key u) "abc-123:2"
+  assert_eq ((takeout_export_id_from_url u) ?? "") "abc-123"
+  assert_eq (redact_url u) "https://takeout.google.com/takeout/download?..."
+  assert_eq (html_unescape "a&amp;b &lt;c&gt; &#x27;d&#39; &quot;e&quot;") "a&b <c> 'd' \"e\""
+  assert_eq (format_bytes 512) "512 B"
+  assert_eq (format_bytes 1536) "1.5 KiB"
+  assert_eq (format_bytes 1073741824) "1.0 GiB"
+
+test "engine_util_streaming_sha256_and_collision"
+  tmp = (fs.mkdtemp "autotakeout-util-").unwrap
+  f1 = (path.new tmp).join "a.txt"
+  f2 = (path.new tmp).join "b.txt"
+  f3 = (path.new tmp).join "c.txt"
+  _ = f1.write "hello world"
+  _ = f2.write "hello world"
+  _ = f3.write "different!"
+  h1 = (sha256_file f1.str).unwrap
+  assert_eq h1 "b94d27b9934d3e08a52e52d7da7dabfac484efe37a5380ee9088f7ace2efcde9"
+  assert (same_file f1 f2)
+  assert (not (same_file f1 f3))
+  col = collision_name f1 f3
+  assert (col.name.starts_with "a.collision-")
+  assert (col.name.ends_with ".txt")
+  _ = fs.remove_tree tmp

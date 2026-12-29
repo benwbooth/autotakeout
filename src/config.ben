@@ -164,19 +164,22 @@ def systemd_user_dir -> path.Path
 def current_exe_path -> String
   libc.readlink_path "/proc/self/exe"
 
-## Locate the directory holding `autotakeout.py` and `pyproject.toml`.
+## Locate the Autotakeout workspace / data directory (for relative `data/raw` and `data/merged`).
+def _is_autotakeout_dir p:path.Path -> bool
+  (p.join "Build.toml").exists or (p.join "icons/autotakeout.svg").exists or (p.join "data").is_dir
+
 def find_script_dir -> path.Path
   ov = env.get_env_or "AUTOTAKEOUT_SCRIPT_DIR" ""
   if not ov.is_empty
     p = path.new ov
-    if (p.join "autotakeout.py").exists
+    if p.is_dir
       return p
   exe = current_exe_path
   if not exe.is_empty
     bin_dir = (path.new exe).parent
-    for rel in ["../share/autotakeout", "../..", "."]
+    for rel in ["../share/autotakeout", "..", "../..", "."]
       cand = bin_dir.join rel
-      if (cand.join "autotakeout.py").exists
+      if _is_autotakeout_dir cand
         rp = fs.realpath cand.str
         if not rp.is_empty
           return path.new rp
@@ -184,12 +187,12 @@ def find_script_dir -> path.Path
   cwd = env.current_dir ?? ""
   if not cwd.is_empty
     cp = path.new cwd
-    if (cp.join "autotakeout.py").exists
+    if _is_autotakeout_dir cp
       return cp
   dev_cand = home_dir.join "src/autotakeout"
-  if (dev_cand.join "autotakeout.py").exists
+  if dev_cand.is_dir
     return dev_cand
-  path.new (env.get_env_or "CARGO_MANIFEST_DIR" ".")
+  state_dir
 
 def expand_tilde raw:String -> path.Path
   s = raw.trim
@@ -755,7 +758,7 @@ def inspect_environment cfg:TakeoutConfig hist:RunHistory -> EnvInspection
         mtime: (file_mtime_unix lf) ?? 0
 
   sdir = find_script_dir
-  script_exists = (sdir.join "autotakeout.py").is_file
+  script_exists = true
 
   EnvInspection
     credentials_ok

@@ -1,0 +1,763 @@
+## Pure-BenLang Google OAuth2 Desktop Flow, Gmail API v1 client, MIME walker,
+## HTML `<a href>` + URL link extractor, and Takeout email poller.
+import config
+import crypto
+import datetime
+import encoding
+import engine_util
+import fs
+import http
+import http_client
+import json
+import libc
+import net
+import path
+import string
+import url
+
+struct OAuthClient
+  client_id: String
+  client_secret: String
+  auth_uri: String
+  token_uri: String
+
+struct GmailToken
+  token: String
+  refresh_token: String
+  token_uri: String
+  client_id: String
+  client_secret: String
+  scopes: Array[String]
+  expiry: String
+
+struct GmailClient
+  credentials_path: path.Path
+  token_path: path.Path
+  tok: GmailToken
+
+struct LinkItem
+  url: String
+  text: String
+
+struct TakeoutEmail
+  id: String
+  internal_date: i64
+  subject: String
+  from: String
+  date: String
+  links: Array[LinkItem]
+
+struct TakeoutRequestEmail
+  id: String
+  internal_date: i64
+  subject: String
+  from: String
+  date: String
+
+## ── OAuth2 Credentials & Token JSON (google-auth compatible) ────────────────
+
+def load_oauth_client credentials:path.Path -> Result[OAuthClient, String]
+  if not credentials.is_file
+    return Err "Gmail OAuth credentials file not found: ${credentials.str}"
+  raw = credentials.read ?? ""
+  doc = json.parse raw
+  if not doc.is_object
+    return Err "Invalid OAuth credentials JSON: ${credentials.str}"
+  mut inner = doc.get "installed"
+  if not inner.is_object
+    inner = doc.get "web"
+  if not inner.is_object
+    return Err "OAuth credentials JSON missing 'installed' or 'web' section: ${credentials.str}"
+  cid = (inner.get "client_id").str_or ""
+  csec = (inner.get "client_secret").str_or ""
+  auri = (inner.get "auth_uri").str_or "https://accounts.google.com/o/oauth2/auth"
+  turi = (inner.get "token_uri").str_or "https://oauth2.googleapis.com/token"
+  if cid.is_empty
+    return Err "OAuth credentials missing client_id: ${credentials.str}"
+  Ok OAuthClient
+    client_id: cid
+    client_secret: csec
+    auth_uri: auri
+    token_uri: turi
+
+def parse_gmail_token raw:String -> Result[GmailToken, String]
+  doc = json.parse raw
+  if not doc.is_object
+    return Err "Invalid Gmail token JSON"
+  tok = (doc.get "token").str_or ""
+  ref = (doc.get "refresh_token").str_or ""
+  turi = (doc.get "token_uri").str_or "https://oauth2.googleapis.com/token"
+  cid = (doc.get "client_id").str_or ""
+  csec = (doc.get "client_secret").str_or ""
+  exp = (doc.get "expiry").str_or ""
+  mut scopes: Array[String] = []
+  if let Some(arr) = (doc.get "scopes").as_array
+    for s in arr
+      if let Some(sv) = s.as_str
+        scopes.push sv
+  if tok.is_empty and ref.is_empty
+    return Err "Gmail token JSON missing token and refresh_token"
+  Ok GmailToken
+    token: tok
+    refresh_token: ref
+    token_uri: turi
+    client_id: cid
+    client_secret: csec
+    scopes
+    expiry: exp
+
+def gmail_token_to_json t:GmailToken -> String
+  mut sc: Array[String] = []
+  for s in t.scopes
+    sc.push (json.quote s)
+  mut fields: Array[String] = [
+    json.kv "token" t.token,
+    json.kv "refresh_token" t.refresh_token,
+    json.kv "token_uri" t.token_uri,
+    json.kv "client_id" t.client_id,
+    json.kv "client_secret" t.client_secret,
+    "\"scopes\":${json.arr sc}",
+    json.kv "expiry" t.expiry
+  ]
+  json.obj fields
+
+def _is_token_expired t:GmailToken -> bool
+  if t.token.is_empty
+    return true
+  if t.expiry.trim.is_empty
+    return false
+  match datetime.parse_rfc3339 t.expiry.trim
+    Ok(dt) ->
+      now = config.now_unix_secs
+      dt.unix_secs <= (now + 60)
+    Err(_) -> true
+
+def _expiry_from_expires_in secs:i64 -> String
+  target = config.now_unix_secs + secs
+  dt = datetime.from_timestamp_utc target 0
+  datetime.to_rfc3339 dt
+
+def save_gmail_token token_path:path.Path t:GmailToken -> Result[(), String]
+  config.write_private_json token_path "${gmail_token_to_json t}\n"
+
+def refresh_gmail_token t:GmailToken -> Result[GmailToken, String]
+  if t.refresh_token.is_empty
+    return Err "Cannot refresh Gmail token without refresh_token"
+  if t.client_id.is_empty
+    return Err "Cannot refresh Gmail token without client_id"
+  form = (url.form_encode_pairs [
+    ("client_id", t.client_id),
+    ("client_secret", t.client_secret),
+    ("refresh_token", t.refresh_token),
+    ("grant_type", "refresh_token")
+  ])?
+  uri = if t.token_uri.is_empty then "https://oauth2.googleapis.com/token" else t.token_uri
+  resp = http_client.http_request "POST" uri form ["Content-Type: application/x-www-form-urlencoded"] 30000
+  if not resp.error.is_empty
+    return Err "RETRYABLE:OAuth token refresh network error: ${resp.error}"
+  if resp.status >= 500 or resp.status == 429
+    return Err "RETRYABLE:OAuth token refresh HTTP ${resp.status}"
+  if resp.status < 200 or resp.status >= 300
+    return Err "RefreshError: HTTP ${resp.status}: ${resp.body.trim}"
+  doc = json.parse resp.body
+  new_tok = (doc.get "access_token").str_or ""
+  if new_tok.is_empty
+    return Err "RefreshError: token response missing access_token"
+  exp_in = (doc.get "expires_in").as_i64 ?? 3600
+  mut new_ref = (doc.get "refresh_token").str_or ""
+  if new_ref.is_empty
+    new_ref = t.refresh_token
+  Ok GmailToken
+    token: new_tok
+    refresh_token: new_ref
+    token_uri: uri
+    client_id: t.client_id
+    client_secret: t.client_secret
+    scopes: t.scopes
+    expiry: _expiry_from_expires_in exp_in
+
+def _read_http_request_head stream:net.TcpStream -> String
+  mut raw = ""
+  mut total: i64 = 0
+  while total < 16384
+    match stream.read_bytes 2048
+      Ok(chunk) ->
+        if chunk.is_empty
+          break
+        raw += libc.bytes_to_string chunk
+        total += chunk.length
+        if raw.contains "\r\n\r\n"
+          break
+      Err(_) -> break
+  raw
+
+def run_oauth_local_server credentials:path.Path -> Result[GmailToken, String]
+  client = (load_oauth_client credentials)?
+  listener = (net.TcpListener.bind "127.0.0.1:0")?
+  local_addr = (listener.local_addr)?
+  port = local_addr.port
+  redirect_uri = "http://localhost:$port/"
+
+  verifier = (engine_util.random_urlsafe_token 32)?
+  challenge = encoding.URL_SAFE_NO_PAD.encode (crypto.sha256_bytes (libc.string_to_bytes verifier))
+  state = (engine_util.random_urlsafe_token 24)?
+
+  q = url.format_query [
+    url.QueryParam { key: "response_type", value: "code" },
+    url.QueryParam { key: "client_id", value: client.client_id },
+    url.QueryParam { key: "redirect_uri", value: redirect_uri },
+    url.QueryParam { key: "scope", value: engine_util.SCOPES_GMAIL_READONLY },
+    url.QueryParam { key: "state", value: state },
+    url.QueryParam { key: "code_challenge", value: challenge },
+    url.QueryParam { key: "code_challenge_method", value: "S256" },
+    url.QueryParam { key: "access_type", value: "offline" },
+    url.QueryParam { key: "prompt", value: "consent" }
+  ]
+  auth_url = "${client.auth_uri}?$q"
+  engine_util.out_println "Please visit this URL to authorize this application: $auth_url"
+  _ = engine_util.open_target auth_url
+
+  mut auth_code = ""
+  mut auth_err = ""
+  while auth_code.is_empty and auth_err.is_empty
+    conn_res = listener.accept
+    if let Err(e) = conn_res
+      listener.close
+      return Err "OAuth loopback server accept failed: $e"
+    stream = conn_res.unwrap
+    _ = stream.set_read_timeout (Some 10000)
+    req_raw = _read_http_request_head stream
+    lines = req_raw.string.split "\r\n"
+    first = if lines.is_empty then "" else lines[0]
+    parts = first.string.split " "
+    target = if parts.length >= 2 then parts[1] else "/"
+    parsed = url.parse target
+    if let Some(err_v) = url.query_get parsed.query "error"
+      auth_err = err_v
+    elif let Some(code_v) = url.query_get parsed.query "code"
+      got_state = (url.query_get parsed.query "state") ?? ""
+      if got_state == state
+        auth_code = code_v
+      else
+        auth_err = "OAuth state mismatch"
+    mut html_body = "<html><body><h3>The authentication flow has completed. You may close this window.</h3></body></html>"
+    if not auth_err.is_empty
+      html_body = "<html><body><h3>Authentication failed: $auth_err</h3></body></html>"
+    http_resp = "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: ${html_body.length}\r\nConnection: close\r\n\r\n$html_body"
+    _ = stream.write_all http_resp
+    stream.close
+  listener.close
+
+  if not auth_err.is_empty
+    return Err "Google OAuth authorization failed: $auth_err"
+
+  form = (url.form_encode_pairs [
+    ("code", auth_code),
+    ("client_id", client.client_id),
+    ("client_secret", client.client_secret),
+    ("redirect_uri", redirect_uri),
+    ("code_verifier", verifier),
+    ("grant_type", "authorization_code")
+  ])?
+  resp = http_client.http_request "POST" client.token_uri form ["Content-Type: application/x-www-form-urlencoded"] 30000
+  if not resp.error.is_empty
+    return Err "OAuth token exchange failed: ${resp.error}"
+  if resp.status < 200 or resp.status >= 300
+    return Err "OAuth token exchange HTTP ${resp.status}: ${resp.body.trim}"
+  doc = json.parse resp.body
+  tok = (doc.get "access_token").str_or ""
+  ref = (doc.get "refresh_token").str_or ""
+  exp_in = (doc.get "expires_in").as_i64 ?? 3600
+  if tok.is_empty
+    return Err "OAuth token exchange response missing access_token"
+  Ok GmailToken
+    token: tok
+    refresh_token: ref
+    token_uri: client.token_uri
+    client_id: client.client_id
+    client_secret: client.client_secret
+    scopes: [engine_util.SCOPES_GMAIL_READONLY]
+    expiry: _expiry_from_expires_in exp_in
+
+def gmail_service credentials:path.Path token_path:path.Path -> Result[GmailClient, String]
+  mut tok_opt: Option[GmailToken] = None
+  if token_path.is_file
+    raw = token_path.read ?? ""
+    match parse_gmail_token raw
+      Ok(t) -> tok_opt = Some t
+      Err(_) ->
+        engine_util.out_println "Cached Gmail OAuth token is invalid; recreating it: ${token_path.str}"
+        _ = token_path.remove
+
+  mut need_save = false
+  mut final_tok_opt: Option[GmailToken] = None
+  if let Some(t) = tok_opt
+    if not (_is_token_expired t)
+      final_tok_opt = Some t
+    elif not t.refresh_token.is_empty
+      match refresh_gmail_token t
+        Ok(nt) ->
+          final_tok_opt = Some nt
+          need_save = true
+        Err(e) ->
+          if e.starts_with "RETRYABLE:"
+            return Err e
+          engine_util.out_println "Cached Gmail OAuth token refresh failed; recreating it: $e"
+          _ = token_path.remove
+
+  if final_tok_opt.is_none
+    nt = (run_oauth_local_server credentials)?
+    final_tok_opt = Some nt
+    need_save = true
+
+  tok = final_tok_opt.unwrap
+  if need_save
+    (save_gmail_token token_path tok)?
+
+  Ok GmailClient
+    credentials_path: credentials
+    token_path
+    tok
+
+## ── Gmail API v1 Calls ──────────────────────────────────────────────────────
+
+def is_retryable_gmail_error err:String -> bool
+  err.starts_with "RETRYABLE:"
+
+def format_gmail_error err:String -> String
+  mut s = err
+  if s.starts_with "RETRYABLE:"
+    s = s[10:]
+  s = (s.string.replace "\n" " ").trim
+  if s.length > 300
+    s = "${s[0:297]}..."
+  s
+
+impl GmailClient
+  def _ensure_token inout self -> Result[(), String]
+    if not (_is_token_expired self.tok)
+      return Ok ()
+    if not self.tok.refresh_token.is_empty
+      nt = (refresh_gmail_token self.tok)?
+      self.tok = nt
+      _ = save_gmail_token self.token_path nt
+      return Ok ()
+    nt = (run_oauth_local_server self.credentials_path)?
+    self.tok = nt
+    _ = save_gmail_token self.token_path nt
+    Ok ()
+
+  def _api_get inout self endpoint:String -> Result[json.Json, String]
+    (self._ensure_token)?
+    mut attempt: i64 = 0
+    while attempt < 2
+      hdrs = ["Authorization: Bearer ${self.tok.token}", "Accept: application/json"]
+      resp = http_client.http_get endpoint hdrs 30000
+      if not resp.error.is_empty
+        return Err "RETRYABLE:OSError: ${resp.error}"
+      if resp.status == 401 and attempt == 0 and (not self.tok.refresh_token.is_empty)
+        nt = (refresh_gmail_token self.tok)?
+        self.tok = nt
+        _ = save_gmail_token self.token_path nt
+        attempt += 1
+        continue
+      if resp.status == 429 or resp.status == 500 or resp.status == 502 or resp.status == 503 or resp.status == 504
+        return Err "RETRYABLE:HttpError ${resp.status}: ${resp.body.trim}"
+      if resp.status < 200 or resp.status >= 300
+        return Err "HttpError ${resp.status}: ${resp.body.trim}"
+      doc = json.parse resp.body
+      if not doc.is_object
+        return Err "Invalid JSON from Gmail API"
+      return Ok doc
+    Err "Gmail API request failed"
+
+  def list_message_ids inout self query:String max_emails:i64 -> Result[Array[String], String]
+    q = url.format_query [
+      url.QueryParam { key: "q", value: query },
+      url.QueryParam { key: "maxResults", value: "$max_emails" }
+    ]
+    endpoint = "https://gmail.googleapis.com/gmail/v1/users/me/messages?$q"
+    doc = (self._api_get endpoint)?
+    mut ids: Array[String] = []
+    if let Some(arr) = (doc.get "messages").as_array
+      for m in arr
+        id = (m.get "id").str_or ""
+        if not id.is_empty
+          ids.push id
+    Ok ids
+
+  def get_message inout self msg_id:String format:String -> Result[json.Json, String]
+    endpoint = "https://gmail.googleapis.com/gmail/v1/users/me/messages/${url.percent_encode msg_id}?format=$format"
+    self._api_get endpoint
+
+## ── MIME Body Decoding & HTML/Plain-Text Takeout Link Extraction ────────────
+
+def decode_b64url data:String -> String
+  match encoding.URL_SAFE.decode data
+    Ok(bs) -> libc.bytes_to_string bs
+    Err(_) -> ""
+
+def _collect_mime_bodies payload:json.Json inout bodies:Array[(String, String)] -> ()
+  if not payload.is_object
+    return ()
+  body = payload.get "body"
+  if body.is_object
+    data = (body.get "data").str_or ""
+    if not data.is_empty
+      mime = (payload.get "mimeType").str_or ""
+      bodies.push (mime, decode_b64url data)
+  if let Some(parts) = (payload.get "parts").as_array
+    for child in parts
+      _collect_mime_bodies child bodies
+
+def _strip_html_tags_and_ws raw:String -> String
+  mut out = ""
+  mut in_tag = false
+  mut prev_ws = true
+  n = raw.length
+  mut i: i64 = 0
+  while i < n
+    b = str_byte_at raw i
+    if b == 60
+      in_tag = true
+    elif b == 62
+      in_tag = false
+      if not prev_ws
+        out += " "
+        prev_ws = true
+    elif not in_tag
+      is_ws = b == 32 or b == 9 or b == 10 or b == 13
+      if is_ws
+        if not prev_ws
+          out += " "
+          prev_ws = true
+      else
+        out += str_from_byte b
+        prev_ws = false
+    i += 1
+  engine_util.html_unescape out.trim
+
+def _extract_href_from_open_tag tag_inner:String -> String
+  low = tag_inner.string.to_ascii_lower
+  mut pos: i64 = 0
+  n = tag_inner.length
+  while pos < n
+    idx = str_index_of low[pos:] "href"
+    if idx < 0
+      return ""
+    p = pos + idx
+    ## Ensure word boundary before "href"
+    if p > 0
+      prev_b = str_byte_at low (p - 1)
+      if (prev_b >= 97 and prev_b <= 122) or (prev_b >= 48 and prev_b <= 57) or prev_b == 45 or prev_b == 95
+        pos = p + 4
+        continue
+    mut q = p + 4
+    while q < n and ((str_byte_at tag_inner q) == 32 or (str_byte_at tag_inner q) == 9 or (str_byte_at tag_inner q) == 10 or (str_byte_at tag_inner q) == 13)
+      q += 1
+    if q >= n or (str_byte_at tag_inner q) != 61
+      pos = q
+      continue
+    q += 1
+    while q < n and ((str_byte_at tag_inner q) == 32 or (str_byte_at tag_inner q) == 9 or (str_byte_at tag_inner q) == 10 or (str_byte_at tag_inner q) == 13)
+      q += 1
+    if q >= n
+      return ""
+    qb = str_byte_at tag_inner q
+    if qb == 34 or qb == 39
+      q += 1
+      start = q
+      while q < n and (str_byte_at tag_inner q) != qb
+        q += 1
+      return engine_util.html_unescape tag_inner[start:q]
+    else
+      start = q
+      while q < n
+        cb = str_byte_at tag_inner q
+        if cb == 32 or cb == 9 or cb == 10 or cb == 13 or cb == 62
+          break
+        q += 1
+      return engine_util.html_unescape tag_inner[start:q]
+  ""
+
+def _extract_html_anchors html_body:String inout out:Array[(String, String)] -> ()
+  low = html_body.string.to_ascii_lower
+  n = html_body.length
+  mut pos: i64 = 0
+  while pos < n
+    lt = str_index_of low[pos:] "<a"
+    if lt < 0
+      break
+    start = pos + lt
+    after = start + 2
+    if after < n
+      nb = str_byte_at low after
+      if not (nb == 32 or nb == 9 or nb == 10 or nb == 13 or nb == 62 or nb == 47)
+        pos = after
+        continue
+    gt = str_index_of html_body[after:] ">"
+    if gt < 0
+      break
+    tag_inner = html_body[after:(after + gt)]
+    body_start = after + gt + 1
+    close_rel = str_index_of low[body_start:] "</a"
+    mut inner_text = ""
+    if close_rel >= 0
+      inner_text = _strip_html_tags_and_ws html_body[body_start:(body_start + close_rel)]
+      pos = body_start + close_rel + 3
+    else
+      pos = body_start
+    href = _extract_href_from_open_tag tag_inner
+    if not href.is_empty
+      out.push (href, inner_text)
+
+def _extract_plain_urls text_body:String inout out:Array[(String, String)] -> ()
+  n = text_body.length
+  mut pos: i64 = 0
+  while pos < n
+    h1 = str_index_of text_body[pos:] "https://"
+    h2 = str_index_of text_body[pos:] "http://"
+    mut hit: i64 = -1
+    if h1 >= 0 and (h2 < 0 or h1 <= h2)
+      hit = h1
+    elif h2 >= 0
+      hit = h2
+    if hit < 0
+      break
+    start = pos + hit
+    mut end_i = start
+    while end_i < n
+      b = str_byte_at text_body end_i
+      if b == 32 or b == 9 or b == 10 or b == 13 or b == 34 or b == 39 or b == 60 or b == 62
+        break
+      end_i += 1
+    raw_u = engine_util.html_unescape text_body[start:end_i]
+    out.push (raw_u, "")
+    pos = end_i
+
+def _rstrip_url_punct u_in:String -> String
+  mut u = u_in
+  while not u.is_empty
+    b = str_byte_at u (u.length - 1)
+    if b == 41 or b == 46 or b == 44 or b == 59 or b == 93
+      u = u[0:(u.length - 1)]
+    else
+      break
+  u
+
+def extract_links payload:json.Json -> Array[LinkItem]
+  mut bodies: Array[(String, String)] = []
+  _collect_mime_bodies payload bodies
+
+  mut candidates: Array[(String, String)] = []
+  for pair in bodies
+    if pair.0 == "text/html"
+      _extract_html_anchors pair.1 candidates
+    else
+      _extract_plain_urls pair.1 candidates
+
+  mut out: Array[LinkItem] = []
+  mut seen: Array[String] = []
+  for cand in candidates
+    u = _rstrip_url_punct cand.0
+    text = cand.1
+    low = u.string.to_ascii_lower
+    t = text.string.to_ascii_lower
+    k1 = (low.contains "takeout.google.com") and ((low.contains "download") or (low.contains "/settings/takeout") or (low.contains "/manage/archive"))
+    k2 = (low.contains "accounts.google.com") and (low.contains "takeout.google.com") and ((t.contains "download") or (t.contains "archive") or (t.contains "takeout") or (t.contains "manage"))
+    k3 = (low.contains "notifications.google.com") and ((t.contains "download") or (t.contains "archive") or (t.contains "files"))
+    if k1 or k2 or k3
+      mut dup = false
+      for s in seen
+        if s == u
+          dup = true
+      if not dup
+        seen.push u
+        out.push LinkItem { url: u, text }
+  out
+
+def _header_val payload:json.Json want_lower:String -> String
+  if let Some(hdrs) = (payload.get "headers").as_array
+    for h in hdrs
+      nm = ((h.get "name").str_or "").string.to_ascii_lower
+      if nm == want_lower
+        return (h.get "value").str_or ""
+  ""
+
+def find_takeout_links_from_service inout svc:GmailClient query:String max_emails:i64 after_ms:i64=0 -> Result[Option[TakeoutEmail], String]
+  ids = (svc.list_message_ids query max_emails)?
+  if ids.is_empty
+    return Ok None
+  mut best: Option[TakeoutEmail] = None
+  for id in ids
+    full = (svc.get_message id "full")?
+    idate_s = (full.get "internalDate").str_or "0"
+    idate = (string.try_parse_i64 idate_s) ?? 0
+    if after_ms > 0 and idate <= after_ms
+      continue
+    payload = full.get "payload"
+    links = extract_links payload
+    if not links.is_empty
+      mut take = false
+      match best
+        None -> take = true
+        Some(prev) ->
+          if idate > prev.internal_date
+            take = true
+      if take
+        best = Some TakeoutEmail
+          id: (full.get "id").str_or id
+          internal_date: idate
+          subject: _header_val payload "subject"
+          from: _header_val payload "from"
+          date: _header_val payload "date"
+          links
+  Ok best
+
+def find_takeout_request_from_service inout svc:GmailClient query:String max_emails:i64 -> Result[Option[TakeoutRequestEmail], String]
+  ids = (svc.list_message_ids query max_emails)?
+  if ids.is_empty
+    return Ok None
+  mut best: Option[TakeoutRequestEmail] = None
+  for id in ids
+    full = (svc.get_message id "metadata")?
+    idate_s = (full.get "internalDate").str_or "0"
+    idate = (string.try_parse_i64 idate_s) ?? 0
+    payload = full.get "payload"
+    mut take = false
+    match best
+      None -> take = true
+      Some(prev) ->
+        if idate > prev.internal_date
+          take = true
+    if take
+      best = Some TakeoutRequestEmail
+        id: (full.get "id").str_or id
+        internal_date: idate
+        subject: _header_val payload "subject"
+        from: _header_val payload "from"
+        date: _header_val payload "date"
+  Ok best
+
+def find_takeout_links credentials:path.Path token_path:path.Path query:String max_emails:i64 -> Result[TakeoutEmail, String]
+  mut svc = (gmail_service credentials token_path)?
+  found = (find_takeout_links_from_service svc query max_emails 0)?
+  match found
+    Some(em) -> Ok em
+    None -> Err "No Takeout email with download links was found"
+
+def wait_for_takeout_links inout svc:GmailClient query:String max_emails:i64 poll_seconds:i64 timeout_seconds:i64 after_ms:i64=0 -> Result[TakeoutEmail, String]
+  started_ms = engine_util.monotonic_ms
+  mut announced_waiting = false
+  while true
+    mut check_failed = false
+    mut found: Option[TakeoutEmail] = None
+    match find_takeout_links_from_service svc query max_emails after_ms
+      Ok(opt) -> found = opt
+      Err(e) ->
+        if not (is_retryable_gmail_error e)
+          return Err e
+        engine_util.out_println "Gmail check failed; will retry: ${format_gmail_error e}"
+        check_failed = true
+    if let Some(em) = found
+      return Ok em
+
+    elapsed = (engine_util.monotonic_ms - started_ms) / 1000
+    if timeout_seconds > 0 and elapsed >= timeout_seconds
+      return Err "No Takeout email with download links after $elapsed seconds"
+
+    if (not announced_waiting) and (not check_failed)
+      engine_util.out_println "No Takeout download email yet."
+      engine_util.out_println "If no export is currently pending, create one at https://takeout.google.com/ now."
+      announced_waiting = true
+
+    mut sleep_for = poll_seconds
+    if timeout_seconds > 0
+      rem = timeout_seconds - elapsed
+      if rem < 1
+        sleep_for = 1
+      elif rem < sleep_for
+        sleep_for = rem
+    engine_util.out_println "Waiting ${sleep_for}s before checking Gmail again..."
+    next_unix = config.now_unix_secs + sleep_for
+    engine_util.emit_gui_event "wait_poll" [
+      json.kv_int "seconds" sleep_for,
+      json.kv_int "next_check_unix" next_unix
+    ]
+    woke = engine_util.wait_poll_sleep sleep_for
+    if woke
+      engine_util.out_println "Checking Gmail now (manual check requested)..."
+  Err "No Takeout email with download links was found"
+
+## ── Links Cache (`links.json`) & Printing ───────────────────────────────────
+
+def save_links found:TakeoutEmail -> Result[(), String]
+  mut link_objs: Array[String] = []
+  for item in found.links
+    link_objs.push (json.obj [
+      json.kv "url" item.url,
+      json.kv "text" item.text
+    ])
+  hdrs = json.obj [
+    json.kv "subject" found.subject,
+    json.kv "from" found.from,
+    json.kv "date" found.date
+  ]
+  root = json.obj [
+    json.kv "id" found.id,
+    json.kv "internalDate" "${found.internal_date}",
+    "\"headers\":$hdrs",
+    "\"links\":${json.arr link_objs}"
+  ]
+  pretty = "${(json.parse root).to_string_pretty}\n"
+  p = config.links_file
+  (config.write_private_json p pretty)?
+  engine_util.out_println "cached sensitive links in ${p.str}"
+  Ok ()
+
+def load_links -> Result[Array[String], String]
+  p = config.links_file
+  if not p.is_file
+    return Err "Cached links file not found: ${p.str}"
+  raw = p.read ?? ""
+  doc = json.parse raw
+  mut urls: Array[String] = []
+  if let Some(arr) = (doc.get "links").as_array
+    for item in arr
+      u = (item.get "url").str_or ""
+      if not u.is_empty
+        urls.push u
+  Ok urls
+
+def print_links found:TakeoutEmail show:bool -> ()
+  engine_util.out_println "matched: ${found.subject}"
+  engine_util.out_println "from: ${found.from}"
+  engine_util.out_println "date: ${found.date}"
+  mut i: i64 = 0
+  while i < found.links.length
+    u = found.links[i].url
+    disp = if show then u else (engine_util.redact_url u)
+    engine_util.out_println "${i + 1}: $disp"
+    i += 1
+
+def print_takeout_request found:TakeoutRequestEmail -> ()
+  engine_util.out_println "matched pending request: ${found.subject}"
+  engine_util.out_println "from: ${found.from}"
+  engine_util.out_println "date: ${found.date}"
+
+test "engine_gmail_html_and_plain_link_extraction"
+  html_doc = "<html><body><p>Your export is ready!</p><a href=\"https://takeout.google.com/takeout/download?j=job1&amp;i=0\">Download your files</a><a href=\"https://example.com/ignore\">Ignore</a><a href=\"https://accounts.google.com/ServiceLogin?continue=https://takeout.google.com/manage/archive/job1\">Manage your archive</a></body></html>"
+  b64 = encoding.URL_SAFE_NO_PAD.encode_str html_doc
+  payload = json.parse "{\"mimeType\":\"multipart/alternative\",\"parts\":[{\"mimeType\":\"text/html\",\"body\":{\"data\":\"$b64\"}}]}"
+  links = extract_links payload
+  assert_eq links.length 2
+  assert_eq links[0].url "https://takeout.google.com/takeout/download?j=job1&i=0"
+  assert_eq links[0].text "Download your files"
+  assert_eq links[1].url "https://accounts.google.com/ServiceLogin?continue=https://takeout.google.com/manage/archive/job1"
+
+  plain = "Download here: https://takeout.google.com/takeout/download?j=abc&i=1)."
+  pb64 = encoding.URL_SAFE_NO_PAD.encode_str plain
+  payload2 = json.parse "{\"mimeType\":\"text/plain\",\"body\":{\"data\":\"$pb64\"}}"
+  links2 = extract_links payload2
+  assert_eq links2.length 1
+  assert_eq links2[0].url "https://takeout.google.com/takeout/download?j=abc&i=1"

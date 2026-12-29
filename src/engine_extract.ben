@@ -1,0 +1,664 @@
+## Pure-BenLang archive extraction, deduplication, collision resolution,
+## download completion tracking, and raw directory preparation.
+import config
+import engine_util
+import ffi
+import fs
+import json
+import libc
+import path
+import process
+import string
+
+def EXTRACT_UNPACK_SHARE -> f64 = 0.85
+
+struct ExtractStats
+  archives: i64
+  reports: i64
+  moved: i64
+  duplicates: i64
+  collisions: i64
+
+def empty_extract_stats -> ExtractStats
+  ExtractStats
+    archives: 0
+    reports: 0
+    moved: 0
+    duplicates: 0
+    collisions: 0
+
+struct ExtractProgress
+  total: i64
+  done: i64
+  last_emit_ms: i64
+
+def new_extract_progress total:i64=0 -> ExtractProgress
+  ExtractProgress
+    total
+    done: 0
+    last_emit_ms: 0
+
+impl ExtractProgress
+  def emit inout self name:String fraction:f64 state:String="in_progress" force:bool=false -> ()
+    now = engine_util.monotonic_ms
+    if (not force) and (now - self.last_emit_ms) < 500
+      return ()
+    self.last_emit_ms = now
+    mut tot = self.total
+    if self.done > tot
+      tot = self.done
+    mut index: i64 = 0
+    if tot > 0
+      add = if state == "completed" then 0 else 1
+      index = self.done + add
+      if index > tot
+        index = tot
+    mut clamped = fraction
+    if clamped < 0.0
+      clamped = 0.0
+    elif clamped > 1.0
+      clamped = 1.0
+    pct_tenths = ((clamped * 1000.0) + 0.5) as i64
+    pct_str = "${pct_tenths / 10}.${pct_tenths % 10}"
+    engine_util.emit_gui_event "extract_progress" [
+      json.kv "filename" name,
+      json.kv_int "index" index,
+      json.kv_int "done" self.done,
+      json.kv_int "total" tot,
+      "\"percent\":$pct_str",
+      json.kv "state" state
+    ]
+
+  def start inout self archive:path.Path -> ()
+    self.emit archive.name 0.0 "in_progress" true
+
+  def update inout self archive:path.Path fraction:f64 -> ()
+    self.emit archive.name fraction "in_progress" false
+
+  def finish inout self archive:path.Path -> ()
+    self.done += 1
+    self.emit archive.name 1.0 "completed" true
+
+## ── Archive Integrity & Report Archive Detection ────────────────────────────
+
+def archive_integrity_ok archive:path.Path -> bool
+  (engine_util.run_cmd_quiet "tar" ["-tzf", archive.str]) == 0
+
+def is_takeout_report_archive archive:path.Path -> bool
+  match engine_util.run_cmd_capture "tar" ["-tzf", archive.str]
+    Err(_) -> false
+    Ok(res) ->
+      if res.code != 0
+        return false
+      mut entries: Array[String] = []
+      for line in res.stdout.string.split "\n"
+        t = line.trim
+        if not t.is_empty
+          entries.push t
+      entries.length == 1 and entries[0] == "Takeout/archive_browser.html"
+
+## ── Extracted Marker (`.autotakeout-extracted.json`) ────────────────────────
+
+def _extracted_marker_path merged:path.Path -> path.Path
+  merged.join engine_util.MERGED_EXTRACTED_MARKER
+
+def load_extracted_marker merged:path.Path -> json.Json
+  p = _extracted_marker_path merged
+  if p.is_file
+    raw = p.read ?? ""
+    if not raw.is_empty
+      doc = json.parse raw
+      if doc.is_object
+        return doc
+  json.parse "{\"version\":1,\"archives\":{}}"
+
+def archive_already_extracted merged:path.Path archive:path.Path -> bool
+  doc = load_extracted_marker merged
+  arch_map = doc.get "archives"
+  if not arch_map.is_object
+    return false
+  entry = arch_map.get archive.name
+  if not entry.is_object
+    return false
+  st = libc.stat_info archive.str
+  if not st.ok
+    ## Source archive was removed after extraction: treat as done.
+    return true
+  rec_size = (entry.get "size").as_i64 ?? -1
+  rec_size == st.size
+
+def record_extracted_archive merged:path.Path archive:path.Path stats:ExtractStats -> ()
+  st = libc.stat_info archive.str
+  size = if st.ok and st.size > 0 then st.size else 0
+  doc = load_extracted_marker merged
+  arch_map = doc.get "archives"
+  mut arch_fields: Array[String] = []
+  target_name = archive.name
+  if arch_map.is_object
+    for k in arch_map.keys
+      if k != target_name
+        sub = arch_map.get k
+        if sub.found
+          arch_fields.push "${json.quote k}:${sub.to_string_pretty}"
+  new_entry = json.obj [
+    json.kv_int "collisions" stats.collisions,
+    json.kv_int "duplicates" stats.duplicates,
+    json.kv_int "moved" stats.moved,
+    json.kv_int "reports" stats.reports,
+    json.kv_int "size" size,
+    json.kv "updated_at" engine_util.now_iso8601_local
+  ]
+  arch_fields.push "${json.quote target_name}:$new_entry"
+  root = json.obj [
+    "\"archives\":${json.obj arch_fields}",
+    json.kv_int "version" 1
+  ]
+  pretty = "${(json.parse root).to_string_pretty}\n"
+  _ = engine_util.write_private_json_if_changed (_extracted_marker_path merged) pretty
+
+## ── Download Completion Marker (`.autotakeout-downloads.json`) ──────────────
+
+def _downloads_marker_path raw:path.Path -> path.Path
+  raw.join engine_util.RAW_DOWNLOADS_MARKER
+
+def load_completed_download_marker raw:path.Path -> json.Json
+  p = _downloads_marker_path raw
+  if p.is_file
+    raw_txt = p.read ?? ""
+    if not raw_txt.is_empty
+      doc = json.parse raw_txt
+      if doc.is_object
+        return doc
+  json.parse "{\"version\":1,\"files\":{}}"
+
+def record_completed_download raw:path.Path filename:String total_bytes:i64 url_opt:Option[String]=None -> ()
+  if filename.is_empty
+    return ()
+  fp = raw.join filename
+  mut size = total_bytes
+  st = libc.stat_info fp.str
+  if st.ok and st.size > 0
+    size = st.size
+  if size <= 0
+    return ()
+
+  doc = load_completed_download_marker raw
+  files_map = doc.get "files"
+  mut file_fields: Array[String] = []
+  if files_map.is_object
+    for k in files_map.keys
+      if k != filename
+        sub = files_map.get k
+        if sub.found
+          file_fields.push "${json.quote k}:${sub.to_string_pretty}"
+  f_entry = json.obj [
+    json.kv_int "size" size,
+    json.kv "updated_at" engine_util.now_iso8601_local
+  ]
+  file_fields.push "${json.quote filename}:$f_entry"
+
+  arch_map = doc.get "archives"
+  mut arch_fields: Array[String] = []
+  mut url_key = ""
+  if let Some(u) = url_opt
+    if not u.is_empty
+      url_key = engine_util.archive_download_key u
+  if arch_map.is_object
+    for k in arch_map.keys
+      if k != url_key
+        sub = arch_map.get k
+        if sub.found
+          arch_fields.push "${json.quote k}:${sub.to_string_pretty}"
+  if not url_key.is_empty
+    a_entry = json.obj [
+      json.kv "filename" filename,
+      json.kv_int "size" size
+    ]
+    arch_fields.push "${json.quote url_key}:$a_entry"
+
+  mut root_fields: Array[String] = [
+    "\"files\":${json.obj file_fields}",
+    json.kv_int "version" 1
+  ]
+  if not arch_fields.is_empty
+    root_fields.push "\"archives\":${json.obj arch_fields}"
+  pretty = "${(json.parse (json.obj root_fields)).to_string_pretty}\n"
+  _ = engine_util.write_private_json_if_changed (_downloads_marker_path raw) pretty
+
+def archive_download_complete raw:path.Path raw_url:String -> Option[String]
+  doc = load_completed_download_marker raw
+  arch_map = doc.get "archives"
+  if not arch_map.is_object
+    return None
+  entry = arch_map.get (engine_util.archive_download_key raw_url)
+  if not entry.is_object
+    return None
+  filename = (entry.get "filename").str_or ""
+  size = (entry.get "size").as_i64 ?? 0
+  if filename.is_empty or size <= 0
+    return None
+  fp = raw.join filename
+  if fp.is_file
+    st = libc.stat_info fp.str
+    if st.ok and st.size == size
+      return Some filename
+    return None
+  Some filename
+
+def existing_download_status raw:path.Path filename:String -> String
+  if filename.is_empty
+    return "missing"
+  fp = raw.join filename
+  if not fp.is_file
+    return "missing"
+  if filename.ends_with ".crdownload"
+    return "invalid"
+  st = libc.stat_info fp.str
+  if (not st.ok) or st.size <= 0
+    return "invalid"
+  doc = load_completed_download_marker raw
+  files_map = doc.get "files"
+  if files_map.is_object
+    rec = files_map.get filename
+    if rec.is_object
+      rec_sz = (rec.get "size").as_i64 ?? -1
+      if rec_sz == st.size
+        return "complete"
+      return "invalid"
+  if archive_integrity_ok fp
+    record_completed_download raw filename st.size None
+    return "complete"
+  "invalid"
+
+def completed_archive_files raw:path.Path -> Array[path.Path]
+  mut out: Array[path.Path] = []
+  if not raw.is_dir
+    return out
+  names = engine_util.sort_strings (fs.list_dir raw.str)
+  for nm in names
+    if (nm.ends_with ".tgz") or (nm.ends_with ".tar.gz")
+      fp = raw.join nm
+      if fp.is_file and (existing_download_status raw nm) == "complete"
+        out.push fp
+  out
+
+def existing_takeout_downloads raw:path.Path -> Array[path.Path]
+  mut out: Array[path.Path] = []
+  if not raw.is_dir
+    return out
+  names = engine_util.sort_strings (fs.list_dir raw.str)
+  for nm in names
+    if nm.starts_with "takeout-"
+      if (nm.ends_with ".tgz") or (nm.ends_with ".tar.gz") or (nm.ends_with ".tgz.crdownload") or (nm.ends_with ".tar.gz.crdownload")
+        fp = raw.join nm
+        if fp.is_file
+          out.push fp
+  out
+
+## ── Raw Export Marker & Directory Preparation ───────────────────────────────
+
+def read_raw_export_id marker:path.Path -> Option[String]
+  if not marker.is_file
+    return None
+  raw_txt = marker.read ?? ""
+  if raw_txt.is_empty
+    return None
+  doc = json.parse raw_txt
+  if not doc.is_object
+    return None
+  eid = (doc.get "export_id").str_or ""
+  if eid.is_empty
+    return None
+  Some eid
+
+def write_raw_export_marker marker:path.Path export_id:String archive_links:Array[String] -> ()
+  body = json.obj [
+    json.kv "export_id" export_id,
+    json.kv_int "link_count" archive_links.length,
+    json.kv_int "version" 1
+  ]
+  pretty = "${(json.parse body).to_string_pretty}\n"
+  _ = engine_util.write_private_json_if_changed marker pretty
+
+def prepare_raw_directory raw:path.Path archive_links:Array[String] force:bool=false -> Result[(), String]
+  eid_opt = engine_util.takeout_export_id archive_links
+  if eid_opt.is_none
+    return Ok ()
+  export_id = eid_opt.unwrap
+  _ = raw.mkdir_p
+  marker = raw.join engine_util.RAW_EXPORT_MARKER
+  prev_opt = read_raw_export_id marker
+  prev_id = prev_opt ?? ""
+  existing = existing_takeout_downloads raw
+
+  if (not existing.is_empty) and prev_id != export_id
+    label = if prev_id.is_empty then "unknown export" else prev_id
+    engine_util.out_println "${raw.str} contains ${existing.length} existing Takeout download file(s) from $label."
+    mut idx: i64 = 0
+    while idx < existing.length and idx < 10
+      engine_util.out_println "  ${existing[idx].name}"
+      idx += 1
+    if existing.length > 10
+      engine_util.out_println "  ... ${existing.length - 10} more"
+    mut delete_old = false
+    if force
+      delete_old = true
+      engine_util.out_println "--force set; deleting old Takeout files without prompting"
+    else
+      mut total_sz: i64 = 0
+      for p in existing
+        st = libc.stat_info p.str
+        if st.ok and st.size > 0
+          total_sz += st.size
+      free_b = fs.statvfs_free raw.str
+      sz_s = engine_util.format_gib_rounded total_sz
+      free_s = engine_util.format_gib_rounded free_b
+      msg = "Your raw folder (${raw.str}) still has ${existing.length} archive file(s), $sz_s, from your previous Takeout export ($label).\n\nYes: delete them permanently before downloading the new export (frees $sz_s).\nNo: keep them. The new export's files have different names, and there is $free_s free."
+      delete_old = (engine_util.prompt_yes_no msg false)?
+    if delete_old
+      for p in existing
+        _ = p.remove
+      engine_util.out_println "deleted ${existing.length} old Takeout file(s)"
+    else
+      engine_util.out_println "leaving existing Takeout files in place"
+
+  write_raw_export_marker marker export_id archive_links
+  Ok ()
+
+## ── Streaming Untar with Progress & File Merging ────────────────────────────
+
+def _write_all_fd fd:i64 ptr:i64 count:i64 -> bool
+  mut off: i64 = 0
+  while off < count
+    w = libc.write fd (ptr + off) (count - off)
+    if w <= 0
+      return false
+    off += w
+  true
+
+def untar_with_progress archive:path.Path work:path.Path inout prog:ExtractProgress use_prog:bool -> Result[(), String]
+  st = libc.stat_info archive.str
+  mut size = if st.ok and st.size > 0 then st.size else 1
+  mut cmd = process.Command.new "tar"
+  cmd.args ["-xzf", "-", "-C", work.str]
+  cmd.stdin 1
+  mut child = (cmd.spawn)?
+  mut in_fd: i64 = -1
+  if let Some(p) = child.stdin
+    in_fd = p.fd
+  if in_fd < 0
+    _ = child.kill
+    _ = child.wait
+    return Err "Failed to open tar stdin pipe"
+
+  src_fd = libc.open archive.str libc.O_RDONLY 0
+  if src_fd < 0
+    _ = libc.close in_fd
+    _ = child.kill
+    _ = child.wait
+    return Err "Cannot open archive: ${archive.str}"
+
+  mut read_total: i64 = 0
+  unsafe
+    buf = ffi.alloc 1048576
+    if buf != 0
+      while true
+        n = libc.read src_fd buf 1048576
+        if n <= 0
+          break
+        if not (_write_all_fd in_fd buf n)
+          break
+        read_total += n
+        if use_prog
+          mut frac = (read_total as f64) / (size as f64)
+          if frac > 1.0
+            frac = 1.0
+          prog.update archive (EXTRACT_UNPACK_SHARE * frac)
+      ffi.free buf
+  _ = libc.close src_fd
+  _ = libc.close in_fd
+  child.stdin = None
+  exit_st = (child.wait)?
+  code = exit_st.code ?? -1
+  if code != 0
+    return Err "tar -xzf ${archive.str} failed with exit code $code"
+  Ok ()
+
+def _collect_files_rec dir:path.Path inout out:Array[String] -> ()
+  if not dir.is_dir
+    return ()
+  names = engine_util.sort_strings (fs.list_dir dir.str)
+  for nm in names
+    p = dir.join nm
+    if engine_util.is_symlink_path p.str
+      continue
+    if p.is_dir
+      _collect_files_rec p out
+    elif p.is_file
+      out.push p.str
+
+def _append_jsonl_line p:path.Path line:String -> ()
+  fd = libc.open p.str (libc.O_WRONLY | libc.O_CREAT | libc.O_APPEND) 420
+  if fd >= 0
+    _ = libc.write_str fd "$line\n"
+    _ = libc.close fd
+
+def _rel_path base:String full:String -> String
+  mut pfx = base
+  if not (pfx.ends_with "/")
+    pfx += "/"
+  if full.starts_with pfx
+    return full[pfx.length:]
+  full
+
+def extract_archive archive:path.Path merged:path.Path inout prog:ExtractProgress use_prog:bool -> Result[ExtractStats, String]
+  manifest = merged.join "autotakeout-merge-manifest.jsonl"
+  mut stats = empty_extract_stats
+  if archive_already_extracted merged archive
+    engine_util.out_println "already extracted ${archive.name}; skipping"
+    return Ok stats
+
+  if is_takeout_report_archive archive
+    engine_util.out_println "keeping report archive without merging: ${archive.str}"
+    _append_jsonl_line manifest (json.obj [json.kv "report" archive.str])
+    stats.reports = 1
+    record_extracted_archive merged archive stats
+    return Ok stats
+
+  temp = merged.join ".extracting"
+  work = temp.join archive.name
+  _ = fs.remove_tree work.str
+  _ = work.mkdir_p
+  engine_util.out_println "extracting ${archive.str}"
+
+  untar_res = untar_with_progress archive work prog use_prog
+  if let Err(e) = untar_res
+    _ = fs.remove_tree work.str
+    return Err e
+
+  mut files: Array[String] = []
+  _collect_files_rec work files
+  total_files = files.length
+  mut idx: i64 = 0
+  while idx < total_files
+    src = path.new files[idx]
+    if use_prog and total_files > 0
+      frac = EXTRACT_UNPACK_SHARE + ((1.0 - EXTRACT_UNPACK_SHARE) * ((idx + 1) as f64) / (total_files as f64))
+      prog.update archive frac
+    rel = _rel_path work.str src.str
+    dst = merged.join rel
+    _ = dst.parent.mkdir_p
+    if not dst.exists
+      if let Err(e) = fs.move_path src.str dst.str
+        _ = fs.remove_tree work.str
+        return Err "Failed to move ${src.str} -> ${dst.str}: ${e.message}"
+      stats.moved += 1
+    elif engine_util.same_file src dst
+      _ = src.remove
+      stats.duplicates += 1
+    else
+      other = engine_util.collision_name dst src
+      if other.exists and (engine_util.same_file src other)
+        _ = src.remove
+        stats.duplicates += 1
+      else
+        if let Err(e) = fs.move_path src.str other.str
+          _ = fs.remove_tree work.str
+          return Err "Failed to move collision ${src.str} -> ${other.str}: ${e.message}"
+        wrote_rel = _rel_path merged.str other.str
+        _append_jsonl_line manifest (json.obj [
+          json.kv "collision" rel,
+          json.kv "wrote" wrote_rel
+        ])
+        stats.collisions += 1
+    idx += 1
+
+  _ = fs.remove_tree work.str
+  stats.archives = 1
+  record_extracted_archive merged archive stats
+  engine_util.out_println "extracted ${archive.name}; moved=${stats.moved} duplicates=${stats.duplicates} collisions=${stats.collisions}"
+  Ok stats
+
+def extraction_summary results:Array[ExtractStats] -> String
+  mut archives: i64 = 0
+  mut reports: i64 = 0
+  mut moved: i64 = 0
+  mut duplicates: i64 = 0
+  mut collisions: i64 = 0
+  for r in results
+    archives += r.archives
+    reports += r.reports
+    moved += r.moved
+    duplicates += r.duplicates
+    collisions += r.collisions
+  "extracted $archives archives; reports=$reports moved=$moved duplicates=$duplicates collisions=$collisions"
+
+def extract_all raw:path.Path merged:path.Path -> Result[(), String]
+  mut archives: Array[path.Path] = []
+  if raw.is_dir
+    for nm in engine_util.sort_strings (fs.list_dir raw.str)
+      if (nm.ends_with ".tgz") or (nm.ends_with ".tar.gz")
+        p = raw.join nm
+        if p.is_file
+          archives.push p
+  if archives.is_empty
+    return Err "No .tgz archives found in ${raw.str}"
+  _ = merged.mkdir_p
+  engine_util.emit_gui_event "phase" [
+    json.kv "phase" "extracting",
+    json.kv "detail" "Extracting ${archives.length} archive(s)"
+  ]
+  mut prog = new_extract_progress archives.length
+  mut results: Array[ExtractStats] = []
+  for arch in archives
+    prog.start arch
+    st = (extract_archive arch merged prog true)?
+    results.push st
+    prog.finish arch
+  _ = fs.remove_tree (merged.join ".extracting").str
+  engine_util.out_println (extraction_summary results)
+  Ok ()
+
+## ── Extraction Pipeline (incrementally extracts archives as downloads finish) ─
+
+struct ExtractionPipeline
+  raw: path.Path
+  merged: path.Path
+  progress: ExtractProgress
+  enqueued: Array[String]
+  results: Array[ExtractStats]
+
+def new_extraction_pipeline raw:path.Path merged:path.Path total:i64=0 -> ExtractionPipeline
+  _ = merged.mkdir_p
+  ExtractionPipeline
+    raw
+    merged
+    progress: new_extract_progress total
+    enqueued: []
+    results: []
+
+impl ExtractionPipeline
+  def start inout self -> Result[(), String]
+    _ = self.merged.mkdir_p
+    for arch in completed_archive_files self.raw
+      (self.enqueue arch)?
+    Ok ()
+
+  def enqueue inout self archive:path.Path -> Result[(), String]
+    nm = archive.name
+    if (not (nm.ends_with ".tgz")) and (not (nm.ends_with ".tar.gz"))
+      return Ok ()
+    key = (engine_util.resolve_abs_path archive).str
+    for ex in self.enqueued
+      if ex == key
+        return Ok ()
+    if not archive.exists
+      if archive_already_extracted self.merged archive
+        self.enqueued.push key
+        self.progress.finish archive
+      return Ok ()
+    self.enqueued.push key
+    self.progress.start archive
+    st = (extract_archive archive self.merged self.progress true)?
+    self.results.push st
+    self.progress.finish archive
+    Ok ()
+
+  def finish inout self -> Result[(), String]
+    _ = fs.remove_tree (self.merged.join ".extracting").str
+    if self.results.is_empty
+      engine_util.out_println "no completed archives available to extract yet"
+    else
+      engine_util.out_println (extraction_summary self.results)
+    Ok ()
+
+test "engine_extract_merge_dedup_collision_and_report"
+  tmp = (fs.mkdtemp "autotakeout-ext-").unwrap
+  root = path.new tmp
+  src1 = root.join "src1/Takeout"
+  src2 = root.join "src2/Takeout"
+  src_rep = root.join "src_rep/Takeout"
+  raw = root.join "raw"
+  merged = root.join "merged"
+  _ = src1.mkdir_p
+  _ = src2.mkdir_p
+  _ = src_rep.mkdir_p
+  _ = raw.mkdir_p
+  _ = merged.mkdir_p
+
+  _ = (src1.join "same.txt").write "identical content"
+  _ = (src1.join "clash.txt").write "version one"
+  _ = (src2.join "same.txt").write "identical content"
+  _ = (src2.join "clash.txt").write "version two"
+  _ = (src2.join "unique.txt").write "only in two"
+  _ = (src_rep.join "archive_browser.html").write "<html>report</html>"
+
+  a1 = raw.join "takeout-001.tgz"
+  a2 = raw.join "takeout-002.tgz"
+  a3 = raw.join "takeout-report.tgz"
+  r1 = (engine_util.run_cmd_capture "tar" ["-czf", a1.str, "-C", (root.join "src1").str, "Takeout"]).unwrap
+  assert_eq r1.code 0
+  r2 = (engine_util.run_cmd_capture "tar" ["-czf", a2.str, "-C", (root.join "src2").str, "Takeout"]).unwrap
+  assert_eq r2.code 0
+  r3 = (engine_util.run_cmd_capture "tar" ["-czf", a3.str, "-C", (root.join "src_rep").str, "Takeout/archive_browser.html"]).unwrap
+  assert_eq r3.code 0
+
+  assert (archive_integrity_ok a1)
+  assert (not (is_takeout_report_archive a1))
+  assert (is_takeout_report_archive a3)
+
+  ex_res = extract_all raw merged
+  assert ex_res.is_ok
+  assert_eq ((merged.join "Takeout/same.txt").read ?? "") "identical content"
+  assert_eq ((merged.join "Takeout/unique.txt").read ?? "") "only in two"
+  assert (not (merged.join "Takeout/archive_browser.html").exists)
+  assert (archive_already_extracted merged a1)
+  assert (archive_already_extracted merged a2)
+  assert (archive_already_extracted merged a3)
+
+  ## Verify collision file and manifest were written
+  manifest_txt = (merged.join "autotakeout-merge-manifest.jsonl").read ?? ""
+  assert (manifest_txt.contains "collision")
+  assert (manifest_txt.contains "report")
+
+  _ = fs.remove_tree tmp
