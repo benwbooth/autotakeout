@@ -567,7 +567,9 @@ def at_env r:ui_js.HostReq -> ui_js.Val
   name = ui_js.to_str (ui_js.arg r.args 0)
   ui_js.str (env.get_env_or name "")
 
-def at_set_icon_theme _r:ui_js.HostReq -> ui_js.Val
+def at_set_icon_theme r:ui_js.HostReq -> ui_js.Val
+  idx = ensure_ctrl r.h
+  G_CTRLS[idx].recompute_tray
   ui_js.Val.Undef
 
 def at_grab_windows r:ui_js.HostReq -> ui_js.Val
@@ -592,9 +594,16 @@ def at_grab_windows r:ui_js.HostReq -> ui_js.Val
   ui_canvas.canvas_free cid
   ui_js.Val.Undef
 
+pub def shutdown -> ()
+  mut idx: i64 = 0
+  while idx < G_CTRLS.length
+    G_CTRLS[idx].tray_svc.stop ()
+    G_CTRLS[idx].run_mgr.shutdown_all
+    idx += 1
+
 def at_quit_app r:ui_js.HostReq -> ui_js.Val
-  idx = ensure_ctrl r.h
-  G_CTRLS[idx].run_mgr.shutdown_all
+  _ = ensure_ctrl r.h
+  shutdown ()
   process.exit 0
   ui_js.Val.Undef
 
@@ -614,19 +623,20 @@ pub def pump -> ()
           ui_core.emit obj "activateRequested" [(ui_js.str act_req)]
 
       ## Poll runner pipes, notification clicks, tray events, and file watcher
-      prev_toast = G_CTRLS[idx].toast_msg
-      prev_toast_err = G_CTRLS[idx].toast_error
-      prev_vis = G_CTRLS[idx].window_visible
+      prev_toast_seq = G_CTRLS[idx].toast_seq
       changed = G_CTRLS[idx].tick
       if changed
         _sync_props idx
-        if G_CTRLS[idx].toast_msg != prev_toast and (not G_CTRLS[idx].toast_msg.is_empty)
+        if G_CTRLS[idx].toast_seq != prev_toast_seq and (not G_CTRLS[idx].toast_msg.is_empty)
           ui_core.emit obj "toastEvent" [(ui_js.str G_CTRLS[idx].toast_msg), (ui_js.bool G_CTRLS[idx].toast_error)]
-        if G_CTRLS[idx].window_visible != prev_vis
-          if G_CTRLS[idx].window_visible
-            ui_core.emit obj "activateRequested" [(ui_js.str "{\"show\":true}")]
-          else
-            ui_core.emit obj "activateRequested" [(ui_js.str "{\"toggle\":true}")]
+      if not G_CTRLS[idx].pending_activate_reqs.is_empty
+        reqs = G_CTRLS[idx].pending_activate_reqs
+        G_CTRLS[idx].pending_activate_reqs = []
+        for req in reqs
+          ui_core.emit obj "activateRequested" [(ui_js.str req)]
+      if G_CTRLS[idx].should_quit
+        G_CTRLS[idx].should_quit = false
+        ui_core.emit obj "quitRequested" []
     idx += 1
 
 pub def register_autotakeout -> ()

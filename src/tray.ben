@@ -1,16 +1,16 @@
 ## Ported from src/tray.rs via ben-port v3 (AST-based Rust -> BenLang LLVM 21).
-## Procedural SDF ARGB32 tray icon rasterizer (`24x24` & `48x48`) + in-process StatusNotifierItem D-Bus service.
+## Procedural SDF ARGB32 tray icon rasterizer (`24x24` & `48x48`) + spec-compliant
+## StatusNotifierItem + DBusMenu service backed by `stdlib/sni.ben`.
 import config
 import datetime
-import dbus
 import env
-import ffi
 import fs
 import json
-import libc
 import math
 import path
+import sni
 import string
+import wayland
 
 enum TrayStatusKind
   Idle
@@ -44,10 +44,13 @@ struct TrayIcon
   data: Array[u8]
 
 struct TrayService
-  conn: i64
+  handle: sni.SniHandle
   bus_name: String
   active: bool
-  menu_rev: i64
+  cached_dark: bool
+  cached_kind: TrayStatusKind
+  cached_pixmaps: Array[sni.SniPixmap]
+  has_cached_pixmaps: bool
 
 def default_tray_state -> TrayState
   TrayState
@@ -60,6 +63,16 @@ def default_tray_state -> TrayState
     reminder_due: false
     reminder_summary: ""
     window_visible: true
+
+def inactive_service -> TrayService
+  TrayService
+    handle: sni.inactive_handle ()
+    bus_name: ""
+    active: false
+    cached_dark: true
+    cached_kind: TrayStatusKind.Idle
+    cached_pixmaps: []
+    has_cached_pixmaps: false
 
 def dark_bar -> bool
   p = config.hearth_settings_file
@@ -204,7 +217,7 @@ def render_icon_size size:i64 fg:Array[i64] badge:Option[Array[i64]] -> TrayIcon
     data
 
 ## Procedurally rasterize a crisp, anti-aliased archive-download tray glyph
-## (ARGB32 big-endian, as required by StatusNotifierItem `icon_pixmap`) at
+## (ARGB32 big-endian, as required by StatusNotifierItem `IconPixmap`) at
 ## both 24x24 and 48x48, with an optional top-right status badge dot.
 def render_pixmaps kind:TrayStatusKind dark:bool -> Array[TrayIcon]
   mut fg = [28, 30, 34]
@@ -222,202 +235,168 @@ def render_pixmaps kind:TrayStatusKind dark:bool -> Array[TrayIcon]
     render_icon_size 48 fg badge
   ]
 
-def start_service -> TrayService
-  inactive = TrayService
-    conn: 0
-    bus_name: ""
-    active: false
-    menu_rev: 1
-  if (not (env.has_env "DBUS_SESSION_BUS_ADDRESS")) or (env.has_env "AUTOTAKEOUT_NO_TRAY") or (env.has_env "AUTOTAKEOUT_SCREENSHOT")
-    return inactive
+def to_sni_pixmaps icons:Array[TrayIcon] -> Array[sni.SniPixmap]
+  mut out: Array[sni.SniPixmap] = []
+  for ic in icons
+    out.push sni.SniPixmap
+      width: ic.width
+      height: ic.height
+      data: ic.data
+  out
+
+def status_string kind:TrayStatusKind -> String
+  match kind
+    TrayStatusKind.Attention -> "NeedsAttention"
+    TrayStatusKind.ReminderDue -> "NeedsAttention"
+    TrayStatusKind.Error -> "NeedsAttention"
+    _ -> "Active"
+
+def _sanitize_menu_label raw:String -> String
+  s1 = raw.replace "\t" " "
+  s2 = s1.replace "\r" " "
+  s2.replace "\n" " "
+
+def _menu_item action:String label:String enabled:bool icon:String -> String
+  en = if enabled then "1" else "0"
+  lbl = _sanitize_menu_label label
+  "I\t$action\t$lbl\t$en\t0\t0\t$icon\t\t"
+
+## Builds the DBusMenu specification matching `main:src/tray.rs` 1:1.
+def build_menu_spec st:TrayState -> String
+  mut lines: Array[String] = []
+  lines.push (_menu_item "" st.status_line false "")
+  lines.push "S"
+
+  vis_label = if st.window_visible then "Hide Autotakeout" else "Open Autotakeout"
+  lines.push (_menu_item "tray:toggle_window" vis_label true "window-restore")
+  lines.push "S"
+
+  if st.running
+    if st.waiting_email
+      lines.push (_menu_item "tray:check_gmail_now" "Check Gmail Now" true "view-refresh")
+    lines.push (_menu_item "tray:stop_run" "Stop Current Run" true "media-playback-stop")
+  else
+    start_lbl = if st.resumable then "Resume Takeout Run" else "Start Takeout Run"
+    lines.push (_menu_item "tray:start_takeout" start_lbl true "media-playback-start")
+    lines.push (_menu_item "tray:verify_backup" "Verify Restic Backup" true "security-high")
+
+  if not st.reminder_summary.is_empty
+    lines.push "S"
+    lines.push (_menu_item "" "Reminder: ${st.reminder_summary}" false "")
+    if st.reminder_due
+      lines.push (_menu_item "tray:snooze_reminder_3" "Snooze Reminder (3 days)" true "appointment-soon")
+
+  lines.push "S"
+  lines.push (_menu_item "tray:quit" "Quit Autotakeout" true "application-exit")
+  lines.string.join "\n"
+
+def _build_sni_config_with_pixmaps st:TrayState pixmaps:Array[sni.SniPixmap] -> sni.SniConfig
+  tt_body = if st.tooltip.is_empty then st.status_line else st.tooltip
+  sni.SniConfig
+    id: "autotakeout"
+    title: "Autotakeout"
+    category: "ApplicationStatus"
+    status: status_string st.kind
+    icon_name: ""
+    icon_theme_path: ""
+    attention_icon_name: ""
+    icon_pixmaps: pixmaps
+    attention_icon_pixmaps: pixmaps
+    tooltip_title: "Autotakeout"
+    tooltip_body: tt_body
+    menu_spec: build_menu_spec st
+    item_is_menu: false
+
+def build_sni_config st:TrayState dark:bool -> sni.SniConfig
+  pixmaps = to_sni_pixmaps (render_pixmaps st.kind dark)
+  _build_sni_config_with_pixmaps st pixmaps
+
+def _tray_env_disabled -> bool
+  if not (env.has_env "DBUS_SESSION_BUS_ADDRESS")
+    return true
   if (env.get_env_or "DBUS_SESSION_BUS_ADDRESS" "") == "disabled:"
-    return inactive
+    return true
+  if env.has_env "AUTOTAKEOUT_NO_TRAY"
+    return true
+  if env.has_env "AUTOTAKEOUT_SCREENSHOT"
+    return true
+  if not (env.get_env_or "BENUI_SCREENSHOT" "").is_empty
+    return true
+  if not (env.get_env_or "AUTOTAKEOUT_TEST" "").is_empty
+    return true
+  if not (env.get_env_or "UIPROBE_SCRIPT" "").is_empty
+    return true
+  if not (env.get_env_or "AUTOTAKEOUT_HEADLESS" "").is_empty
+    return true
+  false
 
-  mut conn: i64 = 0
-  mut bname = ""
-  unsafe
-    mut h = ffi.dlopen "libdbus-1.so.3"
-    if h == 0
-      h = ffi.dlopen "libdbus-1.so"
-    if h != 0
-      fn_get_priv = ffi.dlsym h "dbus_bus_get_private"
-      fn_req_name = ffi.dlsym h "dbus_bus_request_name"
-      fn_uname = ffi.dlsym h "dbus_bus_get_unique_name"
-      fn_set_exit = ffi.dlsym h "dbus_connection_set_exit_on_disconnect"
-      fn_err_init = ffi.dlsym h "dbus_error_init"
-      fn_err_free = ffi.dlsym h "dbus_error_free"
-      if fn_get_priv != 0
-        ep = ffi.alloc 64
-        if ep != 0
-          ffi.memset ep 0 64
-          if fn_err_init != 0
-            _ = ffi.call1 fn_err_init ep
-          conn = ffi.call2 fn_get_priv 0 ep
-          if conn != 0
-            if fn_set_exit != 0
-              _ = ffi.call2 fn_set_exit conn 0
-            sni_name = "org.kde.StatusNotifierItem-${libc.getpid}-1"
-            if fn_req_name != 0
-              ncs = ffi.cstr sni_name
-              rc = libc.c_i32 (ffi.call4 fn_req_name conn ncs 4 ep)
-              ffi.free ncs
-              if rc == 1 or rc == 4
-                bname = sni_name
-            if bname.is_empty and fn_uname != 0
-              up = ffi.call1 fn_uname conn
-              if up != 0
-                bname = ffi.read_cstr up
-          if fn_err_free != 0
-            _ = ffi.call1 fn_err_free ep
-          ffi.free ep
+def start_service initial:TrayState -> TrayService
+  if _tray_env_disabled ()
+    return inactive_service ()
 
-  if conn == 0 or bname.is_empty
-    return inactive
+  dk = dark_bar ()
+  pms = to_sni_pixmaps (render_pixmaps initial.kind dk)
+  cfg = _build_sni_config_with_pixmaps initial pms
+  h = sni.start cfg
+  if not h.active
+    return inactive_service ()
 
-  ## Register with StatusNotifierWatcher (best-effort)
-  _ = dbus.call_method dbus.BUS_SESSION "org.kde.StatusNotifierWatcher" "/StatusNotifierWatcher" "org.kde.StatusNotifierWatcher" "RegisterStatusNotifierItem" [bname] 1000
+  f = h.fd ()
+  if f >= 0
+    wayland.set_sni_poll_fd f
+
   TrayService
-    conn
-    bus_name: bname
+    handle: h
+    bus_name: h.bus_name
     active: true
-    menu_rev: 1
-
-def _emit_sni_signal conn:i64 member:String -> ()
-  if conn == 0
-    return ()
-  unsafe
-    mut h = ffi.dlopen "libdbus-1.so.3"
-    if h == 0
-      h = ffi.dlopen "libdbus-1.so"
-    if h != 0
-      fn_sig = ffi.dlsym h "dbus_message_new_signal"
-      fn_send = ffi.dlsym h "dbus_connection_send"
-      fn_flush = ffi.dlsym h "dbus_connection_flush"
-      fn_unref = ffi.dlsym h "dbus_message_unref"
-      if fn_sig != 0 and fn_send != 0
-        pcs = ffi.cstr "/StatusNotifierItem"
-        ics = ffi.cstr "org.kde.StatusNotifierItem"
-        mcs = ffi.cstr member
-        sig = ffi.call3 fn_sig pcs ics mcs
-        ffi.free mcs
-        ffi.free ics
-        ffi.free pcs
-        if sig != 0
-          _ = ffi.call3 fn_send conn sig 0
-          if fn_flush != 0
-            _ = ffi.call1 fn_flush conn
-          if fn_unref != 0
-            _ = ffi.call1 fn_unref sig
+    cached_dark: dk
+    cached_kind: initial.kind
+    cached_pixmaps: pms
+    has_cached_pixmaps: true
 
 impl TrayService
-  def notify_updated inout self -> ()
-    if not self.active or self.conn == 0
+  def fd self -> i64
+    if not self.active
+      return -1
+    self.handle.fd ()
+
+  def update inout self st:TrayState -> ()
+    if not self.active
       return ()
-    self.menu_rev += 1
-    _emit_sni_signal self.conn "NewIcon"
-    _emit_sni_signal self.conn "NewToolTip"
-    _emit_sni_signal self.conn "NewStatus"
+    dk = dark_bar ()
+    if (not self.has_cached_pixmaps) or self.cached_kind != st.kind or self.cached_dark != dk
+      self.cached_pixmaps = to_sni_pixmaps (render_pixmaps st.kind dk)
+      self.cached_kind = st.kind
+      self.cached_dark = dk
+      self.has_cached_pixmaps = true
+    cfg = _build_sni_config_with_pixmaps st self.cached_pixmaps
+    self.handle.update cfg
 
-  ## Non-blockingly answers `StatusNotifierItem` queries & clicks, returning any triggered action string.
-  def poll inout self st:TrayState -> String
-    if not self.active or self.conn == 0
-      return ""
-    mut action = ""
-    unsafe
-      mut h = ffi.dlopen "libdbus-1.so.3"
-      if h == 0
-        h = ffi.dlopen "libdbus-1.so"
-      if h != 0
-        fn_rw = ffi.dlsym h "dbus_connection_read_write"
-        fn_pop = ffi.dlsym h "dbus_connection_pop_message"
-        fn_type = ffi.dlsym h "dbus_message_get_type"
-        fn_iface = ffi.dlsym h "dbus_message_get_interface"
-        fn_memb = ffi.dlsym h "dbus_message_get_member"
-        fn_ret = ffi.dlsym h "dbus_message_new_method_return"
-        fn_send = ffi.dlsym h "dbus_connection_send"
-        fn_flush = ffi.dlsym h "dbus_connection_flush"
-        fn_unref = ffi.dlsym h "dbus_message_unref"
-        fn_iinit = ffi.dlsym h "dbus_message_iter_init"
-        fn_inext = ffi.dlsym h "dbus_message_iter_next"
-        fn_atype = ffi.dlsym h "dbus_message_iter_get_arg_type"
-        fn_gbasic = ffi.dlsym h "dbus_message_iter_get_basic"
-        fn_ainit = ffi.dlsym h "dbus_message_iter_init_append"
-        fn_abasic = ffi.dlsym h "dbus_message_iter_append_basic"
-        fn_open = ffi.dlsym h "dbus_message_iter_open_container"
-        fn_close = ffi.dlsym h "dbus_message_iter_close_container"
+  ## Non-blockingly drains SNI & DBusMenu requests and translates triggered events into action IDs.
+  def poll_events inout self -> Array[String]
+    mut out: Array[String] = []
+    if not self.active
+      return out
+    evs = self.handle.poll_events ()
+    if self.handle.fd () < 0
+      wayland.set_sni_poll_fd -1
+    for ev in evs
+      if ev == "__activate__" or ev == "__secondary_activate__"
+        out.push "tray:toggle_window"
+      elif ev == "__context_menu__"
+        continue
+      elif not ev.is_empty
+        out.push ev
+    out
 
-        if fn_rw != 0 and fn_pop != 0
-          _ = ffi.call2 fn_rw self.conn 0
-          mut msg = ffi.call1 fn_pop self.conn
-          while msg != 0
-            mtype = libc.c_i32 (ffi.call1 fn_type msg)
-            if mtype == 1
-              miface = ffi.read_cstr (ffi.call1 fn_iface msg)
-              mmemb = ffi.read_cstr (ffi.call1 fn_memb msg)
-              if mmemb == "Activate" or mmemb == "SecondaryActivate"
-                action = "tray:toggle_window"
-                rep = ffi.call1 fn_ret msg
-                if rep != 0
-                  _ = ffi.call3 fn_send self.conn rep 0
-                  _ = ffi.call1 fn_flush self.conn
-                  _ = ffi.call1 fn_unref rep
-              elif miface == "org.freedesktop.DBus.Properties" and mmemb == "Get"
-                mut prop_name = ""
-                iit = ffi.alloc 128
-                if iit != 0
-                  if (libc.c_i32 (ffi.call2 fn_iinit msg iit)) != 0
-                    if (libc.c_i32 (ffi.call1 fn_inext iit)) != 0
-                      if (libc.c_i32 (ffi.call1 fn_atype iit)) == 115
-                        sbox = ffi.alloc 8
-                        _ = ffi.call2 fn_gbasic iit sbox
-                        sp = ffi.read_i64 sbox 0
-                        if sp != 0
-                          prop_name = ffi.read_cstr sp
-                        ffi.free sbox
-                  ffi.free iit
-                rep = ffi.call1 fn_ret msg
-                if rep != 0
-                  oit = ffi.alloc 128
-                  vit = ffi.alloc 128
-                  _ = ffi.call2 fn_ainit rep oit
-                  mut val_str = "Autotakeout"
-                  if prop_name == "Id"
-                    val_str = "autotakeout"
-                  elif prop_name == "Category"
-                    val_str = "ApplicationStatus"
-                  elif prop_name == "Status"
-                    if st.kind == TrayStatusKind.Attention or st.kind == TrayStatusKind.Error
-                      val_str = "NeedsAttention"
-                    else
-                      val_str = "Active"
-                  elif prop_name == "IconName"
-                    val_str = "autotakeout"
-                  elif prop_name == "Title"
-                    val_str = st.tooltip
-                  sig_s = ffi.cstr "s"
-                  _ = ffi.call4 fn_open oit 118 sig_s vit
-                  vcs = ffi.cstr val_str
-                  sbox = ffi.alloc 8
-                  ffi.write_i64 sbox 0 vcs
-                  _ = ffi.call3 fn_abasic vit 115 sbox
-                  _ = ffi.call2 fn_close oit vit
-                  _ = ffi.call3 fn_send self.conn rep 0
-                  _ = ffi.call1 fn_flush self.conn
-                  _ = ffi.call1 fn_unref rep
-                  ffi.free sbox
-                  ffi.free vcs
-                  ffi.free sig_s
-                  ffi.free vit
-                  ffi.free oit
-              else
-                rep = ffi.call1 fn_ret msg
-                if rep != 0
-                  _ = ffi.call3 fn_send self.conn rep 0
-                  _ = ffi.call1 fn_flush self.conn
-                  _ = ffi.call1 fn_unref rep
-            _ = ffi.call1 fn_unref msg
-            msg = ffi.call1 fn_pop self.conn
-    action
+  def stop inout self -> ()
+    if not self.active
+      return ()
+    wayland.set_sni_poll_fd -1
+    self.handle.stop ()
+    self.handle = sni.inactive_handle ()
+    self.bus_name = ""
+    self.active = false
 
 test "tray_icons_have_transparent_corners_and_visible_glyph"
   kinds = [
@@ -443,3 +422,76 @@ test "tray_icons_have_transparent_corners_and_visible_glyph"
             break
           p += 4
         assert any_opaque
+
+test "tray_sni_config_uses_pixmaps_and_empty_icon_name"
+  mut st = default_tray_state
+  st.status_line = "Up to date · Backed up today"
+  st.tooltip = "Up to date · Backed up today"
+  cfg = build_sni_config st true
+  assert_eq cfg.id "autotakeout"
+  assert_eq cfg.title "Autotakeout"
+  assert_eq cfg.category "ApplicationStatus"
+  assert_eq cfg.icon_name ""
+  assert_eq cfg.icon_theme_path ""
+  assert_eq cfg.attention_icon_name ""
+  assert_eq cfg.status "Active"
+  assert_eq cfg.tooltip_title "Autotakeout"
+  assert_eq cfg.tooltip_body "Up to date · Backed up today"
+  assert_eq cfg.icon_pixmaps.length 2
+  assert_eq cfg.attention_icon_pixmaps.length 2
+  assert_eq cfg.icon_pixmaps[0].width 24
+  assert_eq cfg.icon_pixmaps[1].width 48
+  assert_eq cfg.item_is_menu false
+
+  assert_eq (status_string TrayStatusKind.Idle) "Active"
+  assert_eq (status_string TrayStatusKind.WaitingEmail) "Active"
+  assert_eq (status_string TrayStatusKind.Active) "Active"
+  assert_eq (status_string TrayStatusKind.Attention) "NeedsAttention"
+  assert_eq (status_string TrayStatusKind.ReminderDue) "NeedsAttention"
+  assert_eq (status_string TrayStatusKind.Error) "NeedsAttention"
+
+test "tray_menu_spec_matches_all_states"
+  mut idle_st = default_tray_state
+  idle_st.status_line = "Up to date · Backed up today"
+  idle_st.window_visible = true
+  idle_items = sni.parse_menu_spec (build_menu_spec idle_st)
+  assert_eq idle_items.length 8
+  assert_eq idle_items[0].label "Up to date · Backed up today"
+  assert (not idle_items[0].enabled)
+  assert idle_items[1].is_sep
+  assert_eq idle_items[2].label "Hide Autotakeout"
+  assert_eq idle_items[2].action "tray:toggle_window"
+  assert idle_items[3].is_sep
+  assert_eq idle_items[4].label "Start Takeout Run"
+  assert_eq idle_items[4].action "tray:start_takeout"
+  assert_eq idle_items[5].label "Verify Restic Backup"
+  assert_eq idle_items[5].action "tray:verify_backup"
+  assert idle_items[6].is_sep
+  assert_eq idle_items[7].label "Quit Autotakeout"
+  assert_eq idle_items[7].action "tray:quit"
+
+  mut rem_st = default_tray_state
+  rem_st.kind = TrayStatusKind.ReminderDue
+  rem_st.resumable = true
+  rem_st.window_visible = false
+  rem_st.reminder_due = true
+  rem_st.reminder_summary = "35 days since last backup"
+  rem_items = sni.parse_menu_spec (build_menu_spec rem_st)
+  assert_eq rem_items.length 11
+  assert_eq rem_items[2].label "Open Autotakeout"
+  assert_eq rem_items[4].label "Resume Takeout Run"
+  assert_eq rem_items[7].label "Reminder: 35 days since last backup"
+  assert (not rem_items[7].enabled)
+  assert_eq rem_items[8].label "Snooze Reminder (3 days)"
+  assert_eq rem_items[8].action "tray:snooze_reminder_3"
+
+  mut run_st = default_tray_state
+  run_st.kind = TrayStatusKind.WaitingEmail
+  run_st.running = true
+  run_st.waiting_email = true
+  run_items = sni.parse_menu_spec (build_menu_spec run_st)
+  assert_eq run_items.length 8
+  assert_eq run_items[4].label "Check Gmail Now"
+  assert_eq run_items[4].action "tray:check_gmail_now"
+  assert_eq run_items[5].label "Stop Current Run"
+  assert_eq run_items[5].action "tray:stop_run"

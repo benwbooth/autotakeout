@@ -52,6 +52,8 @@ struct AutotakeoutController
   toast_msg: String
   toast_error: bool
   toast_until_unix: i64
+  toast_seq: i64
+  pending_activate_reqs: Array[String]
 
   auto_scroll_log: bool
   snapshots: Array[SnapshotItem]
@@ -289,6 +291,7 @@ impl AutotakeoutController
   def show_toast inout self msg:String is_err:bool -> ()
     self.toast_msg = msg
     self.toast_error = is_err
+    self.toast_seq += 1
     mut dur: i64 = 4
     if is_err
       dur = 9
@@ -364,7 +367,7 @@ impl AutotakeoutController
       reminder_due: rem.due
       reminder_summary: rem.summary_text
       window_visible: self.window_visible
-    self.tray_svc.notify_updated
+    self.tray_svc.update self.tray_state
 
   def refresh_state inout self -> ()
     self.cfg = config.load_takeout_config
@@ -492,6 +495,50 @@ impl AutotakeoutController
     self.confirm_action = "confirm:stop_run"
     self.active_sheet = "confirm"
 
+  def handle_tray_action inout self act:String -> bool
+    if act == "tray:toggle_window"
+      self.pending_activate_reqs.push "{\"toggle\":true}"
+      return true
+    if act == "tray:start_takeout"
+      self.pending_activate_reqs.push "{\"show\":true}"
+      self.refresh_state
+      opts = runner.TakeoutRunOptions
+        new_export: false
+        force_login: false
+        force_clean_raw: false
+        skip_extract: false
+        skip_restic: false
+      match self.run_mgr.start_takeout self.cfg self.settings opts
+        Ok(_) -> self.recompute_tray
+        Err(e) -> self.show_toast e true
+      return true
+    if act == "tray:stop_run"
+      self.pending_activate_reqs.push "{\"show\":true,\"confirm_stop\":true}"
+      return true
+    if act == "tray:check_gmail_now"
+      match self.run_mgr.check_gmail_now
+        Ok(_) -> self.show_toast "Checking Gmail for Takeout email now…" false
+        Err(e) -> self.show_toast e true
+      return true
+    if act == "tray:verify_backup"
+      self.pending_activate_reqs.push "{\"show\":true}"
+      self.refresh_state
+      match self.run_mgr.start_verify self.cfg self.settings false
+        Ok(_) -> self.recompute_tray
+        Err(e) -> self.show_toast e true
+      return true
+    if act == "tray:snooze_reminder_3"
+      match reminder.snooze 3
+        Ok(_) ->
+          self.show_toast "Snoozed monthly reminder for 3 days" false
+          self.refresh_state
+        Err(e) -> self.show_toast e true
+      return true
+    if act == "tray:quit"
+      self.should_quit = true
+      return true
+    false
+
   def tick inout self -> bool
     mut changed = false
     now = config.now_unix_secs
@@ -550,15 +597,14 @@ impl AutotakeoutController
         changed = true
 
     if notify.poll_action_open_clicked
+      self.pending_activate_reqs.push "{\"show\":true}"
       self.window_visible = true
       self.recompute_tray
       changed = true
 
-    tray_act = self.tray_svc.poll self.tray_state
-    if tray_act == "tray:toggle_window"
-      self.window_visible = not self.window_visible
-      self.recompute_tray
-      changed = true
+    for tray_act in self.tray_svc.poll_events
+      if self.handle_tray_action tray_act
+        changed = true
 
     if (now - self.last_watch_unix) >= 2
       self.last_watch_unix = now
@@ -600,7 +646,7 @@ def new_controller testing:bool -> AutotakeoutController
     theme_mode_override: ""
     run_mgr: runner.new_runner
     tray_state: tray.default_tray_state
-    tray_svc: tray.start_service
+    tray_svc: tray.inactive_service ()
     page: "overview"
     sidebar_shown: true
     window_visible: not bg_mode
@@ -613,6 +659,8 @@ def new_controller testing:bool -> AutotakeoutController
     toast_msg: ""
     toast_error: false
     toast_until_unix: 0
+    toast_seq: 0
+    pending_activate_reqs: []
     auto_scroll_log: true
     snapshots: []
     snapshots_show_all: false
@@ -682,12 +730,15 @@ def new_controller testing:bool -> AutotakeoutController
   ctl.recompute_tray
 
   if not testing
+    ctl.tray_svc = tray.start_service ctl.tray_state
     notify.init_action_listener
     if ctl.settings.reminder_enabled and ctl.settings.auto_sync_timer and (not reminder.timer_file_path.is_file)
-      _ = reminder.sync_timer ctl.settings
+      _ = reminder.sync_timer settings
     if let Some(opts) = runner.interrupted_takeout
       if not ctl.run_mgr.state.active
         match ctl.run_mgr.start_takeout ctl.cfg ctl.settings opts
-          Ok(_) -> ctl.show_toast "Resumed your Takeout run where it left off" false
+          Ok(_) ->
+            ctl.show_toast "Resumed your Takeout run where it left off" false
+            ctl.recompute_tray
           Err(e) -> ctl.show_toast "Couldn't resume the interrupted Takeout run: $e" true
   ctl

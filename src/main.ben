@@ -232,7 +232,10 @@ def main -> ()
     ui_js.Val.Undef
   ) false
 
+  ui_scene.add_wake_hook (fn () -> () = bridge.pump ())
+
   code = ui_scene.run win
+  bridge.shutdown ()
   if code != 0
     process.exit code
 
