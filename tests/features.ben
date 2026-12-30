@@ -334,6 +334,22 @@ def _collect_by_type node:json.Json want_t:String inout out:Array[RectBox] -> ()
     for k in kids
       _collect_by_type k want_t out
 
+def _find_exact_text_box node:json.Json want:String -> RectBox
+  if not node.is_object
+    return RectBox { found: false, t: "", text: "", x: 0.0, y: 0.0, w: 0.0, h: 0.0 }
+  op = _json_num (node.get "op") 1.0
+  if op <= 0.01
+    return RectBox { found: false, t: "", text: "", x: 0.0, y: 0.0, w: 0.0, h: 0.0 }
+  txt = ((node.get "text").str_or "").trim
+  if txt == want
+    return _node_box node
+  if let Some(kids) = (node.get "c").as_array
+    for k in kids
+      hit = _find_exact_text_box k want
+      if hit.found
+        return hit
+  RectBox { found: false, t: "", text: "", x: 0.0, y: 0.0, w: 0.0, h: 0.0 }
+
 def _find_text_box node:json.Json needle:String -> RectBox
   if not node.is_object
     return RectBox { found: false, t: "", text: "", x: 0.0, y: 0.0, w: 0.0, h: 0.0 }
@@ -881,6 +897,76 @@ def main -> ()
     _assert_true (r_re.stdout.contains "PASS close_to_tray_hides_and_reactivate_restores_visible") "Missing PASS for close_to_tray_hides_and_reactivate_restores_visible:\n${r_re.stdout}\n${r_re.stderr}"
     passed += 1
     print "  [PASS] Main close_to_tray + activateRequested roundtrip: visible false -> true, visibility 0 -> 2"
+
+  ## ── 16. Populated Recent Runs, Snapshots & Live Run Card layout ──
+  pop_tmp = tmp.join "populated_layout"
+  for sub in ["cfg/autotakeout", "data", "cache", "state/autotakeout", "run", "out"]
+    _ = (pop_tmp.join sub).mkdir_p
+  _ = (pop_tmp.join "state/autotakeout/gui-history.json").write "{\"last_completed_at\":null,\"last_run_at\":1798600120,\"last_run_status\":\"error\",\"last_run_summary\":\"Google Takeout export failed\",\"last_reminded_at\":null,\"snoozed_until\":null,\"entries\":[{\"kind\":\"takeout\",\"started_at\":1798600000,\"ended_at\":1798600120,\"status\":\"error\",\"summary\":\"Google Takeout export failed: browser profile session expired while waiting for Gmail archive download links (retry with --force-login)\"},{\"kind\":\"backup\",\"started_at\":1798500000,\"ended_at\":1798500500,\"status\":\"success\",\"summary\":\"Backed up 14,820 files (5.0 GB) to rclone:BackblazeB2:ben-personal-backups/autotakeout-restic and verified 3 sample hashes\"}]}\n"
+  _ = (pop_tmp.join "cfg/autotakeout/config.json").write "{\"products\":[\"Google Photos\",\"Mail\",\"Drive\"],\"restic_repo\":\"rclone:BackblazeB2:ben-personal-backups/google-takeout/autotakeout-restic\",\"b2_bucket\":\"ben-personal-backups\"}\n"
+  pop_script: Array[String] = [
+    "wait 400",
+    "dump 01_ov_pop",
+    "click ${nav_snapshots.x} ${nav_snapshots.y}",
+    "wait 300",
+    "dump 02_snap_pop",
+    "size 780 740",
+    "wait 300",
+    "dump 03_snap_narrow",
+    "click ${nav_overview.x} ${nav_overview.y}",
+    "wait 300",
+    "dump 04_ov_narrow",
+    "quit"
+  ]
+  pop_pair = _run_uiprobe bin pop_tmp pop_script "run"
+  _assert_no_crash pop_pair.0 "UIPROBE populated layout run"
+
+  for ov_fname in ["01_ov_pop.json", "04_ov_narrow.json"]
+    d_pop = _load_json (pop_pair.1.join ov_fname)
+    pop_ov_opt = _find_first_by_type d_pop "OverviewView"
+    _assert_true pop_ov_opt.is_some "OverviewView missing in $ov_fname"
+    pop_ov = pop_ov_opt.unwrap
+    tk_box = _find_exact_text_box pop_ov "Takeout"
+    err_box = _find_text_box pop_ov "browser profile session expired"
+    bk_box = _find_text_box pop_ov "Backed up 14,820 files"
+    _assert_true (tk_box.found and err_box.found and bk_box.found) "Recent Runs entries missing in $ov_fname"
+    _assert_true (tk_box.w >= 80.0) "Recent Runs 'Takeout' column width too narrow in $ov_fname: ${tk_box.w}px (expected >= 80px)"
+    _assert_true (not (_boxes_overlap tk_box err_box)) "Recent Runs 'Takeout' overlaps error summary in $ov_fname"
+    _assert_true (not (_boxes_overlap err_box bk_box)) "Recent Runs row 1 overlaps row 2 in $ov_fname"
+    _assert_true ((err_box.y + err_box.h) < bk_box.y) "Recent Runs row 1 bottom (${err_box.y + err_box.h}) not above row 2 top (${bk_box.y}) in $ov_fname"
+    g_title = _find_exact_text_box pop_ov "Gmail API OAuth"
+    g_detail = _find_text_box pop_ov "client_secret_"
+    _assert_true (g_title.found and g_detail.found) "Setup Readiness row missing in $ov_fname"
+    _assert_true (g_title.w >= 170.0) "Setup Readiness title column width too narrow in $ov_fname: ${g_title.w}px"
+    _assert_true (not (_boxes_overlap g_title g_detail)) "Setup Readiness title overlaps detail in $ov_fname"
+
+  for sn_fname in ["02_snap_pop.json", "03_snap_narrow.json"]
+    d_sn = _load_json (pop_pair.1.join sn_fname)
+    pop_sn_opt = _find_first_by_type d_sn "SnapshotsView"
+    _assert_true pop_sn_opt.is_some "SnapshotsView missing in $sn_fname"
+    pop_sn = pop_sn_opt.unwrap
+    repo_box = _find_text_box pop_sn "rclone:BackblazeB2"
+    ref_btn = _find_button_box pop_sn "Refresh"
+    ver_btn = _find_button_box pop_sn "Verify Backup"
+    _assert_true (repo_box.found and ref_btn.found and ver_btn.found) "SnapshotsView header elements missing in $sn_fname"
+    _assert_true (not (_boxes_overlap repo_box ref_btn)) "SnapshotsView repo URI overlaps Refresh in $sn_fname"
+    _assert_true (not (_boxes_overlap repo_box ver_btn)) "SnapshotsView repo URI overlaps Verify Backup in $sn_fname"
+    fuse_t = _find_exact_text_box pop_sn "FUSE Snapshot Mount"
+    fuse_s = _find_text_box pop_sn "Mount snapshot in Files"
+    mnt_btn = _find_button_box pop_sn "Mount"
+    _assert_true (fuse_t.found and fuse_s.found and mnt_btn.found) "FUSE card elements missing in $sn_fname"
+    _assert_true (not (_boxes_overlap fuse_t mnt_btn)) "FUSE card title overlaps Mount button in $sn_fname"
+    _assert_true (not (_boxes_overlap fuse_s mnt_btn)) "FUSE card subtitle overlaps Mount button in $sn_fname"
+
+  passed += 1
+  print "  [PASS] Populated OverviewView & SnapshotsView layout (1120px & 780px): Recent Runs Takeout>=80px, wrapped rows, zero overlap"
+
+  if ben_bin.is_file
+    r_qml = _run_bin ben_bin ["lang", "test", "/home/ben/src/autotakeout/src/qml/qml_registry.ben"] base_env
+    _assert_no_crash r_qml "QML Live Run Card & Snapshots overlap unit test"
+    _assert_true (r_qml.stdout.contains "PASS overview_live_run_card_and_snapshots_zero_overlap_at_900_and_560") "Missing PASS for overview_live_run_card_and_snapshots_zero_overlap_at_900_and_560:\n${r_qml.stdout}\n${r_qml.stderr}"
+    passed += 1
+    print "  [PASS] Live Run Card (waiting_email), Reminder Banner & populated Snapshot rows: zero overlap at 900px & 560px"
 
   _ = fs.remove_tree tmp_s
   print "\nALL $passed/$passed AUTOTAKEOUT FEATURE TESTS PASSED"

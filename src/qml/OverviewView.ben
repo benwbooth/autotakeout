@@ -218,14 +218,16 @@ def _q_comp_3 _q_req:ui_core.BuildReq -> i64
   _ = ui_core.declare_readonly _q_o37 "done" "bool" (ui_js.bool false)
   _ = ui_core.declare_readonly _q_o37 "current" "bool" (ui_js.bool false)
   _q_o38 = ui_core.child "Row" _q_ctx _q_o37
+  ui_core.set_id _q_ctx "pillRow" _q_o38
   _q_o39 = ui_core.child "Rectangle" _q_ctx _q_o38
   _q_o40 = ui_core.child "GLabel" _q_ctx _q_o38
   ui_core.defer_bindings_begin ()
   ui_core.bind _q_o37 "curIdx" (fn () -> ui_js.Val = _q_bind_4 _q_ctx _q_o37)
   ui_core.bind _q_o37 "done" (fn () -> ui_js.Val = _q_bind_5 _q_ctx _q_o37)
   ui_core.bind _q_o37 "current" (fn () -> ui_js.Val = _q_bind_6 _q_ctx _q_o37)
-  _q_t8 = ui_core.attached _q_o37 "Layout"
-  ui_core.set_value _q_t8 "fillWidth" (ui_js.bool true)
+  ui_items.mark_explicit_w _q_o37
+  ui_core.bind _q_o37 "width" (fn () -> ui_js.Val = _q_bind_pill_w _q_ctx _q_o37)
+  ui_core.bind _q_o37 "implicitWidth" (fn () -> ui_js.Val = _q_bind_pill_w _q_ctx _q_o37)
   ui_items.mark_explicit_h _q_o37
   ui_core.set_value _q_o37 "height" (ui_js.num 26.0)
   ui_core.set_value _q_o37 "radius" (ui_js.num 13.0)
@@ -241,6 +243,7 @@ def _q_comp_3 _q_req:ui_core.BuildReq -> i64
   ui_core.set_value _q_o39 "radius" (ui_js.num 3.0)
   ui_core.bind_sub _q_o39 "anchors" "verticalCenter" (fn () -> ui_js.Val = _q_bind_11 _q_ctx _q_o39)
   ui_core.bind _q_o39 "color" (fn () -> ui_js.Val = _q_bind_12 _q_ctx _q_o39)
+  ui_core.bind _q_o40 "elide" (fn () -> ui_js.Val = _q_bind_elide_none _q_ctx _q_o40)
   ui_core.bind _q_o40 "text" (fn () -> ui_js.Val = _q_bind_13 _q_ctx _q_o40)
   ui_core.bind_sub _q_o40 "font" "pixelSize" (fn () -> ui_js.Val = _q_bind_14 _q_ctx _q_o40)
   ui_core.bind_sub _q_o40 "font" "weight" (fn () -> ui_js.Val = _q_bind_15 _q_ctx _q_o40)
@@ -320,32 +323,43 @@ def _q_comp_17 _q_req:ui_core.BuildReq -> i64
   ui_core.set_ctx_root _q_ctx _q_o51
   _ = ui_core.declare _q_o51 "modelData" "var" (ui_js.Val.Undef)
   _q_o52 = ui_core.child "ColumnLayout" _q_ctx _q_o51
+  ui_core.set_id _q_ctx "statCol" _q_o52
   _q_o53 = ui_core.child "GLabel" _q_ctx _q_o52
   _q_o54 = ui_core.child "GLabel" _q_ctx _q_o52
   _q_o55 = ui_core.child "GLabel" _q_ctx _q_o52
   ui_core.defer_bindings_begin ()
   _q_t17 = ui_core.attached _q_o51 "Layout"
   ui_core.set_value _q_t17 "fillWidth" (ui_js.bool true)
-  ui_core.set_value _q_o51 "implicitHeight" (ui_js.num 74.0)
+  ui_core.set_value _q_t17 "preferredWidth" (ui_js.num 1.0)
+  ui_core.set_value _q_t17 "fillHeight" (ui_js.bool true)
+  ui_core.bind _q_o51 "implicitHeight" (fn () -> ui_js.Val = _q_bind_stat_ih _q_ctx _q_o51)
   ui_core.bind _q_o51 "radius" (fn () -> ui_js.Val = _q_bind_18 _q_ctx _q_o51)
   ui_core.bind _q_o51 "color" (fn () -> ui_js.Val = _q_bind_19 _q_ctx _q_o51)
   ui_core.bind_sub _q_o51 "border" "color" (fn () -> ui_js.Val = _q_bind_20 _q_ctx _q_o51)
-  ui_core.bind_sub _q_o52 "anchors" "fill" (fn () -> ui_js.Val = _q_bind_21 _q_ctx _q_o52)
-  ui_core.set_sub _q_o52 "anchors" "margins" (ui_js.num 12.0)
+  ui_core.bind_sub _q_o52 "anchors" "left" (fn () -> ui_js.Val = _q_bind_parent_left _q_ctx _q_o52)
+  ui_core.bind_sub _q_o52 "anchors" "right" (fn () -> ui_js.Val = _q_bind_parent_right _q_ctx _q_o52)
+  ui_core.bind_sub _q_o52 "anchors" "verticalCenter" (fn () -> ui_js.Val = _q_bind_parent_vcenter _q_ctx _q_o52)
+  ui_core.set_sub _q_o52 "anchors" "leftMargin" (ui_js.num 12.0)
+  ui_core.set_sub _q_o52 "anchors" "rightMargin" (ui_js.num 12.0)
   ui_core.set_value _q_o52 "spacing" (ui_js.num 2.0)
   _q_t18 = ui_core.attached _q_o53 "Layout"
   ui_core.set_value _q_t18 "fillWidth" (ui_js.bool true)
+  ui_core.bind _q_o53 "wrapMode" (fn () -> ui_js.Val = _q_bind_wrap _q_ctx _q_o53)
+  ui_core.bind _q_o53 "elide" (fn () -> ui_js.Val = _q_bind_elide_none _q_ctx _q_o53)
   ui_core.bind _q_o53 "text" (fn () -> ui_js.Val = _q_bind_22 _q_ctx _q_o53)
   ui_core.bind_sub _q_o53 "font" "pixelSize" (fn () -> ui_js.Val = _q_bind_23 _q_ctx _q_o53)
   ui_core.bind _q_o53 "color" (fn () -> ui_js.Val = _q_bind_24 _q_ctx _q_o53)
   _q_t19 = ui_core.attached _q_o54 "Layout"
   ui_core.set_value _q_t19 "fillWidth" (ui_js.bool true)
+  ui_core.bind _q_o54 "elide" (fn () -> ui_js.Val = _q_bind_elide_none _q_ctx _q_o54)
   ui_core.bind _q_o54 "text" (fn () -> ui_js.Val = _q_bind_25 _q_ctx _q_o54)
   ui_core.bind_sub _q_o54 "font" "pixelSize" (fn () -> ui_js.Val = _q_bind_26 _q_ctx _q_o54)
   ui_core.bind_sub _q_o54 "font" "weight" (fn () -> ui_js.Val = _q_bind_27 _q_ctx _q_o54)
   ui_core.bind _q_o54 "color" (fn () -> ui_js.Val = _q_bind_28 _q_ctx _q_o54)
   _q_t22 = ui_core.attached _q_o55 "Layout"
   ui_core.set_value _q_t22 "fillWidth" (ui_js.bool true)
+  ui_core.bind _q_o55 "wrapMode" (fn () -> ui_js.Val = _q_bind_wrap _q_ctx _q_o55)
+  ui_core.bind _q_o55 "elide" (fn () -> ui_js.Val = _q_bind_elide_none _q_ctx _q_o55)
   ui_core.bind _q_o55 "text" (fn () -> ui_js.Val = _q_bind_29 _q_ctx _q_o55)
   ui_core.bind_sub _q_o55 "font" "pixelSize" (fn () -> ui_js.Val = _q_bind_30 _q_ctx _q_o55)
   ui_core.bind _q_o55 "color" (fn () -> ui_js.Val = _q_bind_31 _q_ctx _q_o55)
@@ -451,6 +465,7 @@ def _q_comp_32 _q_req:ui_core.BuildReq -> i64
   _q_o77 = ui_core.child "MouseArea" _q_ctx _q_o74
   ui_core.set_id _q_ctx "rma" _q_o77
   _q_o78 = ui_core.child "RowLayout" _q_ctx _q_o74
+  ui_core.set_id _q_ctx "readyRow" _q_o78
   _q_o79 = ui_core.child "Rectangle" _q_ctx _q_o78
   _q_o80 = ui_core.child "GLabel" _q_ctx _q_o78
   _q_o81 = ui_core.child "GLabel" _q_ctx _q_o78
@@ -458,7 +473,7 @@ def _q_comp_32 _q_req:ui_core.BuildReq -> i64
   ui_items.mark_explicit_w _q_o74
   ui_core.bind _q_o74 "width" (fn () -> ui_js.Val = _q_bind_33 _q_ctx _q_o74)
   ui_items.mark_explicit_h _q_o74
-  ui_core.set_value _q_o74 "height" (ui_js.num 42.0)
+  ui_core.bind _q_o74 "height" (fn () -> ui_js.Val = _q_bind_ready_h _q_ctx _q_o74)
   ui_core.bind _q_o75 "visible" (fn () -> ui_js.Val = _q_bind_34 _q_ctx _q_o75)
   ui_core.set_value _q_o75 "x" (ui_js.num 12.0)
   ui_items.mark_explicit_w _q_o75
@@ -474,7 +489,9 @@ def _q_comp_32 _q_req:ui_core.BuildReq -> i64
   ui_core.set_value _q_o77 "hoverEnabled" (ui_js.bool true)
   ui_core.bind _q_o77 "cursorShape" (fn () -> ui_js.Val = _q_bind_41 _q_ctx _q_o77)
   ui_core.on _q_o77 "clicked" (fn (_q_args:Array[ui_js.Val]) -> ui_js.Val = _q_hdl_42 _q_ctx _q_o77 _q_args)
-  ui_core.bind_sub _q_o78 "anchors" "fill" (fn () -> ui_js.Val = _q_bind_43 _q_ctx _q_o78)
+  ui_core.bind_sub _q_o78 "anchors" "left" (fn () -> ui_js.Val = _q_bind_parent_left _q_ctx _q_o78)
+  ui_core.bind_sub _q_o78 "anchors" "right" (fn () -> ui_js.Val = _q_bind_parent_right _q_ctx _q_o78)
+  ui_core.bind_sub _q_o78 "anchors" "verticalCenter" (fn () -> ui_js.Val = _q_bind_parent_vcenter _q_ctx _q_o78)
   ui_core.set_sub _q_o78 "anchors" "leftMargin" (ui_js.num 14.0)
   ui_core.set_sub _q_o78 "anchors" "rightMargin" (ui_js.num 14.0)
   ui_core.set_value _q_o78 "spacing" (ui_js.num 10.0)
@@ -484,13 +501,18 @@ def _q_comp_32 _q_req:ui_core.BuildReq -> i64
   ui_core.set_value _q_o79 "height" (ui_js.num 8.0)
   ui_core.set_value _q_o79 "radius" (ui_js.num 4.0)
   ui_core.bind _q_o79 "color" (fn () -> ui_js.Val = _q_bind_44 _q_ctx _q_o79)
-  ui_items.mark_explicit_w _q_o80
-  ui_core.set_value _q_o80 "width" (ui_js.num 170.0)
+  _q_t_r80 = ui_core.attached _q_o80 "Layout"
+  ui_core.set_value _q_t_r80 "preferredWidth" (ui_js.num 175.0)
+  ui_core.set_value _q_t_r80 "minimumWidth" (ui_js.num 175.0)
+  ui_core.bind _q_o80 "elide" (fn () -> ui_js.Val = _q_bind_elide_none _q_ctx _q_o80)
   ui_core.bind_sub _q_o80 "font" "weight" (fn () -> ui_js.Val = _q_bind_45 _q_ctx _q_o80)
   ui_core.bind_sub _q_o80 "font" "pixelSize" (fn () -> ui_js.Val = _q_bind_46 _q_ctx _q_o80)
   ui_core.bind _q_o80 "text" (fn () -> ui_js.Val = _q_bind_47 _q_ctx _q_o80)
   _q_t26 = ui_core.attached _q_o81 "Layout"
   ui_core.set_value _q_t26 "fillWidth" (ui_js.bool true)
+  ui_core.set_value _q_t26 "minimumWidth" (ui_js.num 0.0)
+  ui_core.bind _q_o81 "wrapMode" (fn () -> ui_js.Val = _q_bind_wrap _q_ctx _q_o81)
+  ui_core.bind _q_o81 "elide" (fn () -> ui_js.Val = _q_bind_elide_none _q_ctx _q_o81)
   ui_core.bind_sub _q_o81 "font" "pixelSize" (fn () -> ui_js.Val = _q_bind_48 _q_ctx _q_o81)
   ui_core.bind _q_o81 "color" (fn () -> ui_js.Val = _q_bind_49 _q_ctx _q_o81)
   ui_core.bind _q_o81 "text" (fn () -> ui_js.Val = _q_bind_50 _q_ctx _q_o81)
@@ -585,6 +607,7 @@ def _q_comp_51 _q_req:ui_core.BuildReq -> i64
   _ = ui_core.declare _q_o91 "index" "int" (ui_js.num 0.0)
   _q_o92 = ui_core.child "Rectangle" _q_ctx _q_o91
   _q_o93 = ui_core.child "RowLayout" _q_ctx _q_o91
+  ui_core.set_id _q_ctx "histRow" _q_o93
   _q_o94 = ui_core.child "Rectangle" _q_ctx _q_o93
   _q_o95 = ui_core.child "GLabel" _q_ctx _q_o93
   _q_o96 = ui_core.child "GLabel" _q_ctx _q_o93
@@ -593,7 +616,7 @@ def _q_comp_51 _q_req:ui_core.BuildReq -> i64
   ui_items.mark_explicit_w _q_o91
   ui_core.bind _q_o91 "width" (fn () -> ui_js.Val = _q_bind_52 _q_ctx _q_o91)
   ui_items.mark_explicit_h _q_o91
-  ui_core.set_value _q_o91 "height" (ui_js.num 40.0)
+  ui_core.bind _q_o91 "height" (fn () -> ui_js.Val = _q_bind_hist_h _q_ctx _q_o91)
   ui_core.bind _q_o92 "visible" (fn () -> ui_js.Val = _q_bind_53 _q_ctx _q_o92)
   ui_core.set_value _q_o92 "x" (ui_js.num 12.0)
   ui_items.mark_explicit_w _q_o92
@@ -601,7 +624,9 @@ def _q_comp_51 _q_req:ui_core.BuildReq -> i64
   ui_items.mark_explicit_h _q_o92
   ui_core.set_value _q_o92 "height" (ui_js.num 1.0)
   ui_core.bind _q_o92 "color" (fn () -> ui_js.Val = _q_bind_55 _q_ctx _q_o92)
-  ui_core.bind_sub _q_o93 "anchors" "fill" (fn () -> ui_js.Val = _q_bind_56 _q_ctx _q_o93)
+  ui_core.bind_sub _q_o93 "anchors" "left" (fn () -> ui_js.Val = _q_bind_parent_left _q_ctx _q_o93)
+  ui_core.bind_sub _q_o93 "anchors" "right" (fn () -> ui_js.Val = _q_bind_parent_right _q_ctx _q_o93)
+  ui_core.bind_sub _q_o93 "anchors" "verticalCenter" (fn () -> ui_js.Val = _q_bind_parent_vcenter _q_ctx _q_o93)
   ui_core.set_sub _q_o93 "anchors" "leftMargin" (ui_js.num 14.0)
   ui_core.set_sub _q_o93 "anchors" "rightMargin" (ui_js.num 14.0)
   ui_core.set_value _q_o93 "spacing" (ui_js.num 10.0)
@@ -611,16 +636,22 @@ def _q_comp_51 _q_req:ui_core.BuildReq -> i64
   ui_core.set_value _q_o94 "height" (ui_js.num 8.0)
   ui_core.set_value _q_o94 "radius" (ui_js.num 4.0)
   ui_core.bind _q_o94 "color" (fn () -> ui_js.Val = _q_bind_57 _q_ctx _q_o94)
-  ui_items.mark_explicit_w _q_o95
-  ui_core.set_value _q_o95 "width" (ui_js.num 82.0)
+  _q_t_h95 = ui_core.attached _q_o95 "Layout"
+  ui_core.set_value _q_t_h95 "preferredWidth" (ui_js.num 82.0)
+  ui_core.set_value _q_t_h95 "minimumWidth" (ui_js.num 82.0)
+  ui_core.bind _q_o95 "elide" (fn () -> ui_js.Val = _q_bind_elide_none _q_ctx _q_o95)
   ui_core.bind_sub _q_o95 "font" "weight" (fn () -> ui_js.Val = _q_bind_58 _q_ctx _q_o95)
   ui_core.bind_sub _q_o95 "font" "pixelSize" (fn () -> ui_js.Val = _q_bind_59 _q_ctx _q_o95)
   ui_core.bind _q_o95 "text" (fn () -> ui_js.Val = _q_bind_60 _q_ctx _q_o95)
   _q_t29 = ui_core.attached _q_o96 "Layout"
   ui_core.set_value _q_t29 "fillWidth" (ui_js.bool true)
+  ui_core.set_value _q_t29 "minimumWidth" (ui_js.num 0.0)
+  ui_core.bind _q_o96 "wrapMode" (fn () -> ui_js.Val = _q_bind_wrap _q_ctx _q_o96)
+  ui_core.bind _q_o96 "elide" (fn () -> ui_js.Val = _q_bind_elide_none _q_ctx _q_o96)
   ui_core.bind_sub _q_o96 "font" "pixelSize" (fn () -> ui_js.Val = _q_bind_61 _q_ctx _q_o96)
   ui_core.bind _q_o96 "color" (fn () -> ui_js.Val = _q_bind_62 _q_ctx _q_o96)
   ui_core.bind _q_o96 "text" (fn () -> ui_js.Val = _q_bind_63 _q_ctx _q_o96)
+  ui_core.bind _q_o97 "elide" (fn () -> ui_js.Val = _q_bind_elide_none _q_ctx _q_o97)
   ui_core.bind_sub _q_o97 "font" "pixelSize" (fn () -> ui_js.Val = _q_bind_64 _q_ctx _q_o97)
   ui_core.bind _q_o97 "color" (fn () -> ui_js.Val = _q_bind_65 _q_ctx _q_o97)
   ui_core.bind _q_o97 "text" (fn () -> ui_js.Val = _q_bind_66 _q_ctx _q_o97)
@@ -1698,6 +1729,34 @@ def _q_bind_elide_none _q_ctx:i64 _q_scope:i64 -> ui_js.Val
   _q_env = _q_env_root ()
   (ui_js.get (_q_env_get _q_ctx _q_scope _q_env "Text") "ElideNone")
 
+def _q_bind_parent_left _q_ctx:i64 _q_scope:i64 -> ui_js.Val
+  _q_env = _q_env_root ()
+  (ui_js.get (_q_env_get _q_ctx _q_scope _q_env "parent") "left")
+
+def _q_bind_parent_right _q_ctx:i64 _q_scope:i64 -> ui_js.Val
+  _q_env = _q_env_root ()
+  (ui_js.get (_q_env_get _q_ctx _q_scope _q_env "parent") "right")
+
+def _q_bind_parent_vcenter _q_ctx:i64 _q_scope:i64 -> ui_js.Val
+  _q_env = _q_env_root ()
+  (ui_js.get (_q_env_get _q_ctx _q_scope _q_env "parent") "verticalCenter")
+
+def _q_bind_stat_ih _q_ctx:i64 _q_scope:i64 -> ui_js.Val
+  _q_env = _q_env_root ()
+  (ui_js.call_method (_q_env_get _q_ctx _q_scope _q_env "Math") "max" [(ui_js.num 74.0), (ui_js.add (ui_js.get (_q_env_get _q_ctx _q_scope _q_env "statCol") "implicitHeight") (ui_js.num 24.0))])
+
+def _q_bind_ready_h _q_ctx:i64 _q_scope:i64 -> ui_js.Val
+  _q_env = _q_env_root ()
+  (ui_js.call_method (_q_env_get _q_ctx _q_scope _q_env "Math") "max" [(ui_js.num 42.0), (ui_js.add (ui_js.get (_q_env_get _q_ctx _q_scope _q_env "readyRow") "implicitHeight") (ui_js.num 14.0))])
+
+def _q_bind_hist_h _q_ctx:i64 _q_scope:i64 -> ui_js.Val
+  _q_env = _q_env_root ()
+  (ui_js.call_method (_q_env_get _q_ctx _q_scope _q_env "Math") "max" [(ui_js.num 40.0), (ui_js.add (ui_js.get (_q_env_get _q_ctx _q_scope _q_env "histRow") "implicitHeight") (ui_js.num 16.0))])
+
+def _q_bind_pill_w _q_ctx:i64 _q_scope:i64 -> ui_js.Val
+  _q_env = _q_env_root ()
+  (ui_js.call_method (_q_env_get _q_ctx _q_scope _q_env "Math") "max" [(ui_js.num 76.0), (ui_js.add (ui_js.get (_q_env_get _q_ctx _q_scope _q_env "pillRow") "implicitWidth") (ui_js.num 20.0))])
+
 def build_OverviewView _q_req:ui_core.BuildReq -> i64
   _q_ctx = ui_core.ctx_new _q_req.ctx
   _q_o0 = ui_core.begin_root "OverviewView" "Item" _q_req
@@ -1747,7 +1806,7 @@ def build_OverviewView _q_req:ui_core.BuildReq -> i64
   ui_core.set_id _q_ctx "attnCol" _q_o32
   _q_o33 = ui_core.child "GLabel" _q_ctx _q_o32
   _q_o34 = ui_core.child "GLabel" _q_ctx _q_o32
-  _q_o35 = ui_core.child "RowLayout" _q_ctx _q_o23
+  _q_o35 = ui_core.child "Flow" _q_ctx _q_o23
   _q_o36 = ui_core.child "Repeater" _q_ctx _q_o35
   _q_o41 = ui_js.raw_ref (ui_core.component "Rectangle" _q_ctx _q_comp_3)
   _q_o42 = ui_core.child "ColumnLayout" _q_ctx _q_o23
@@ -1815,6 +1874,7 @@ def build_OverviewView _q_req:ui_core.BuildReq -> i64
   ui_core.set_value _q_o6 "spacing" (ui_js.num 10.0)
   _q_t37 = ui_core.attached _q_o7 "Layout"
   ui_core.set_value _q_t37 "fillWidth" (ui_js.bool true)
+  ui_core.set_value _q_t37 "minimumWidth" (ui_js.num 0.0)
   ui_core.set_value _q_o7 "spacing" (ui_js.num 2.0)
   ui_core.set_value (ui_core.attached _q_o8 "Layout") "fillWidth" (ui_js.bool true)
   ui_core.set_value _q_o8 "text" (ui_js.str "Overview")
@@ -1851,15 +1911,24 @@ def build_OverviewView _q_req:ui_core.BuildReq -> i64
   ui_core.bind _q_o14 "radius" (fn () -> ui_js.Val = _q_bind_93 _q_ctx _q_o14)
   ui_core.bind _q_o14 "color" (fn () -> ui_js.Val = _q_bind_94 _q_ctx _q_o14)
   ui_core.bind_sub _q_o14 "border" "color" (fn () -> ui_js.Val = _q_bind_95 _q_ctx _q_o14)
-  ui_core.bind_sub _q_o15 "anchors" "fill" (fn () -> ui_js.Val = _q_bind_96 _q_ctx _q_o15)
-  ui_core.set_sub _q_o15 "anchors" "margins" (ui_js.num 14.0)
+  ui_core.bind_sub _q_o15 "anchors" "left" (fn () -> ui_js.Val = _q_bind_parent_left _q_ctx _q_o15)
+  ui_core.bind_sub _q_o15 "anchors" "right" (fn () -> ui_js.Val = _q_bind_parent_right _q_ctx _q_o15)
+  ui_core.bind_sub _q_o15 "anchors" "verticalCenter" (fn () -> ui_js.Val = _q_bind_parent_vcenter _q_ctx _q_o15)
+  ui_core.set_sub _q_o15 "anchors" "leftMargin" (ui_js.num 14.0)
+  ui_core.set_sub _q_o15 "anchors" "rightMargin" (ui_js.num 14.0)
   ui_core.set_value _q_o15 "spacing" (ui_js.num 12.0)
   ui_core.set_value _q_o16 "name" (ui_js.str "appointment-soon|clock")
   ui_core.set_value _q_o16 "size" (ui_js.num 22.0)
   ui_core.bind _q_o16 "tint" (fn () -> ui_js.Val = _q_bind_97 _q_ctx _q_o16)
   _q_t49 = ui_core.attached _q_o17 "Layout"
   ui_core.set_value _q_t49 "fillWidth" (ui_js.bool true)
+  ui_core.set_value _q_t49 "minimumWidth" (ui_js.num 0.0)
   ui_core.set_value _q_o17 "spacing" (ui_js.num 2.0)
+  _q_t49b = ui_core.attached _q_o18 "Layout"
+  ui_core.set_value _q_t49b "fillWidth" (ui_js.bool true)
+  ui_core.set_value _q_t49b "minimumWidth" (ui_js.num 0.0)
+  ui_core.bind _q_o18 "wrapMode" (fn () -> ui_js.Val = _q_bind_wrap _q_ctx _q_o18)
+  ui_core.bind _q_o18 "elide" (fn () -> ui_js.Val = _q_bind_elide_none _q_ctx _q_o18)
   ui_core.set_value _q_o18 "text" (ui_js.str "Monthly Google Takeout Reminder")
   ui_core.bind_sub _q_o18 "font" "weight" (fn () -> ui_js.Val = _q_bind_98 _q_ctx _q_o18)
   _q_t50 = ui_core.attached _q_o19 "Layout"
@@ -1882,8 +1951,11 @@ def build_OverviewView _q_req:ui_core.BuildReq -> i64
   ui_core.bind _q_o22 "radius" (fn () -> ui_js.Val = _q_bind_108 _q_ctx _q_o22)
   ui_core.bind _q_o22 "color" (fn () -> ui_js.Val = _q_bind_109 _q_ctx _q_o22)
   ui_core.bind_sub _q_o22 "border" "color" (fn () -> ui_js.Val = _q_bind_110 _q_ctx _q_o22)
-  ui_core.bind_sub _q_o23 "anchors" "fill" (fn () -> ui_js.Val = _q_bind_111 _q_ctx _q_o23)
-  ui_core.set_sub _q_o23 "anchors" "margins" (ui_js.num 14.0)
+  ui_core.bind_sub _q_o23 "anchors" "left" (fn () -> ui_js.Val = _q_bind_parent_left _q_ctx _q_o23)
+  ui_core.bind_sub _q_o23 "anchors" "right" (fn () -> ui_js.Val = _q_bind_parent_right _q_ctx _q_o23)
+  ui_core.bind_sub _q_o23 "anchors" "verticalCenter" (fn () -> ui_js.Val = _q_bind_parent_vcenter _q_ctx _q_o23)
+  ui_core.set_sub _q_o23 "anchors" "leftMargin" (ui_js.num 14.0)
+  ui_core.set_sub _q_o23 "anchors" "rightMargin" (ui_js.num 14.0)
   ui_core.set_value _q_o23 "spacing" (ui_js.num 12.0)
   _q_t57 = ui_core.attached _q_o24 "Layout"
   ui_core.set_value _q_t57 "fillWidth" (ui_js.bool true)
@@ -1891,11 +1963,20 @@ def build_OverviewView _q_req:ui_core.BuildReq -> i64
   ui_core.set_value _q_o25 "running" (ui_js.bool true)
   _q_t58 = ui_core.attached _q_o26 "Layout"
   ui_core.set_value _q_t58 "fillWidth" (ui_js.bool true)
+  ui_core.set_value _q_t58 "minimumWidth" (ui_js.num 0.0)
   ui_core.set_value _q_o26 "spacing" (ui_js.num 1.0)
+  _q_t59b = ui_core.attached _q_o27 "Layout"
+  ui_core.set_value _q_t59b "fillWidth" (ui_js.bool true)
+  ui_core.set_value _q_t59b "minimumWidth" (ui_js.num 0.0)
+  ui_core.bind _q_o27 "wrapMode" (fn () -> ui_js.Val = _q_bind_wrap _q_ctx _q_o27)
+  ui_core.bind _q_o27 "elide" (fn () -> ui_js.Val = _q_bind_elide_none _q_ctx _q_o27)
   ui_core.bind_sub _q_o27 "font" "weight" (fn () -> ui_js.Val = _q_bind_112 _q_ctx _q_o27)
   ui_core.bind _q_o27 "text" (fn () -> ui_js.Val = _q_bind_113 _q_ctx _q_o27)
   _q_t60 = ui_core.attached _q_o28 "Layout"
   ui_core.set_value _q_t60 "fillWidth" (ui_js.bool true)
+  ui_core.set_value _q_t60 "minimumWidth" (ui_js.num 0.0)
+  ui_core.bind _q_o28 "wrapMode" (fn () -> ui_js.Val = _q_bind_wrap _q_ctx _q_o28)
+  ui_core.bind _q_o28 "elide" (fn () -> ui_js.Val = _q_bind_elide_none _q_ctx _q_o28)
   ui_core.bind_sub _q_o28 "font" "pixelSize" (fn () -> ui_js.Val = _q_bind_114 _q_ctx _q_o28)
   ui_core.bind _q_o28 "color" (fn () -> ui_js.Val = _q_bind_115 _q_ctx _q_o28)
   ui_core.bind _q_o28 "text" (fn () -> ui_js.Val = _q_bind_116 _q_ctx _q_o28)
@@ -1913,15 +1994,21 @@ def build_OverviewView _q_req:ui_core.BuildReq -> i64
   ui_core.bind _q_o31 "radius" (fn () -> ui_js.Val = _q_bind_123 _q_ctx _q_o31)
   ui_core.bind _q_o31 "color" (fn () -> ui_js.Val = _q_bind_124 _q_ctx _q_o31)
   ui_core.bind_sub _q_o31 "border" "color" (fn () -> ui_js.Val = _q_bind_125 _q_ctx _q_o31)
-  ui_core.bind_sub _q_o32 "anchors" "fill" (fn () -> ui_js.Val = _q_bind_126 _q_ctx _q_o32)
-  ui_core.set_sub _q_o32 "anchors" "margins" (ui_js.num 10.0)
+  ui_core.bind_sub _q_o32 "anchors" "left" (fn () -> ui_js.Val = _q_bind_parent_left _q_ctx _q_o32)
+  ui_core.bind_sub _q_o32 "anchors" "right" (fn () -> ui_js.Val = _q_bind_parent_right _q_ctx _q_o32)
+  ui_core.bind_sub _q_o32 "anchors" "verticalCenter" (fn () -> ui_js.Val = _q_bind_parent_vcenter _q_ctx _q_o32)
+  ui_core.set_sub _q_o32 "anchors" "leftMargin" (ui_js.num 10.0)
+  ui_core.set_sub _q_o32 "anchors" "rightMargin" (ui_js.num 10.0)
   ui_core.set_value _q_o32 "spacing" (ui_js.num 4.0)
+  ui_core.set_value (ui_core.attached _q_o33 "Layout") "fillWidth" (ui_js.bool true)
+  ui_core.bind _q_o33 "wrapMode" (fn () -> ui_js.Val = _q_bind_wrap _q_ctx _q_o33)
   ui_core.set_value _q_o33 "text" (ui_js.str "Action needed")
   ui_core.bind_sub _q_o33 "font" "weight" (fn () -> ui_js.Val = _q_bind_127 _q_ctx _q_o33)
   ui_core.bind _q_o33 "color" (fn () -> ui_js.Val = _q_bind_128 _q_ctx _q_o33)
   _q_t66 = ui_core.attached _q_o34 "Layout"
   ui_core.set_value _q_t66 "fillWidth" (ui_js.bool true)
   ui_core.bind _q_o34 "wrapMode" (fn () -> ui_js.Val = _q_bind_129 _q_ctx _q_o34)
+  ui_core.bind _q_o34 "elide" (fn () -> ui_js.Val = _q_bind_elide_none _q_ctx _q_o34)
   ui_core.bind _q_o34 "text" (fn () -> ui_js.Val = _q_bind_130 _q_ctx _q_o34)
   ui_core.bind _q_o35 "visible" (fn () -> ui_js.Val = _q_bind_131 _q_ctx _q_o35)
   _q_t68 = ui_core.attached _q_o35 "Layout"

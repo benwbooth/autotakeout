@@ -1113,6 +1113,7 @@ def build_ConfigView _q_req:ui_core.BuildReq -> i64
   ui_core.set_value _q_o6 "spacing" (ui_js.num 10.0)
   _q_t51 = ui_core.attached _q_o7 "Layout"
   ui_core.set_value _q_t51 "fillWidth" (ui_js.bool true)
+  ui_core.set_value _q_t51 "minimumWidth" (ui_js.num 0.0)
   ui_core.set_value _q_o7 "spacing" (ui_js.num 2.0)
   ui_core.set_value (ui_core.attached _q_o8 "Layout") "fillWidth" (ui_js.bool true)
   ui_core.set_value _q_o8 "text" (ui_js.str "Configuration")
@@ -1159,6 +1160,7 @@ def build_ConfigView _q_req:ui_core.BuildReq -> i64
   ui_core.set_value _q_o21 "spacing" (ui_js.num 12.0)
   _q_t59 = ui_core.attached _q_o22 "Layout"
   ui_core.set_value _q_t59 "fillWidth" (ui_js.bool true)
+  ui_core.set_value _q_t59 "minimumWidth" (ui_js.num 0.0)
   ui_core.set_value _q_o22 "spacing" (ui_js.num 1.0)
   ui_core.set_value (ui_core.attached _q_o23 "Layout") "fillWidth" (ui_js.bool true)
   ui_core.set_value _q_o23 "text" (ui_js.str "Auto-create Takeout Export")
@@ -1211,6 +1213,9 @@ def build_ConfigView _q_req:ui_core.BuildReq -> i64
   _q_t68 = ui_core.attached _q_o38 "Layout"
   ui_core.set_value _q_t68 "fillWidth" (ui_js.bool true)
   ui_core.set_value _q_o38 "spacing" (ui_js.num 4.0)
+  ui_core.set_value (ui_core.attached _q_o39 "Layout") "fillWidth" (ui_js.bool true)
+  ui_core.bind _q_o39 "wrapMode" (fn () -> ui_js.Val = _q_bind_wrap _q_ctx _q_o39)
+  ui_core.bind _q_o39 "elide" (fn () -> ui_js.Val = _q_bind_elide_none _q_ctx _q_o39)
   ui_core.set_value _q_o39 "text" (ui_js.str "Gmail OAuth Client Secret JSON (client_secret_*.json)")
   ui_core.bind_sub _q_o39 "font" "pixelSize" (fn () -> ui_js.Val = _q_bind_51 _q_ctx _q_o39)
   ui_core.bind _q_o39 "color" (fn () -> ui_js.Val = _q_bind_52 _q_ctx _q_o39)
@@ -1240,6 +1245,9 @@ def build_ConfigView _q_req:ui_core.BuildReq -> i64
   _q_t76 = ui_core.attached _q_o49 "Layout"
   ui_core.set_value _q_t76 "fillWidth" (ui_js.bool true)
   ui_core.set_value _q_o49 "spacing" (ui_js.num 4.0)
+  ui_core.set_value (ui_core.attached _q_o50 "Layout") "fillWidth" (ui_js.bool true)
+  ui_core.bind _q_o50 "wrapMode" (fn () -> ui_js.Val = _q_bind_wrap _q_ctx _q_o50)
+  ui_core.bind _q_o50 "elide" (fn () -> ui_js.Val = _q_bind_elide_none _q_ctx _q_o50)
   ui_core.set_value _q_o50 "text" (ui_js.str "Browser Executable (Brave / Chrome / Chromium)")
   ui_core.bind_sub _q_o50 "font" "pixelSize" (fn () -> ui_js.Val = _q_bind_60 _q_ctx _q_o50)
   ui_core.bind _q_o50 "color" (fn () -> ui_js.Val = _q_bind_61 _q_ctx _q_o50)
@@ -1296,6 +1304,9 @@ def build_ConfigView _q_req:ui_core.BuildReq -> i64
   _q_t86 = ui_core.attached _q_o68 "Layout"
   ui_core.set_value _q_t86 "fillWidth" (ui_js.bool true)
   ui_core.set_value _q_o68 "spacing" (ui_js.num 4.0)
+  ui_core.set_value (ui_core.attached _q_o69 "Layout") "fillWidth" (ui_js.bool true)
+  ui_core.bind _q_o69 "wrapMode" (fn () -> ui_js.Val = _q_bind_wrap _q_ctx _q_o69)
+  ui_core.bind _q_o69 "elide" (fn () -> ui_js.Val = _q_bind_elide_none _q_ctx _q_o69)
   ui_core.set_value _q_o69 "text" (ui_js.str "Merged Extracted Output (Backed up by Restic)")
   ui_core.bind_sub _q_o69 "font" "pixelSize" (fn () -> ui_js.Val = _q_bind_79 _q_ctx _q_o69)
   ui_core.bind _q_o69 "color" (fn () -> ui_js.Val = _q_bind_80 _q_ctx _q_o69)
@@ -1323,7 +1334,10 @@ def build_ConfigView _q_req:ui_core.BuildReq -> i64
   ui_core.set_value _q_t90 "fillWidth" (ui_js.bool true)
   _q_t91 = ui_core.attached _q_o77 "Layout"
   ui_core.set_value _q_t91 "fillWidth" (ui_js.bool true)
+  ui_core.set_value _q_t91 "minimumWidth" (ui_js.num 0.0)
   ui_core.set_value _q_o77 "spacing" (ui_js.num 1.0)
+  ui_core.set_value (ui_core.attached _q_o78 "Layout") "fillWidth" (ui_js.bool true)
+  ui_core.bind _q_o78 "wrapMode" (fn () -> ui_js.Val = _q_bind_wrap _q_ctx _q_o78)
   ui_core.set_value _q_o78 "text" (ui_js.str "Backup Destination (Cairn / Restic)")
   ui_core.bind_sub _q_o78 "font" "weight" (fn () -> ui_js.Val = _q_bind_89 _q_ctx _q_o78)
   _q_t92 = ui_core.attached _q_o79 "Layout"
@@ -1369,6 +1383,9 @@ def build_ConfigView _q_req:ui_core.BuildReq -> i64
   ui_core.set_value _q_o91 "spacing" (ui_js.num 8.0)
   _q_t109 = ui_core.attached _q_o92 "Layout"
   ui_core.set_value _q_t109 "fillWidth" (ui_js.bool true)
+  ui_core.set_value _q_t109 "minimumWidth" (ui_js.num 0.0)
+  ui_core.bind _q_o92 "wrapMode" (fn () -> ui_js.Val = _q_bind_wrap _q_ctx _q_o92)
+  ui_core.bind _q_o92 "elide" (fn () -> ui_js.Val = _q_bind_elide_none _q_ctx _q_o92)
   ui_core.bind_sub _q_o92 "font" "pixelSize" (fn () -> ui_js.Val = _q_bind_107 _q_ctx _q_o92)
   ui_core.bind _q_o92 "color" (fn () -> ui_js.Val = _q_bind_108 _q_ctx _q_o92)
   ui_core.bind _q_o92 "text" (fn () -> ui_js.Val = _q_bind_109 _q_ctx _q_o92)
