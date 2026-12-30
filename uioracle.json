@@ -31,6 +31,9 @@
   "skip_labels": [
     "Start Takeout Run",
     "Resume Takeout Run",
+    "Custom Run…",
+    "Custom Run...",
+    "App Settings (Ctrl+,)",
     "Run Now",
     "Stop Current Run",
     "Log In to Google",
@@ -58,6 +61,9 @@
     "Sync Timer",
     "Hide to Tray",
     "Quit Autotakeout"
+  ],
+  "skip_paths": [
+    "ChromeButtons"
   ],
   "max_pixel_pct": 10.0,
   "out": ".uioracle"
