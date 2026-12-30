@@ -128,6 +128,35 @@ def _run_uiprobe bin:path.Path tmp:path.Path script_lines:Array[String] out_subd
   res = _run_bin bin [] env_pairs
   (res, out_dir)
 
+def _run_uiprobe_interactive bin:path.Path tmp:path.Path script_lines:Array[String] out_subdir:String -> (RunOut, path.Path)
+  for sub in ["cfg", "data", "cache", "state", "run", "out"]
+    _ = (tmp.join sub).mkdir_p
+  out_dir = tmp.join out_subdir
+  _ = out_dir.mkdir_p
+  script_path = tmp.join "${out_subdir}_probe.txt"
+  _ = script_path.write "${script_lines.string.join "\n"}\n"
+  env_pairs: Array[(String, String)] = [
+    ("XDG_CONFIG_HOME", (tmp.join "cfg").str),
+    ("XDG_DATA_HOME", (tmp.join "data").str),
+    ("XDG_CACHE_HOME", (tmp.join "cache").str),
+    ("XDG_STATE_HOME", (tmp.join "state").str),
+    ("XDG_RUNTIME_DIR", (tmp.join "run").str),
+    ("AUTOTAKEOUT_NO_SYSTEMCTL", "1"),
+    ("AUTOTAKEOUT_NO_NOTIFY", "1"),
+    ("DBUS_SESSION_BUS_ADDRESS", "disabled:"),
+    ("BEN_NO_CRASH_UI", "1"),
+    ("UIPROBE_SCRIPT", script_path.str),
+    ("UIPROBE_OUT", out_dir.str)
+  ]
+  res = _run_bin bin [] env_pairs
+  (res, out_dir)
+
+def _first_window_visibility dump:json.Json -> i64
+  if let Some(wins) = dump.as_array
+    if wins.length > 0
+      return (_json_num (wins[0].get "visibility") -1.0) as i64
+  -1
+
 def _load_json p:path.Path -> json.Json
   raw = p.read ?? ""
   json.parse raw
@@ -766,9 +795,92 @@ def main -> ()
   passed += 1
   print "  [PASS] Titlebar drag: ChromeTitleArea drag ($tx,$ty)->(${tx + 80},${ty + 25}) responsive"
 
-  ## ── 11. Clean close ──────────────────────────────────────────────
+  ## ── 11. Clean close (AUTOTAKEOUT_TEST=1) ─────────────────────────
   passed += 1
   print "  [PASS] Clean close: window closed cleanly with exit code 0"
+
+  ## ── 12. Interactive Close button with close_to_tray = true ───────
+  tray_tmp = tmp.join "close_tray_true"
+  tray_script: Array[String] = [
+    "wait 400",
+    "dump before_close",
+    "click ${close_btn.x} ${close_btn.y}",
+    "wait 300",
+    "dump after_close",
+    "quit"
+  ]
+  tray_pair = _run_uiprobe_interactive bin tray_tmp tray_script "run"
+  _assert_no_crash tray_pair.0 "UIPROBE close_to_tray=true"
+  _assert_true ((tray_pair.1.join "after_close.json").is_file) "App exited instead of staying alive in tray when close_to_tray=true"
+  vis_before = _first_window_visibility (_load_json (tray_pair.1.join "before_close.json"))
+  vis_after = _first_window_visibility (_load_json (tray_pair.1.join "after_close.json"))
+  _assert_true (vis_before == 2) "Expected initial visibility == 2 (Windowed), got $vis_before"
+  _assert_true (vis_after == 0) "Expected visibility == 0 (Hidden) after Close with close_to_tray=true, got $vis_after"
+  passed += 1
+  print "  [PASS] Close button (close_to_tray=true): visibility $vis_before -> $vis_after (Hidden), app stayed alive"
+
+  ## ── 13. Ctrl+W Hide to Tray ──────────────────────────────────────
+  ctrlw_tmp = tmp.join "close_ctrl_w"
+  ctrlw_script: Array[String] = [
+    "wait 400",
+    "dump before_ctrl_w",
+    "key W Ctrl",
+    "wait 300",
+    "dump after_ctrl_w",
+    "quit"
+  ]
+  ctrlw_pair = _run_uiprobe_interactive bin ctrlw_tmp ctrlw_script "run"
+  _assert_no_crash ctrlw_pair.0 "UIPROBE Ctrl+W hide to tray"
+  cw_before = _first_window_visibility (_load_json (ctrlw_pair.1.join "before_ctrl_w.json"))
+  cw_after = _first_window_visibility (_load_json (ctrlw_pair.1.join "after_ctrl_w.json"))
+  _assert_true (cw_before == 2) "Expected initial visibility == 2 before Ctrl+W, got $cw_before"
+  _assert_true (cw_after == 0) "Expected visibility == 0 (Hidden) after Ctrl+W, got $cw_after"
+  passed += 1
+  print "  [PASS] Ctrl+W Hide to Tray: visibility $cw_before -> $cw_after (Hidden)"
+
+  ## ── 14. Close button with close_to_tray = false exits cleanly ────
+  exit_tmp = tmp.join "close_tray_false"
+  exit_cfg_dir = exit_tmp.join "cfg/autotakeout"
+  _ = exit_cfg_dir.mkdir_p
+  _ = (exit_cfg_dir.join "gui.json").write "{\"close_to_tray\": false}\n"
+  exit_script: Array[String] = [
+    "wait 400",
+    "dump before_exit",
+    "click ${close_btn.x} ${close_btn.y}",
+    "wait 300",
+    "dump after_exit_unexpected",
+    "quit"
+  ]
+  exit_pair = _run_uiprobe_interactive bin exit_tmp exit_script "run"
+  _assert_no_crash exit_pair.0 "UIPROBE close_to_tray=false"
+  ex_before = _first_window_visibility (_load_json (exit_pair.1.join "before_exit.json"))
+  _assert_true (ex_before == 2) "Expected initial visibility == 2 before Close (close_to_tray=false), got $ex_before"
+  _assert_true (not (exit_pair.1.join "after_exit_unexpected.json").is_file) "App did not exit when clicking Close with close_to_tray=false!"
+  passed += 1
+  print "  [PASS] Close button (close_to_tray=false): app exited cleanly with exit code 0"
+
+  ## ── 15. Re-activate hidden Main window restores visible == true ──
+  ben_bin = path.new "/home/ben/src/benos/out/ben"
+  if ben_bin.is_file
+    re_tmp = tmp.join "reactivate_test"
+    for sub in ["cfg", "data", "cache", "state", "run"]
+      _ = (re_tmp.join sub).mkdir_p
+    re_env: Array[(String, String)] = [
+      ("XDG_CONFIG_HOME", (re_tmp.join "cfg").str),
+      ("XDG_DATA_HOME", (re_tmp.join "data").str),
+      ("XDG_CACHE_HOME", (re_tmp.join "cache").str),
+      ("XDG_STATE_HOME", (re_tmp.join "state").str),
+      ("XDG_RUNTIME_DIR", (re_tmp.join "run").str),
+      ("AUTOTAKEOUT_NO_SYSTEMCTL", "1"),
+      ("AUTOTAKEOUT_NO_NOTIFY", "1"),
+      ("DBUS_SESSION_BUS_ADDRESS", "disabled:"),
+      ("BEN_NO_CRASH_UI", "1")
+    ]
+    r_re = _run_bin ben_bin ["lang", "test", "/home/ben/src/autotakeout/src/main.ben"] re_env
+    _assert_no_crash r_re "Main hide + reactivate unit test"
+    _assert_true (r_re.stdout.contains "PASS close_to_tray_hides_and_reactivate_restores_visible") "Missing PASS for close_to_tray_hides_and_reactivate_restores_visible:\n${r_re.stdout}\n${r_re.stderr}"
+    passed += 1
+    print "  [PASS] Main close_to_tray + activateRequested roundtrip: visible false -> true, visibility 0 -> 2"
 
   _ = fs.remove_tree tmp_s
   print "\nALL $passed/$passed AUTOTAKEOUT FEATURE TESTS PASSED"

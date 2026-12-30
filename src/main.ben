@@ -201,7 +201,7 @@ def main -> ()
 
   win = ui_core.create "Main" (ui_core.root_ctx ()) -1
   if not (env.has_env "AUTOTAKEOUT_BACKGROUND")
-    ui_core.set_value win "visible" (ui_js.bool true)
+    ui_core.set_value win "wanted" (ui_js.bool true)
   ui_items.polish_all
   bridge.pump ()
   ui_items.polish_all
@@ -235,3 +235,51 @@ def main -> ()
   code = ui_scene.run win
   if code != 0
     process.exit code
+
+static mut _AT_TEST_ACTIVATE_CALLS: i64 = 0
+
+def _at_test_on_activate -> ()
+  _AT_TEST_ACTIVATE_CALLS = _AT_TEST_ACTIVATE_CALLS + 1
+
+test "close_to_tray_hides_and_reactivate_restores_visible"
+  env.set_env "AUTOTAKEOUT_NO_SYSTEMCTL" "1"
+  env.set_env "AUTOTAKEOUT_NO_NOTIFY" "1"
+  env.set_env "DBUS_SESSION_BUS_ADDRESS" "disabled:"
+  ui_controls_basic.init ()
+  bridge.register_autotakeout ()
+  qml.qml_registry.register_all ()
+  ui_items.clear_quit_requested ()
+  _AT_TEST_ACTIVATE_CALLS = 0
+  ui_items.set_window_activate_hook (fn () -> () = _at_test_on_activate ())
+
+  win = ui_core.create "Main" (ui_core.root_ctx ()) -1
+  ui_core.set_value win "wanted" (ui_js.bool true)
+  ui_items.polish_all
+  bridge.pump ()
+  ui_items.polish_all
+
+  ## Initially visible & windowed (close_to_tray defaults to true)
+  assert (ui_core.peek_bool win "wanted")
+  assert (ui_core.peek_bool win "visible")
+  assert_eq (ui_js.to_i64 (ui_core.peek win "visibility")) 2
+
+  ## Close with close_to_tray = true hides window without quitting
+  _ = ui_js.call_method (ui_js.ref win) "close" []
+  ui_items.polish_all
+  assert (not (ui_core.peek_bool win "wanted"))
+  assert (not (ui_core.peek_bool win "visible"))
+  assert_eq (ui_js.to_i64 (ui_core.peek win "visibility")) 0
+  assert (not (ui_items.quit_requested ()))
+
+  ## Re-activate via Autotakeout backend signal restores visible == true and visibility == 2
+  backend_id = ui_js.raw_ref (ui_core.peek win "at")
+  assert (backend_id >= 0)
+  ui_core.emit backend_id "activateRequested" [(ui_js.str "{\"show\":true}")]
+  ui_items.polish_all
+  assert (ui_core.peek_bool win "wanted")
+  assert (ui_core.peek_bool win "visible")
+  assert_eq (ui_js.to_i64 (ui_core.peek win "visibility")) 2
+  assert (_AT_TEST_ACTIVATE_CALLS >= 1)
+
+  ui_items.clear_window_activate_hook ()
+  ui_core.destroy win
