@@ -68,9 +68,17 @@ def find_cairn_gui -> Option[path.Path]
     pb = path.new ov
     if pb.is_file
       return Some pb
-  local_bin = config.home_dir.join ".local/bin/cairn"
-  if local_bin.is_file
-    return Some local_bin
+  home = config.home_dir
+  xdg_state = env.get_env_or "XDG_STATE_HOME" ""
+  mut state_base = home.join ".local/state"
+  if not xdg_state.is_empty
+    state_base = path.new xdg_state
+  for cand in [
+    state_base.join "ben-dev/cairn/bin/cairn",
+    home.join ".local/bin/cairn"
+  ]
+    if cand.is_file
+      return Some cand
   w = process.which "cairn"
   if not w.is_empty
     return Some (path.new w)
@@ -88,10 +96,14 @@ def find_cairn_cli -> Option[path.Path]
   if not xdg_state.is_empty
     state_base = path.new xdg_state
   for cand in [
+    state_base.join "ben-dev/cairn/bin/cairn-cli",
+    state_base.join "ben-dev/cairn/bin/cairn",
+    home.join ".local/bin/cairn-cli",
+    home.join ".local/bin/cairn",
     state_base.join "devloop/cairn/bin/cairn-cli",
+    state_base.join "devloop/cairn/bin/cairn",
     home.join "src/cairn/target/debug/cairn-cli",
     home.join "src/cairn/target/release/cairn-cli",
-    state_base.join "devloop/cairn/bin/cairn",
     home.join "src/cairn/target/debug/cairn"
   ]
     if cand.is_file
