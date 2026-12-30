@@ -19,6 +19,15 @@ struct ClickTarget
   x: i64
   y: i64
 
+struct RectBox
+  found: bool
+  t: String
+  text: String
+  x: f64
+  y: f64
+  w: f64
+  h: f64
+
 def _find_binary -> path.Path
   ov = env.get_env_or "AUTOTAKEOUT_BIN" ""
   if not ov.is_empty
@@ -250,6 +259,198 @@ def _find_config_content_y dump:json.Json -> Option[f64]
         return Some v
   None
 
+def _abs_f64 v:f64 -> f64
+  if v < 0.0 then 0.0 - v else v
+
+def _node_box node:json.Json -> RectBox
+  RectBox
+    found: true
+    t: (node.get "t").str_or ""
+    text: ((node.get "text").str_or "").trim
+    x: _json_num (node.get "x") 0.0
+    y: _json_num (node.get "y") 0.0
+    w: _json_num (node.get "w") 0.0
+    h: _json_num (node.get "h") 0.0
+
+def _find_first_by_type_node node:json.Json want_t:String -> Option[json.Json]
+  if not node.is_object
+    return None
+  op = _json_num (node.get "op") 1.0
+  if op <= 0.01
+    return None
+  if (node.get "t").str_or "" == want_t
+    return Some node
+  if let Some(kids) = (node.get "c").as_array
+    for k in kids
+      if let Some(hit) = _find_first_by_type_node k want_t
+        return Some hit
+  None
+
+def _find_first_by_type dump:json.Json want_t:String -> Option[json.Json]
+  if let Some(wins) = dump.as_array
+    for w in wins
+      if let Some(hit) = _find_first_by_type_node (w.get "root") want_t
+        return Some hit
+  None
+
+def _collect_by_type node:json.Json want_t:String inout out:Array[RectBox] -> ()
+  if not node.is_object
+    return ()
+  op = _json_num (node.get "op") 1.0
+  if op <= 0.01
+    return ()
+  if (node.get "t").str_or "" == want_t
+    out.push (_node_box node)
+  if let Some(kids) = (node.get "c").as_array
+    for k in kids
+      _collect_by_type k want_t out
+
+def _find_text_box node:json.Json needle:String -> RectBox
+  if not node.is_object
+    return RectBox { found: false, t: "", text: "", x: 0.0, y: 0.0, w: 0.0, h: 0.0 }
+  op = _json_num (node.get "op") 1.0
+  if op <= 0.01
+    return RectBox { found: false, t: "", text: "", x: 0.0, y: 0.0, w: 0.0, h: 0.0 }
+  txt = ((node.get "text").str_or "").trim
+  if txt.contains needle
+    return _node_box node
+  if let Some(kids) = (node.get "c").as_array
+    for k in kids
+      hit = _find_text_box k needle
+      if hit.found
+        return hit
+  RectBox { found: false, t: "", text: "", x: 0.0, y: 0.0, w: 0.0, h: 0.0 }
+
+def _find_button_box node:json.Json label:String -> RectBox
+  if not node.is_object
+    return RectBox { found: false, t: "", text: "", x: 0.0, y: 0.0, w: 0.0, h: 0.0 }
+  op = _json_num (node.get "op") 1.0
+  if op <= 0.01
+    return RectBox { found: false, t: "", text: "", x: 0.0, y: 0.0, w: 0.0, h: 0.0 }
+  tn = (node.get "t").str_or ""
+  if tn == "PushButton" or tn == "GButton"
+    lbl_box = _find_text_box node label
+    if lbl_box.found
+      return _node_box node
+  if let Some(kids) = (node.get "c").as_array
+    for k in kids
+      hit = _find_button_box k label
+      if hit.found
+        return hit
+  RectBox { found: false, t: "", text: "", x: 0.0, y: 0.0, w: 0.0, h: 0.0 }
+
+def _collect_checked_bounds node:json.Json inout out:Array[RectBox] -> ()
+  if not node.is_object
+    return ()
+  op = _json_num (node.get "op") 1.0
+  if op <= 0.01
+    return ()
+  tn = (node.get "t").str_or ""
+  if tn == "RowLayout" or tn == "GLabel" or tn == "GSwitch" or tn == "Segmented" or tn == "PushButton"
+    b = _node_box node
+    if b.w > 0.0 and b.h > 0.0
+      out.push b
+  if let Some(kids) = (node.get "c").as_array
+    for k in kids
+      _collect_checked_bounds k out
+
+def _boxes_overlap a:RectBox b:RectBox -> bool
+  (a.x < (b.x + b.w)) and ((a.x + a.w) > b.x) and (a.y < (b.y + b.h)) and ((a.y + a.h) > b.y)
+
+def _verify_settings_layout dump:json.Json -> ()
+  sh_opt = _find_first_by_type dump "SettingsSheet"
+  _assert_true sh_opt.is_some "SettingsSheet node not found in settings dump"
+  sh_node = sh_opt.unwrap
+  sh = _node_box sh_node
+  _assert_true (sh.w >= 400.0 and sh.h >= 300.0) "SettingsSheet unexpected bounds ${sh.w}x${sh.h}"
+
+  ## 1. Appearance description text must wrap cleanly with ZERO overlap against Segmented control
+  app_desc = _find_text_box sh_node "Follow Hearth's light/dark theme"
+  _assert_true app_desc.found "Appearance description GLabel not found in SettingsSheet"
+  mut segs: Array[RectBox] = []
+  _collect_by_type sh_node "Segmented" segs
+  _assert_true (segs.length == 1) "Expected 1 Segmented control in SettingsSheet, got ${segs.length}"
+  seg = segs[0]
+  _assert_true (not (_boxes_overlap app_desc seg)) "Appearance description (${app_desc.x}..${app_desc.x + app_desc.w}) overlaps Segmented (${seg.x}..${seg.x + seg.w})"
+  _assert_true ((app_desc.x + app_desc.w) <= (seg.x - 4.0)) "Appearance description right edge (${app_desc.x + app_desc.w}) too close to Segmented (${seg.x})"
+
+  ## 2. All 6 toggle switches must share the EXACT same right-aligned x coordinate (within 1px)
+  mut switches: Array[RectBox] = []
+  _collect_by_type sh_node "GSwitch" switches
+  _assert_true (switches.length == 6) "Expected 6 GSwitch toggles in SettingsSheet, got ${switches.length}"
+  expected_right = sh.x + sh.w - 20.0
+  ref_x = switches[0].x
+  mut si: i64 = 0
+  while si < switches.length
+    sw = switches[si]
+    _assert_true ((_abs_f64 (sw.x - ref_x)) <= 1.0) "Toggle #$si x=${sw.x} misaligned vs toggle #0 x=$ref_x"
+    sw_right = sw.x + sw.w
+    _assert_true ((_abs_f64 (sw_right - expected_right)) <= 2.0) "Toggle #$si right edge=$sw_right not aligned to card inner right=$expected_right"
+    si += 1
+
+  ## 3. Zero visible text-label overlap against any GSwitch, and all items strictly inside SettingsSheet bounds
+  mut labels: Array[RectBox] = []
+  _collect_by_type sh_node "GLabel" labels
+  for lbl in labels
+    if lbl.text.is_empty
+      continue
+    for sw in switches
+      _assert_true (not (_boxes_overlap lbl sw)) "Settings label '${lbl.text}' (${lbl.x}..${lbl.x + lbl.w}) overlaps GSwitch (${sw.x}..${sw.x + sw.w})"
+
+  mut items: Array[RectBox] = []
+  _collect_checked_bounds sh_node items
+  _assert_true (items.length >= 20) "Expected >=20 checked layout items inside SettingsSheet, got ${items.length}"
+  for it in items
+    _assert_true (it.x >= (sh.x - 0.5)) "Item ${it.t} '${it.text}' overflows left (${it.x} < ${sh.x})"
+    _assert_true ((it.x + it.w) <= (sh.x + sh.w + 0.5)) "Item ${it.t} '${it.text}' overflows right (${it.x + it.w} > ${sh.x + sh.w})"
+    _assert_true (it.y >= (sh.y - 0.5)) "Item ${it.t} '${it.text}' overflows top (${it.y} < ${sh.y})"
+    _assert_true ((it.y + it.h) <= (sh.y + sh.h + 0.5)) "Item ${it.t} '${it.text}' overflows bottom (${it.y + it.h} > ${sh.y + sh.h})"
+
+def _verify_main_views_layout d_ov:json.Json d_log:json.Json d_rem:json.Json d_cfg:json.Json -> ()
+  ## Overview header: Start Takeout Run must be right-aligned (x + w near window right margin 1120 - 24 = 1096)
+  ov_opt = _find_first_by_type d_ov "OverviewView"
+  _assert_true ov_opt.is_some "OverviewView not found"
+  ov_node = ov_opt.unwrap
+  ov_box = _node_box ov_node
+  start_btn = _find_button_box ov_node "Start Takeout Run"
+  _assert_true start_btn.found "Overview Start Takeout Run button not found"
+  _assert_true ((start_btn.x + start_btn.w) >= (ov_box.x + ov_box.w - 32.0)) "Overview Start Takeout Run not right-aligned: right=${start_btn.x + start_btn.w}, pane_right=${ov_box.x + ov_box.w}"
+
+  ## LogView header: Start Takeout Run must be right-aligned
+  log_opt = _find_first_by_type d_log "LogView"
+  _assert_true log_opt.is_some "LogView not found"
+  log_node = log_opt.unwrap
+  log_box = _node_box log_node
+  log_start = _find_button_box log_node "Start Takeout Run"
+  _assert_true log_start.found "LogView Start Takeout Run button not found"
+  _assert_true ((log_start.x + log_start.w) >= (log_box.x + log_box.w - 28.0)) "LogView Start Takeout Run not right-aligned: right=${log_start.x + log_start.w}, pane_right=${log_box.x + log_box.w}"
+
+  ## ReminderView: Snooze 1 Week (in status banner) must be right-aligned inside banner
+  rem_opt = _find_first_by_type d_rem "ReminderView"
+  _assert_true rem_opt.is_some "ReminderView not found"
+  rem_node = rem_opt.unwrap
+  rem_box = _node_box rem_node
+  snooze_btn = _find_button_box rem_node "Snooze 1 Week"
+  if snooze_btn.found
+    _assert_true ((snooze_btn.x + snooze_btn.w) >= (rem_box.x + rem_box.w - 48.0)) "ReminderView Snooze 1 Week not right-aligned: right=${snooze_btn.x + snooze_btn.w}, pane_right=${rem_box.x + rem_box.w}"
+
+  ## ConfigView: subtitle must not overlap Reload/Save Changes, Save Changes right-aligned, Auto-create switch right-aligned
+  cfg_opt = _find_first_by_type d_cfg "ConfigView"
+  _assert_true cfg_opt.is_some "ConfigView not found"
+  cfg_node = cfg_opt.unwrap
+  cfg_box = _node_box cfg_node
+  cfg_sub = _find_text_box cfg_node "Shared with autotakeout.py"
+  cfg_reload = _find_button_box cfg_node "Reload"
+  cfg_save = _find_button_box cfg_node "Save Changes"
+  _assert_true (cfg_sub.found and cfg_reload.found and cfg_save.found) "ConfigView header elements missing"
+  _assert_true (not (_boxes_overlap cfg_sub cfg_reload)) "ConfigView subtitle overlaps Reload button"
+  _assert_true (not (_boxes_overlap cfg_sub cfg_save)) "ConfigView subtitle overlaps Save Changes button"
+  _assert_true ((cfg_save.x + cfg_save.w) >= (cfg_box.x + cfg_box.w - 32.0)) "ConfigView Save Changes not right-aligned: right=${cfg_save.x + cfg_save.w}, pane_right=${cfg_box.x + cfg_box.w}"
+  mut cfg_switches: Array[RectBox] = []
+  _collect_by_type cfg_node "GSwitch" cfg_switches
+  _assert_true (cfg_switches.length >= 1) "ConfigView Auto-create GSwitch not found"
+  _assert_true ((cfg_switches[0].x + cfg_switches[0].w) >= (cfg_box.x + cfg_box.w - 48.0)) "ConfigView Auto-create GSwitch not right-aligned: right=${cfg_switches[0].x + cfg_switches[0].w}, pane_right=${cfg_box.x + cfg_box.w}"
+
 def main -> ()
   bin = _find_binary
   _assert_true bin.is_file "Autotakeout binary not found at ${bin.str}"
@@ -369,10 +570,14 @@ def main -> ()
 
   custom_run_btn = _find_clickable clickables "Custom Run…" ""
   _assert_true custom_run_btn.found "Custom Run… button not found"
+  settings_btn = _find_clickable clickables "App Settings (Ctrl+,)" ""
+  _assert_true settings_btn.found "App Settings toolbar button not found"
   menu_btn = _find_clickable clickables "" "MacMenuButton"
   _assert_true menu_btn.found "AppMenu MacMenuButton not found"
   title_area = _find_clickable clickables "" "toolbar/ChromeTitleArea"
   _assert_true title_area.found "Toolbar ChromeTitleArea not found"
+  side_title_area = _find_clickable clickables "" "sideTop/ChromeTitleArea"
+  _assert_true side_title_area.found "Sidebar sideTop ChromeTitleArea not found"
   close_btn = _find_rightmost_chrome_btn clickables
   _assert_true close_btn.found "ChromeButtons window controls not found"
 
@@ -380,7 +585,21 @@ def main -> ()
   ty = title_area.y
   script: Array[String] = [
     "wait 400",
+    "move 50 700",
+    "wait 80",
+    "shot 01_overview_base",
+    "move ${side_title_area.x} ${side_title_area.y}",
+    "wait 100",
+    "shot 01_sidetop_hover",
+    "move 50 700",
+    "wait 80",
     "dump 01_overview",
+    "click ${settings_btn.x} ${settings_btn.y}",
+    "wait 350",
+    "dump 01b_settings",
+    "key Escape",
+    "wait 250",
+    "dump 01c_settings_closed",
     "click ${custom_run_btn.x} ${custom_run_btn.y}",
     "wait 300",
     "dump 02_custom_run",
@@ -450,12 +669,24 @@ def main -> ()
   _assert_no_crash ui_pair.0 "UIPROBE full feature run"
   out_dir = ui_pair.1
 
-  ## ── 5. Verify Overview view ──────────────────────────────────────
+  ## ── 5. Verify Overview view & zero ChromeTitleArea hover highlight ─
+  ov_base_bytes = (out_dir.join "01_overview_base.png").read ?? ""
+  ov_hover_bytes = (out_dir.join "01_sidetop_hover.png").read ?? ""
+  _assert_true (not ov_base_bytes.is_empty) "01_overview_base.png missing"
+  _assert_true (ov_base_bytes == ov_hover_bytes) "Sidebar ChromeTitleArea highlighted on hover! (01_overview_base.png != 01_sidetop_hover.png)"
   d01 = _load_json (out_dir.join "01_overview.json")
   for exp in ["Autotakeout", "Overview", "Start Takeout Run", "Custom Run…", "Quick Actions", "Setup Readiness", "Recent Runs"]
     _assert_true (_has_text d01 exp) "Overview missing '$exp'"
   passed += 1
-  print "  [PASS] Overview view: sidebar, actions, Setup Readiness, Recent Runs rendered"
+  print "  [PASS] Overview view: sidebar, actions, Setup Readiness, Recent Runs rendered + zero ChromeTitleArea hover highlight"
+
+  ## ── 5b. Verify Autotakeout Settings layout & geometry ────────────
+  d01b = _load_json (out_dir.join "01b_settings.json")
+  _verify_settings_layout d01b
+  d01c = _load_json (out_dir.join "01c_settings_closed.json")
+  _assert_true (not (_has_text d01c "Autotakeout Settings")) "SettingsSheet failed to close on Escape"
+  passed += 1
+  print "  [PASS] SettingsSheet layout: zero Appearance overlap, all 6 toggles right-aligned within 1px, zero overflow"
 
   ## ── 6. Verify Custom Run… modal opens & closes ───────────────────
   d02 = _load_json (out_dir.join "02_custom_run.json")
@@ -490,6 +721,11 @@ def main -> ()
     _assert_true (_has_text d07 exp) "Configuration view missing '$exp'"
   passed += 1
   print "  [PASS] Sidebar -> Configuration: Configuration editor rendered"
+
+  ## ── 7b. Verify main views right-alignment & zero header overlap ──
+  _verify_main_views_layout d01 d04 d06 d07
+  passed += 1
+  print "  [PASS] Main views layout: Overview/Log/Reminder/Config headers & switches right-aligned with zero overlap"
 
   ## ── 8. Verify ConfigView KineticWheel scroll ─────────────────────
   y_before_opt = _find_config_content_y d07

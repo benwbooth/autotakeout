@@ -100,7 +100,12 @@ def _q_bind_6 _q_ctx:i64 _q_scope:i64 -> ui_js.Val
   else
     mut _q_t6 = ui_js.Val.Undef
     if ui_js.truthy (ui_js.get (_q_env_get _q_ctx _q_scope _q_env "b") "hovered")
-      _q_t6 = (ui_js.get (_q_env_get _q_ctx _q_scope _q_env "Theme") "hover")
+      mut _q_t6b = ui_js.Val.Undef
+      if ui_js.truthy (ui_js.get (_q_env_get _q_ctx _q_scope _q_env "b") "flat")
+        _q_t6b = (ui_js.get (_q_env_get _q_ctx _q_scope _q_env "Theme") "hover")
+      else
+        _q_t6b = (ui_js.call_method (_q_env_get _q_ctx _q_scope _q_env "Qt") "rgba" [(ui_js.get (ui_js.get (_q_env_get _q_ctx _q_scope _q_env "Theme") "field") "r"), (ui_js.get (ui_js.get (_q_env_get _q_ctx _q_scope _q_env "Theme") "field") "g"), (ui_js.get (ui_js.get (_q_env_get _q_ctx _q_scope _q_env "Theme") "field") "b"), (ui_js.mul (ui_js.get (ui_js.get (_q_env_get _q_ctx _q_scope _q_env "Theme") "field") "a") (ui_js.num 1.8))])
+      _q_t6 = _q_t6b
     else
       mut _q_t7 = ui_js.Val.Undef
       if ui_js.truthy (ui_js.get (_q_env_get _q_ctx _q_scope _q_env "b") "flat")

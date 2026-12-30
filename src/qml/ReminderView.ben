@@ -706,8 +706,12 @@ def build_ReminderView _q_req:ui_core.BuildReq -> i64
   _q_t22 = ui_core.attached _q_o16 "Layout"
   ui_core.set_value _q_t22 "fillWidth" (ui_js.bool true)
   ui_core.set_value _q_o16 "spacing" (ui_js.num 2.0)
+  ui_core.set_value (ui_core.attached _q_o17 "Layout") "fillWidth" (ui_js.bool true)
   ui_core.bind_sub _q_o17 "font" "weight" (fn () -> ui_js.Val = _q_bind_33 _q_ctx _q_o17)
   ui_core.bind _q_o17 "text" (fn () -> ui_js.Val = _q_bind_34 _q_ctx _q_o17)
+  ui_core.set_value (ui_core.attached _q_o18 "Layout") "fillWidth" (ui_js.bool true)
+  ui_core.bind _q_o18 "wrapMode" (fn () -> ui_js.Val = _q_bind_20 _q_ctx _q_o18)
+  ui_core.bind _q_o18 "elide" (fn () -> ui_js.Val = _q_bind_21 _q_ctx _q_o18)
   ui_core.bind_sub _q_o18 "font" "pixelSize" (fn () -> ui_js.Val = _q_bind_35 _q_ctx _q_o18)
   ui_core.bind _q_o18 "color" (fn () -> ui_js.Val = _q_bind_36 _q_ctx _q_o18)
   ui_core.bind _q_o18 "text" (fn () -> ui_js.Val = _q_bind_37 _q_ctx _q_o18)
