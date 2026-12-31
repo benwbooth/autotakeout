@@ -1362,7 +1362,7 @@ def start_backrest opts:ResticOpts merged:path.Path bind_address:String cfg_in:S
         startup_done = true
 
     if let Ok(Some(st)) = child.try_wait
-      exit_code = st.code ?? 0
+      exit_code = (st.code ?? 0) as i64
       break
     if sfd >= 0
       pfd = libc.poll_one sfd libc.POLLIN 250

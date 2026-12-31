@@ -195,15 +195,15 @@ def main -> ()
       if app.is_object
         env.set_env "AUTOTAKEOUT_HEARTH" app.stringify
 
-  ui_controls_basic.init ()
-  bridge.register_autotakeout ()
-  ui.qml_registry.register_all ()
+  ui_controls_basic.init
+  bridge.register_autotakeout
+  ui.qml_registry.register_all
 
-  win = ui_core.create "Main" (ui_core.root_ctx ()) -1
+  win = ui_core.create "Main" ui_core.root_ctx -1
   if not (env.has_env "AUTOTAKEOUT_BACKGROUND")
     ui_core.set_value win "wanted" (ui_js.bool true)
   ui_items.polish_all
-  bridge.pump ()
+  bridge.pump
   ui_items.polish_all
 
   if headless
@@ -216,26 +216,26 @@ def main -> ()
         py = ((xy.1 as f64) * win_h) / (tui_rows as f64)
         ui_scene.dispatch_click win px py
         ui_items.polish_all
-        bridge.pump ()
+        bridge.pump
         ui_items.polish_all
     mut lines: Array[String] = []
     _collect_visible_text win lines
     print (lines.string.join "\n")
     return ()
 
-  pump_timer = ui_core.create "Timer" (ui_core.root_ctx ()) win
+  pump_timer = ui_core.create "Timer" ui_core.root_ctx win
   ui_core.write_raw pump_timer "interval" (ui_js.num 100.0)
   ui_core.write_raw pump_timer "repeat" (ui_js.bool true)
   ui_core.write_raw pump_timer "running" (ui_js.bool true)
   _ = ui_core.connect pump_timer "triggered" (fn (_a:Array[ui_js.Val]) -> ui_js.Val
-    bridge.pump ()
+    bridge.pump
     ui_js.Val.Undef
   ) false
 
-  ui_scene.add_wake_hook (fn () -> () = bridge.pump ())
+  ui_scene.add_wake_hook (fn () -> () = bridge.pump)
 
   code = ui_scene.run win
-  bridge.shutdown ()
+  bridge.shutdown
   if code != 0
     process.exit code
 
@@ -248,17 +248,17 @@ test "close_to_tray_hides_and_reactivate_restores_visible"
   env.set_env "AUTOTAKEOUT_NO_SYSTEMCTL" "1"
   env.set_env "AUTOTAKEOUT_NO_NOTIFY" "1"
   env.set_env "DBUS_SESSION_BUS_ADDRESS" "disabled:"
-  ui_controls_basic.init ()
-  bridge.register_autotakeout ()
-  ui.qml_registry.register_all ()
-  ui_items.clear_quit_requested ()
+  ui_controls_basic.init
+  bridge.register_autotakeout
+  ui.qml_registry.register_all
+  ui_items.clear_quit_requested
   _AT_TEST_ACTIVATE_CALLS = 0
-  ui_items.set_window_activate_hook (fn () -> () = _at_test_on_activate ())
+  ui_items.set_window_activate_hook (fn () -> () = _at_test_on_activate)
 
-  win = ui_core.create "Main" (ui_core.root_ctx ()) -1
+  win = ui_core.create "Main" ui_core.root_ctx -1
   ui_core.set_value win "wanted" (ui_js.bool true)
   ui_items.polish_all
-  bridge.pump ()
+  bridge.pump
   ui_items.polish_all
 
   ## Initially visible & windowed (close_to_tray defaults to true)
@@ -272,7 +272,7 @@ test "close_to_tray_hides_and_reactivate_restores_visible"
   assert (not (ui_core.peek_bool win "wanted"))
   assert (not (ui_core.peek_bool win "visible"))
   assert_eq (ui_js.to_i64 (ui_core.peek win "visibility")) 0
-  assert (not (ui_items.quit_requested ()))
+  assert (not ui_items.quit_requested)
 
   ## Re-activate via Autotakeout backend signal restores visible == true and visibility == 2
   backend_id = ui_js.raw_ref (ui_core.peek win "at")
@@ -284,5 +284,5 @@ test "close_to_tray_hides_and_reactivate_restores_visible"
   assert_eq (ui_js.to_i64 (ui_core.peek win "visibility")) 2
   assert (_AT_TEST_ACTIVATE_CALLS >= 1)
 
-  ui_items.clear_window_activate_hook ()
+  ui_items.clear_window_activate_hook
   ui_core.destroy win

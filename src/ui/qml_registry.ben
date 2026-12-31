@@ -55,54 +55,54 @@ import Async
 import Theme
 
 pub def register_all -> ()
-  AppMenu.register ()
-  B2SecretsSheet.register ()
-  BusyDots.register ()
-  ChromeButtons.register ()
-  ChromeResizeEdges.register ()
-  ChromeTitleArea.register ()
-  ConfigView.register ()
-  ConfirmSheet.register ()
-  GButton.register ()
-  GCheck.register ()
-  GCombo.register ()
-  GField.register ()
-  GIcon.register ()
-  GLabel.register ()
-  GScrollBar.register ()
-  GSwitch.register ()
-  GTip.register ()
-  GlassMenu.register ()
-  GlassPanel.register ()
-  Kinetic.register ()
-  KineticWheel.register ()
-  LogView.register ()
-  MacComboBox.register ()
-  MacComboItem.register ()
-  MacComboPopup.register ()
-  MacMenu.register ()
-  MacMenuBackground.register ()
-  MacMenuButton.register ()
-  MacMenuIcon.register ()
-  MacMenuItem.register ()
-  MacMenuSeparator.register ()
-  MacMenuStyle.register ()
-  Main.register ()
-  OverviewView.register ()
-  ProgressLine.register ()
-  PromptSheet.register ()
-  PruneSheet.register ()
-  PushButton.register ()
-  ReminderView.register ()
-  RunOptionsSheet.register ()
-  Segmented.register ()
-  SettingsSheet.register ()
-  Sheet.register ()
-  Sidebar.register ()
-  SnapshotsView.register ()
-  Toast.register ()
-  Async.register ()
-  Theme.register ()
+  AppMenu.register
+  B2SecretsSheet.register
+  BusyDots.register
+  ChromeButtons.register
+  ChromeResizeEdges.register
+  ChromeTitleArea.register
+  ConfigView.register
+  ConfirmSheet.register
+  GButton.register
+  GCheck.register
+  GCombo.register
+  GField.register
+  GIcon.register
+  GLabel.register
+  GScrollBar.register
+  GSwitch.register
+  GTip.register
+  GlassMenu.register
+  GlassPanel.register
+  Kinetic.register
+  KineticWheel.register
+  LogView.register
+  MacComboBox.register
+  MacComboItem.register
+  MacComboPopup.register
+  MacMenu.register
+  MacMenuBackground.register
+  MacMenuButton.register
+  MacMenuIcon.register
+  MacMenuItem.register
+  MacMenuSeparator.register
+  MacMenuStyle.register
+  Main.register
+  OverviewView.register
+  ProgressLine.register
+  PromptSheet.register
+  PruneSheet.register
+  PushButton.register
+  ReminderView.register
+  RunOptionsSheet.register
+  Segmented.register
+  SettingsSheet.register
+  Sheet.register
+  Sidebar.register
+  SnapshotsView.register
+  Toast.register
+  Async.register
+  Theme.register
 
 def _abs_x item:i64 -> f64
   mut cur = item
@@ -174,7 +174,7 @@ def _overlaps a:i64 b:i64 -> bool
 
 def _mk_mock_win -> i64
   w = ui_core.create "QtObject" -1 -1
-  rs = ui_js.new_obj ()
+  rs = ui_js.new_obj
   ui_js.obj_put rs "active" (ui_js.bool true)
   ui_js.obj_put rs "kind" (ui_js.str "takeout")
   ui_js.obj_put rs "waiting_email" (ui_js.bool true)
@@ -187,7 +187,7 @@ def _mk_mock_win -> i64
   ui_js.obj_put rs "attention_message" (ui_js.str "")
   _ = ui_core.declare w "runState" "var" (ui_js.Val.Obj rs)
 
-  rem = ui_js.new_obj ()
+  rem = ui_js.new_obj
   ui_js.obj_put rem "enabled" (ui_js.bool true)
   ui_js.obj_put rem "due" (ui_js.bool true)
   ui_js.obj_put rem "snoozed" (ui_js.bool false)
@@ -197,14 +197,14 @@ def _mk_mock_win -> i64
   ui_js.obj_put rem "next_due_date" (ui_js.str "2026-12-30")
   _ = ui_core.declare w "reminder" "var" (ui_js.Val.Obj rem)
 
-  cfg = ui_js.new_obj ()
+  cfg = ui_js.new_obj
   ui_js.obj_put cfg "products" (ui_js.arr [(ui_js.str "Google Photos"), (ui_js.str "Mail"), (ui_js.str "Drive")])
   ui_js.obj_put cfg "restic_repo" (ui_js.str "rclone:BackblazeB2:ben-personal-backups/google-takeout/autotakeout-restic")
   ui_js.obj_put cfg "b2_bucket" (ui_js.str "ben-personal-backups")
   ui_js.obj_put cfg "browser" (ui_js.str "/usr/bin/brave")
   _ = ui_core.declare w "cfg" "var" (ui_js.Val.Obj cfg)
 
-  env_o = ui_js.new_obj ()
+  env_o = ui_js.new_obj
   ui_js.obj_put env_o "credentials_ok" (ui_js.bool true)
   ui_js.obj_put env_o "gmail_token_ok" (ui_js.bool true)
   ui_js.obj_put env_o "browser_ok" (ui_js.bool true)
@@ -218,23 +218,23 @@ def _mk_mock_win -> i64
   ui_js.obj_put env_o "raw_archives" (ui_js.num 2.0)
   _ = ui_core.declare w "envInfo" "var" (ui_js.Val.Obj env_o)
 
-  e1 = ui_js.new_obj ()
+  e1 = ui_js.new_obj
   ui_js.obj_put e1 "kind" (ui_js.str "takeout")
   ui_js.obj_put e1 "status" (ui_js.str "error")
   ui_js.obj_put e1 "summary" (ui_js.str "Google Takeout export failed: browser profile session expired while waiting for Gmail archive download links (retry with --force-login)")
   ui_js.obj_put e1 "started_at" (ui_js.num 1798600000.0)
   ui_js.obj_put e1 "ended_at" (ui_js.num 1798600120.0)
-  e2 = ui_js.new_obj ()
+  e2 = ui_js.new_obj
   ui_js.obj_put e2 "kind" (ui_js.str "backup")
   ui_js.obj_put e2 "status" (ui_js.str "success")
   ui_js.obj_put e2 "summary" (ui_js.str "Backed up 14,820 files (5.0 GB) to rclone:BackblazeB2:ben-personal-backups/autotakeout-restic and verified 3 sample hashes")
   ui_js.obj_put e2 "started_at" (ui_js.num 1798500000.0)
   ui_js.obj_put e2 "ended_at" (ui_js.num 1798500500.0)
-  hist = ui_js.new_obj ()
+  hist = ui_js.new_obj
   ui_js.obj_put hist "entries" (ui_js.arr [(ui_js.Val.Obj e1), (ui_js.Val.Obj e2)])
   _ = ui_core.declare w "history" "var" (ui_js.Val.Obj hist)
 
-  cairn_o = ui_js.new_obj ()
+  cairn_o = ui_js.new_obj
   ui_js.obj_put cairn_o "available" (ui_js.bool true)
   ui_js.obj_put cairn_o "effective_repo_id" (ui_js.str "repo-b2")
   ui_js.obj_put cairn_o "effective_repo_name" (ui_js.str "Backblaze B2 Offsite")
@@ -243,14 +243,14 @@ def _mk_mock_win -> i64
   ui_js.obj_put cairn_o "effective_plan_name" (ui_js.str "Monthly Google Takeout Archive")
   _ = ui_core.declare w "cairnInfo" "var" (ui_js.Val.Obj cairn_o)
 
-  s1 = ui_js.new_obj ()
+  s1 = ui_js.new_obj
   ui_js.obj_put s1 "short_id" (ui_js.str "a1b2c3d4")
   ui_js.obj_put s1 "id" (ui_js.str "a1b2c3d4e5f60718293a4b5c6d7e8f90")
   ui_js.obj_put s1 "time" (ui_js.str "2026-12-28T18:30:00Z")
   ui_js.obj_put s1 "hostname" (ui_js.str "workstation-nixos-desktop")
   ui_js.obj_put s1 "paths" (ui_js.arr [(ui_js.str "/home/ben/.local/share/autotakeout/merged/Takeout/GooglePhotos/2026-annual-archive-export")])
   ui_js.obj_put s1 "tags" (ui_js.arr [(ui_js.str "autotakeout"), (ui_js.str "monthly")])
-  s2 = ui_js.new_obj ()
+  s2 = ui_js.new_obj
   ui_js.obj_put s2 "short_id" (ui_js.str "9f8e7d6c")
   ui_js.obj_put s2 "id" (ui_js.str "9f8e7d6c5b4a39281726354453627180")
   ui_js.obj_put s2 "time" (ui_js.str "2026-11-28T12:15:00Z")
@@ -262,20 +262,20 @@ def _mk_mock_win -> i64
   _ = ui_core.declare w "usingCairn" "bool" (ui_js.bool false)
   _ = ui_core.declare w "latchAvailable" "bool" (ui_js.bool true)
   _ = ui_core.declare w "hasPrompt" "bool" (ui_js.bool false)
-  _ = ui_core.declare w "promptObj" "var" (ui_js.Val.Obj (ui_js.new_obj ()))
+  _ = ui_core.declare w "promptObj" "var" (ui_js.Val.Obj ui_js.new_obj)
   _ = ui_core.declare w "startLabel" "string" (ui_js.str "Start Takeout Run")
   _ = ui_core.declare w "testing" "bool" (ui_js.bool true)
   w
 
 test "overview_live_run_card_and_snapshots_zero_overlap_at_900_and_560"
-  ui_items.init ()
-  register_all ()
+  ui_items.init
+  register_all
   win = ui_core.create "Window" -1 -1
   ci = ui_core.peek_ref win "contentItem"
   ui_core.set_value win "color" (ui_js.color (ui_js.parse_color "#1e1e2e"))
   ui_core.set_value win "visible" (ui_js.bool true)
 
-  mock_w = _mk_mock_win ()
+  mock_w = _mk_mock_win
 
   ## 1. OverviewView with active waiting_email Live Run Card, Reminder Banner, and Recent Runs
   ov = ui_core.create "OverviewView" -1 ci
@@ -286,8 +286,8 @@ test "overview_live_run_card_and_snapshots_zero_overlap_at_900_and_560"
     ui_core.set_value win "height" (ui_js.num 900.0)
     ui_core.set_value ov "width" (ui_js.num pw)
     ui_core.set_value ov "height" (ui_js.num 900.0)
-    ui_items.polish_all ()
-    ui_items.polish_all ()
+    ui_items.polish_all
+    ui_items.polish_all
 
     cid = ui_canvas.canvas_new (pw as i64) 900
     ui_canvas.canvas_resize cid (pw as i64) 900 1
@@ -378,7 +378,7 @@ test "overview_live_run_card_and_snapshots_zero_overlap_at_900_and_560"
     assert ((_abs_y err_lbl + ui_core.peek_num err_lbl "height") < (_abs_y bk_sum))
 
   ## 1b. Switch runState.active = false so Reminder Banner is shown, verify zero overlap at 900 and 560
-  rs_idle = ui_js.new_obj ()
+  rs_idle = ui_js.new_obj
   ui_js.obj_put rs_idle "active" (ui_js.bool false)
   ui_js.obj_put rs_idle "waiting_email" (ui_js.bool false)
   ui_js.obj_put rs_idle "resumable" (ui_js.bool false)
@@ -387,8 +387,8 @@ test "overview_live_run_card_and_snapshots_zero_overlap_at_900_and_560"
   for pw in [900.0, 560.0]
     ui_core.set_value win "width" (ui_js.num pw)
     ui_core.set_value ov "width" (ui_js.num pw)
-    ui_items.polish_all ()
-    ui_items.polish_all ()
+    ui_items.polish_all
+    ui_items.polish_all
     rem_title = _find_by_text_contains ov "Monthly Google Takeout Reminder"
     rem_body = _find_by_text_contains ov "Your last completed Takeout backup"
     snz_btn = _find_btn_by_text ov "Snooze 3d"
@@ -408,8 +408,8 @@ test "overview_live_run_card_and_snapshots_zero_overlap_at_900_and_560"
     ui_core.set_value win "height" (ui_js.num 760.0)
     ui_core.set_value sv "width" (ui_js.num pw)
     ui_core.set_value sv "height" (ui_js.num 760.0)
-    ui_items.polish_all ()
-    ui_items.polish_all ()
+    ui_items.polish_all
+    ui_items.polish_all
 
     cid = ui_canvas.canvas_new (pw as i64) 760
     ui_canvas.canvas_resize cid (pw as i64) 760 1

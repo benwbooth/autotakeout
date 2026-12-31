@@ -24,7 +24,7 @@ import wayland
 
 static mut G_CTRLS: Array[controller.AutotakeoutController] = []
 static mut G_OBJS: Array[i64] = []
-static mut G_OBJ_TO_IDX: Dict[i64, i64] = Dict.new ()
+static mut G_OBJ_TO_IDX: Dict[i64, i64] = Dict.new
 static mut G_LAST_STATUS: Array[String] = []
 static mut G_LAST_RUN: Array[String] = []
 static mut G_LAST_LOG: Array[String] = []
@@ -159,7 +159,7 @@ def ensure_ctrl obj:i64 -> i64
   if G_OBJ_TO_IDX.contains obj
     return G_OBJ_TO_IDX[obj]
   idx = G_CTRLS.length
-  testing = _is_testing_env ()
+  testing = _is_testing_env
   G_CTRLS.push (controller.new_controller testing)
   G_OBJS.push obj
   G_LAST_STATUS.push ""
@@ -576,7 +576,7 @@ def at_grab_windows r:ui_js.HostReq -> ui_js.Val
   out_path = ui_js.to_str (ui_js.arg r.args 0)
   if out_path.is_empty
     return ui_js.Val.Undef
-  wins = ui_scene.visible_windows ()
+  wins = ui_scene.visible_windows
   mut w: i64 = -1
   if wins.length > 0
     w = wins[0]
@@ -597,13 +597,13 @@ def at_grab_windows r:ui_js.HostReq -> ui_js.Val
 pub def shutdown -> ()
   mut idx: i64 = 0
   while idx < G_CTRLS.length
-    G_CTRLS[idx].tray_svc.stop ()
+    G_CTRLS[idx].tray_svc.stop
     G_CTRLS[idx].run_mgr.shutdown_all
     idx += 1
 
 def at_quit_app r:ui_js.HostReq -> ui_js.Val
   _ = ensure_ctrl r.h
-  shutdown ()
+  shutdown
   process.exit 0
   ui_js.Val.Undef
 

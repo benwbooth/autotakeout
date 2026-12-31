@@ -66,7 +66,7 @@ def default_tray_state -> TrayState
 
 def inactive_service -> TrayService
   TrayService
-    handle: sni.inactive_handle ()
+    handle: sni.inactive_handle
     bus_name: ""
     active: false
     cached_dark: true
@@ -331,17 +331,17 @@ def _tray_env_disabled -> bool
   false
 
 def start_service initial:TrayState -> TrayService
-  if _tray_env_disabled ()
-    return inactive_service ()
+  if _tray_env_disabled
+    return inactive_service
 
-  dk = dark_bar ()
+  dk = dark_bar
   pms = to_sni_pixmaps (render_pixmaps initial.kind dk)
   cfg = _build_sni_config_with_pixmaps initial pms
   h = sni.start cfg
   if not h.active
-    return inactive_service ()
+    return inactive_service
 
-  f = h.fd ()
+  f = h.fd
   if f >= 0
     wayland.set_sni_poll_fd f
 
@@ -358,12 +358,12 @@ impl TrayService
   def fd self -> i64
     if not self.active
       return -1
-    self.handle.fd ()
+    self.handle.fd
 
   def update inout self st:TrayState -> ()
     if not self.active
       return ()
-    dk = dark_bar ()
+    dk = dark_bar
     if (not self.has_cached_pixmaps) or self.cached_kind != st.kind or self.cached_dark != dk
       self.cached_pixmaps = to_sni_pixmaps (render_pixmaps st.kind dk)
       self.cached_kind = st.kind
@@ -377,8 +377,8 @@ impl TrayService
     mut out: Array[String] = []
     if not self.active
       return out
-    evs = self.handle.poll_events ()
-    if self.handle.fd () < 0
+    evs = self.handle.poll_events
+    if self.handle.fd < 0
       wayland.set_sni_poll_fd -1
     for ev in evs
       if ev == "__activate__" or ev == "__secondary_activate__"
@@ -393,8 +393,8 @@ impl TrayService
     if not self.active
       return ()
     wayland.set_sni_poll_fd -1
-    self.handle.stop ()
-    self.handle = sni.inactive_handle ()
+    self.handle.stop
+    self.handle = sni.inactive_handle
     self.bus_name = ""
     self.active = false
 

@@ -646,7 +646,7 @@ def new_controller testing:bool -> AutotakeoutController
     theme_mode_override: ""
     run_mgr: runner.new_runner
     tray_state: tray.default_tray_state
-    tray_svc: tray.inactive_service ()
+    tray_svc: tray.inactive_service
     page: "overview"
     sidebar_shown: true
     window_visible: not bg_mode
