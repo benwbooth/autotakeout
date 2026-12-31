@@ -286,3 +286,115 @@ test "close_to_tray_hides_and_reactivate_restores_visible"
 
   ui_items.clear_window_activate_hook
   ui_core.destroy win
+
+def _find_by_id_name item:i64 want:String -> i64
+  if item < 0 or not (ui_core.alive item)
+    return -1
+  if ui_core.OBJS[item].id_name == want
+    return item
+  ci = ui_core.peek_ref item "contentItem"
+  if ci >= 0 and ci != item
+    hit = _find_by_id_name ci want
+    if hit >= 0
+      return hit
+  for k in ui_core.children_of item
+    if k != ci
+      hit = _find_by_id_name k want
+      if hit >= 0
+        return hit
+  -1
+
+test "sidebar_animation_resize_and_persistence"
+  tmp_s = match fs.mkdtemp "autotakeout_sb_unit_"
+    Ok(p) -> p
+    Err(_) -> "/tmp/autotakeout_sb_unit_fallback"
+  cfg_dir = (path.new tmp_s).join "cfg"
+  st_dir = (path.new tmp_s).join "state"
+  _ = cfg_dir.mkdir_p
+  _ = st_dir.mkdir_p
+  env.set_env "XDG_CONFIG_HOME" cfg_dir.str
+  env.set_env "XDG_STATE_HOME" st_dir.str
+  env.set_env "AUTOTAKEOUT_NO_SYSTEMCTL" "1"
+  env.set_env "AUTOTAKEOUT_NO_NOTIFY" "1"
+  env.set_env "DBUS_SESSION_BUS_ADDRESS" "disabled:"
+  env.set_env "BEN_TEST_RESTORE" "1"
+
+  ui_controls_basic.init
+  bridge.register_autotakeout
+  ui.qml_registry.register_all
+
+  ## 1. Fresh launch: default open sidebar, canonical icon, SplitHCursor handle
+  win = ui_core.create "Main" ui_core.root_ctx -1
+  ui_core.set_value win "wanted" (ui_js.bool true)
+  ui_items.polish_all
+  assert (ui_core.peek_bool win "_sidebarReady")
+  assert (ui_core.peek_bool win "sidebarShown")
+  def_w = ui_js.to_i64 (ui_core.peek win "sidebarWidth")
+  assert (def_w >= 250 and def_w <= 270)
+  assert ((ui_core.peek_num win "sidebarReveal") > 0.99)
+
+  root_item = _find_by_id_name win "root"
+  assert (root_item >= 0)
+  mctx = ui_core.OBJS[root_item].ctx
+  tog_btn = ui_js.raw_ref (ui_core.id_of mctx "sidebarToggleBtn")
+  assert (tog_btn >= 0)
+  assert_eq (ui_core.peek_str tog_btn "iconName") "sidebar-show-symbolic"
+  assert (ui_core.peek_bool tog_btn "checked")
+
+  handle = ui_js.raw_ref (ui_core.id_of mctx "sidebarResizeHandle")
+  assert (handle >= 0)
+  assert_eq (ui_js.to_i64 (ui_core.peek handle "cursorShape")) 12
+  assert (ui_core.peek_bool handle "hoverEnabled")
+  assert (ui_core.peek_bool handle "preventStealing")
+  assert_eq (ui_js.to_i64 (ui_core.peek handle "z")) 1000
+
+  menu_btn = ui_js.raw_ref (ui_core.id_of mctx "menuBtn")
+  assert (menu_btn >= 0)
+  assert (ui_core.inherits menu_btn "MacMenuButton")
+
+  ## 2. Smooth animated hide & show via toggleSidebar()
+  _ = ui_js.call_method (ui_js.ref win) "toggleSidebar" []
+  assert (not (ui_core.peek_bool win "sidebarShown"))
+  _ = ui_items.step_animations 100.0
+  mid_rev = ui_core.peek_num win "sidebarReveal"
+  assert (mid_rev > 0.05 and mid_rev < 0.95)
+  _ = ui_items.step_animations 200.0
+  end_rev = ui_core.peek_num win "sidebarReveal"
+  assert (end_rev < 0.01)
+
+  _ = ui_js.call_method (ui_js.ref win) "toggleSidebar" []
+  assert (ui_core.peek_bool win "sidebarShown")
+  _ = ui_items.step_animations 100.0
+  mid_rev2 = ui_core.peek_num win "sidebarReveal"
+  assert (mid_rev2 > 0.05 and mid_rev2 < 0.95)
+  _ = ui_items.step_animations 200.0
+  assert ((ui_core.peek_num win "sidebarReveal") > 0.99)
+
+  ## 3. Clamping & persistence across restart BEFORE first frame
+  clamped_lo = ui_js.to_i64 (ui_js.call_method (ui_js.ref win) "clampSidebarWidth" [(ui_js.num 80.0)])
+  assert (clamped_lo >= 185 and clamped_lo <= 200)
+  clamped_hi = ui_js.to_i64 (ui_js.call_method (ui_js.ref win) "clampSidebarWidth" [(ui_js.num 900.0)])
+  assert (clamped_hi >= 460 and clamped_hi <= 485)
+
+  ui_core.set_value win "sidebarWidth" (ui_js.num 342.0)
+  _ = ui_js.call_method (ui_js.ref win) "persistSidebarState" []
+  ui_core.destroy win
+
+  ## Restart 1: restored width 342px immediately on frame 0
+  win2 = ui_core.create "Main" ui_core.root_ctx -1
+  ui_items.polish_all
+  assert (ui_core.peek_bool win2 "sidebarShown")
+  assert_eq (ui_js.to_i64 (ui_core.peek win2 "sidebarWidth")) 342
+  assert ((ui_core.peek_num win2 "sidebarReveal") > 0.99)
+
+  ## Collapse and persist, then restart 2: restored collapsed immediately on frame 0
+  _ = ui_js.call_method (ui_js.ref win2) "toggleSidebar" []
+  ui_core.destroy win2
+
+  win3 = ui_core.create "Main" ui_core.root_ctx -1
+  ui_items.polish_all
+  assert (not (ui_core.peek_bool win3 "sidebarShown"))
+  assert_eq (ui_js.to_i64 (ui_core.peek win3 "sidebarWidth")) 342
+  assert ((ui_core.peek_num win3 "sidebarReveal") < 0.01)
+  ui_core.destroy win3
+  _ = fs.remove_tree tmp_s

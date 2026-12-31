@@ -191,6 +191,50 @@ def _sync_props idx:i64 -> ()
     G_LAST_PROMPT[idx] = pj
     ui_core.write_raw obj "promptJson" (ui_js.str pj)
 
+def _session_io_suppressed -> bool
+  shot = (env.get_env_or "AUTOTAKEOUT_SCREENSHOT" "") + (env.get_env_or "BENUI_SCREENSHOT" "")
+  (not shot.is_empty) and ((env.get_env_or "BEN_TEST_RESTORE" "") != "1")
+
+def _session_state_file -> path.Path
+  config.config_dir.join "session-state.json"
+
+def _load_ui_state obj:i64 -> ()
+  ui_core.write_raw obj "initialSidebarShown" (ui_js.bool true)
+  ui_core.write_raw obj "initialSidebarWidth" (ui_js.num 0.0)
+  if _session_io_suppressed
+    return ()
+  sf = _session_state_file
+  if not sf.is_file
+    return ()
+  txt = sf.read ?? ""
+  if txt.trim.is_empty
+    return ()
+  doc = json.parse txt
+  if doc.is_object
+    if let Some(sh) = (doc.get "sidebarShown").as_bool
+      ui_core.write_raw obj "initialSidebarShown" (ui_js.bool sh)
+    if let Some(sw) = (doc.get "sidebarWidth").as_i64
+      if sw > 0
+        ui_core.write_raw obj "initialSidebarWidth" (ui_js.num (sw as f64))
+
+def at_save_sidebar_state r:ui_js.HostReq -> ui_js.Val
+  if _session_io_suppressed
+    return ui_js.Val.Undef
+  shown = ui_js.truthy (ui_js.arg r.args 0)
+  w_num = ui_js.to_num (ui_js.arg r.args 1)
+  width = if w_num > 0.0 then ((w_num + 0.5) as i64) else 0
+  dir = config.config_dir
+  _ = dir.mkdir_p
+  p = dir.join "session-state.json"
+  tmp = dir.join "session-state.json.new"
+  raw_obj = json.obj [
+    json.kv_bool "sidebarShown" shown,
+    json.kv_int "sidebarWidth" width
+  ]
+  if let Ok(_) = fs.write tmp.str "${raw_obj}\n"
+    _ = fs.rename tmp.str p.str
+  ui_js.Val.Undef
+
 def init_autotakeout obj:i64 -> ()
   idx = ensure_ctrl obj
   ui_core.write_raw obj "statusJson" (ui_js.str "{}")
@@ -198,6 +242,7 @@ def init_autotakeout obj:i64 -> ()
   ui_core.write_raw obj "logText" (ui_js.str "")
   ui_core.write_raw obj "promptJson" (ui_js.str "{}")
   ui_core.write_raw obj "snapshotsJson" (ui_js.str "[]")
+  _load_ui_state obj
   _sync_props idx
 
 def _emit_async_reply obj:i64 key:String payload_json:String -> ()
@@ -648,7 +693,9 @@ pub def register_autotakeout -> ()
     ui_core.prop "runJson" "string" (ui_js.str "{}"),
     ui_core.prop "logText" "string" (ui_js.str ""),
     ui_core.prop "promptJson" "string" (ui_js.str "{}"),
-    ui_core.prop "snapshotsJson" "string" (ui_js.str "[]")
+    ui_core.prop "snapshotsJson" "string" (ui_js.str "[]"),
+    ui_core.prop "initialSidebarShown" "bool" (ui_js.bool true),
+    ui_core.prop "initialSidebarWidth" "int" (ui_js.num 0.0)
   ]
   ui_core.type_init "Autotakeout" init_autotakeout
   ui_core.type_signal "Autotakeout" "asyncReply" ["key", "json"]
@@ -672,4 +719,5 @@ pub def register_autotakeout -> ()
   ui_core.native_method "Autotakeout" "env" at_env
   ui_core.native_method "Autotakeout" "setIconTheme" at_set_icon_theme
   ui_core.native_method "Autotakeout" "grabWindows" at_grab_windows
+  ui_core.native_method "Autotakeout" "saveSidebarState" at_save_sidebar_state
   ui_core.native_method "Autotakeout" "quitApp" at_quit_app

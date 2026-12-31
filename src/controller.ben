@@ -435,7 +435,7 @@ impl AutotakeoutController
     lines.push "I\tnav:config\tConfiguration\t1\t1\t$cf_chk\tconfigure"
     lines.push "S"
     lines.push "I\taction:refresh\tRefresh Status\t1\t0\t0\tview-refresh"
-    lines.push "I\tsidebar:toggle\tShow Sidebar\t1\t1\t$sb_chk\tview-sidetree"
+    lines.push "I\tsidebar:toggle\tShow Sidebar\t1\t1\t$sb_chk\tsidebar-show-symbolic"
     lines.string.join "\n"
 
   def load_snapshots inout self -> ()

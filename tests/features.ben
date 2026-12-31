@@ -301,6 +301,24 @@ def _node_box node:json.Json -> RectBox
     w: _json_num (node.get "w") 0.0
     h: _json_num (node.get "h") 0.0
 
+def _find_first_by_id_node node:json.Json want_id:String -> Option[json.Json]
+  if not node.is_object
+    return None
+  if (node.get "id").str_or "" == want_id
+    return Some node
+  if let Some(kids) = (node.get "c").as_array
+    for k in kids
+      if let Some(hit) = _find_first_by_id_node k want_id
+        return Some hit
+  None
+
+def _find_first_by_id dump:json.Json want_id:String -> Option[json.Json]
+  if let Some(wins) = dump.as_array
+    for w in wins
+      if let Some(hit) = _find_first_by_id_node (w.get "root") want_id
+        return Some hit
+  None
+
 def _find_first_by_type_node node:json.Json want_t:String -> Option[json.Json]
   if not node.is_object
     return None
@@ -893,10 +911,11 @@ def main -> ()
       ("BEN_NO_CRASH_UI", "1")
     ]
     r_re = _run_bin ben_bin ["lang", "test", "/home/ben/src/autotakeout/src/main.ben"] re_env
-    _assert_no_crash r_re "Main hide + reactivate unit test"
+    _assert_no_crash r_re "Main hide + reactivate & sidebar unit tests"
     _assert_true (r_re.stdout.contains "PASS close_to_tray_hides_and_reactivate_restores_visible") "Missing PASS for close_to_tray_hides_and_reactivate_restores_visible:\n${r_re.stdout}\n${r_re.stderr}"
+    _assert_true (r_re.stdout.contains "PASS sidebar_animation_resize_and_persistence") "Missing PASS for sidebar_animation_resize_and_persistence:\n${r_re.stdout}\n${r_re.stderr}"
     passed += 1
-    print "  [PASS] Main close_to_tray + activateRequested roundtrip: visible false -> true, visibility 0 -> 2"
+    print "  [PASS] Main unit tests: close_to_tray reactivate + sidebar animation, SplitHCursor, canonical icon & restart persistence"
 
   ## ── 16. Populated Recent Runs, Snapshots & Live Run Card layout ──
   pop_tmp = tmp.join "populated_layout"
@@ -967,6 +986,110 @@ def main -> ()
     _assert_true (r_qml.stdout.contains "PASS overview_live_run_card_and_snapshots_zero_overlap_at_900_and_560") "Missing PASS for overview_live_run_card_and_snapshots_zero_overlap_at_900_and_560:\n${r_qml.stdout}\n${r_qml.stderr}"
     passed += 1
     print "  [PASS] Live Run Card (waiting_email), Reminder Banner & populated Snapshot rows: zero overlap at 900px & 560px"
+
+  ## ── 17. Animated sidebar show/hide, drag-to-resize, dblclick reset & restart persistence ─
+  sb_tmp = tmp.join "sidebar_e2e"
+  for sub in ["cfg/autotakeout", "data", "cache", "state/autotakeout", "run", "out"]
+    _ = (sb_tmp.join sub).mkdir_p
+  sb_disc = _run_uiprobe bin sb_tmp ["wait 400", "dump sb_init", "clickables sb_clickables", "quit"] "sb_disc"
+  _assert_no_crash sb_disc.0 "UIPROBE sidebar discovery"
+  sb_init_dump = _load_json (sb_disc.1.join "sb_init.json")
+  sb_clicks = _load_json (sb_disc.1.join "sb_clickables.json")
+  sb_tog = _find_clickable sb_clicks "Hide sidebar (Ctrl+Alt+S)" ""
+  _assert_true sb_tog.found "Unified sidebarToggleBtn ('Hide sidebar (Ctrl+Alt+S)') not found in clickables"
+  sb_clip_opt = _find_first_by_id sb_init_dump "sidebarClip"
+  _assert_true sb_clip_opt.is_some "sidebarClip not found in initial dump"
+  sb_init_w = _node_box sb_clip_opt.unwrap
+  _assert_true (sb_init_w.w >= 250.0 and sb_init_w.w <= 270.0) "Unexpected initial sidebar width: ${sb_init_w.w}"
+  hx = (sb_init_w.w + 0.5) as i64
+
+  ## Session 1: hover handle -> drag wider (~340px) -> persist
+  sb_s1: Array[String] = [
+    "wait 400",
+    "move $hx 350",
+    "wait 950",
+    "dump 01_hover",
+    "press $hx 350",
+    "wait 50",
+    "move 340 350",
+    "wait 60",
+    "release 340 350",
+    "wait 200",
+    "dump 02_resized",
+    "quit"
+  ]
+  sb_p1 = _run_uiprobe bin sb_tmp sb_s1 "sb_s1"
+  _assert_no_crash sb_p1.0 "UIPROBE sidebar resize session 1"
+  d_s1_hov = _load_json (sb_p1.1.join "01_hover.json")
+  div_hov_opt = _find_first_by_id d_s1_hov "sidebarDivider"
+  _assert_true div_hov_opt.is_some "sidebarDivider not found on hover"
+  div_hov_box = _node_box div_hov_opt.unwrap
+  _assert_true (div_hov_box.w >= 1.9) "Expected sidebarDivider width 2px on hover, got ${div_hov_box.w}"
+  d_s1_res = _load_json (sb_p1.1.join "02_resized.json")
+  sb_res_box = _node_box (_find_first_by_id d_s1_res "sidebarClip").unwrap
+  _assert_true (sb_res_box.w >= 332.0 and sb_res_box.w <= 348.0) "Expected resized sidebar width ~340px, got ${sb_res_box.w}"
+  main_res_box = _node_box (_find_first_by_id d_s1_res "mainPane").unwrap
+  _assert_true ((_abs_f64 (main_res_box.x - sb_res_box.w)) <= 1.5) "mainPane.x (${main_res_box.x}) did not follow sidebarClip.width (${sb_res_box.w})"
+
+  ## Session 2: restart restores ~340px BEFORE first interaction -> dblclick reset -> toggle hide -> Ctrl+Alt+S show -> Ctrl+Alt+S hide
+  sb_s2_env = _make_env sb_tmp [
+    ("BEN_TEST_RESTORE", "1"),
+    ("UIPROBE_SCRIPT", (sb_tmp.join "sb_s2_probe.txt").str),
+    ("UIPROBE_OUT", (sb_tmp.join "sb_s2").str)
+  ]
+  _ = (sb_tmp.join "sb_s2").mkdir_p
+  rx = (sb_res_box.w + 0.5) as i64
+  sb_s2_lines: Array[String] = [
+    "wait 150",
+    "dump 01_restored_wide",
+    "dblclick $rx 350",
+    "wait 200",
+    "dump 02_reset_default",
+    "click ${sb_tog.x} ${sb_tog.y}",
+    "wait 400",
+    "dump 03_collapsed_btn",
+    "key S Ctrl+Alt",
+    "wait 400",
+    "dump 04_reopened_key",
+    "key S Ctrl+Alt",
+    "wait 400",
+    "dump 05_collapsed_key",
+    "quit"
+  ]
+  _ = (sb_tmp.join "sb_s2_probe.txt").write "${sb_s2_lines.string.join "\n"}\n"
+  sb_p2 = _run_bin bin [] sb_s2_env
+  _assert_no_crash sb_p2 "UIPROBE sidebar restore + dblclick + toggle session 2"
+  d_s2_rest = _load_json (sb_tmp.join "sb_s2/01_restored_wide.json")
+  sb_rest_w = (_node_box (_find_first_by_id d_s2_rest "sidebarClip").unwrap).w
+  _assert_true (sb_rest_w >= 332.0 and sb_rest_w <= 348.0) "Restart did not restore sidebarWidth ~340px (got $sb_rest_w)"
+  d_s2_rst = _load_json (sb_tmp.join "sb_s2/02_reset_default.json")
+  sb_rst_w = (_node_box (_find_first_by_id d_s2_rst "sidebarClip").unwrap).w
+  _assert_true (sb_rst_w >= 250.0 and sb_rst_w <= 270.0) "Double-click did not reset sidebarWidth to default ~259px (got $sb_rst_w)"
+  d_s2_col1 = _load_json (sb_tmp.join "sb_s2/03_collapsed_btn.json")
+  main_col1 = _node_box (_find_first_by_id d_s2_col1 "mainPane").unwrap
+  _assert_true (main_col1.x <= 1.0) "Toolbar toggle button did not collapse sidebar (mainPane.x=${main_col1.x})"
+  d_s2_open = _load_json (sb_tmp.join "sb_s2/04_reopened_key.json")
+  sb_open_w = (_node_box (_find_first_by_id d_s2_open "sidebarClip").unwrap).w
+  _assert_true (sb_open_w >= 250.0 and sb_open_w <= 270.0) "Ctrl+Alt+S did not re-open sidebar (width=$sb_open_w)"
+  d_s2_col2 = _load_json (sb_tmp.join "sb_s2/05_collapsed_key.json")
+  main_col2 = _node_box (_find_first_by_id d_s2_col2 "mainPane").unwrap
+  _assert_true (main_col2.x <= 1.0) "Ctrl+Alt+S did not collapse sidebar (mainPane.x=${main_col2.x})"
+
+  ## Session 3: restart restores collapsed sidebar BEFORE first interaction
+  sb_s3_env = _make_env sb_tmp [
+    ("BEN_TEST_RESTORE", "1"),
+    ("UIPROBE_SCRIPT", (sb_tmp.join "sb_s3_probe.txt").str),
+    ("UIPROBE_OUT", (sb_tmp.join "sb_s3").str)
+  ]
+  _ = (sb_tmp.join "sb_s3").mkdir_p
+  _ = (sb_tmp.join "sb_s3_probe.txt").write "wait 150\ndump 01_restored_collapsed\nquit\n"
+  sb_p3 = _run_bin bin [] sb_s3_env
+  _assert_no_crash sb_p3 "UIPROBE sidebar restore collapsed session 3"
+  d_s3 = _load_json (sb_tmp.join "sb_s3/01_restored_collapsed.json")
+  main_s3 = _node_box (_find_first_by_id d_s3 "mainPane").unwrap
+  _assert_true (main_s3.x <= 1.0) "Restart did not restore collapsed sidebar (mainPane.x=${main_s3.x})"
+  passed += 1
+  print "  [PASS] Sidebar E2E: hover highlight, drag resize (~340px), restart restore, dblclick reset (~259px), toggle btn & Ctrl+Alt+S, collapsed restore"
 
   _ = fs.remove_tree tmp_s
   print "\nALL $passed/$passed AUTOTAKEOUT FEATURE TESTS PASSED"
