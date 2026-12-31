@@ -962,7 +962,7 @@ def main -> ()
   print "  [PASS] Populated OverviewView & SnapshotsView layout (1120px & 780px): Recent Runs Takeout>=80px, wrapped rows, zero overlap"
 
   if ben_bin.is_file
-    r_qml = _run_bin ben_bin ["lang", "test", "/home/ben/src/autotakeout/src/qml/qml_registry.ben"] base_env
+    r_qml = _run_bin ben_bin ["lang", "test", "/home/ben/src/autotakeout/src/ui/qml_registry.ben"] base_env
     _assert_no_crash r_qml "QML Live Run Card & Snapshots overlap unit test"
     _assert_true (r_qml.stdout.contains "PASS overview_live_run_card_and_snapshots_zero_overlap_at_900_and_560") "Missing PASS for overview_live_run_card_and_snapshots_zero_overlap_at_900_and_560:\n${r_qml.stdout}\n${r_qml.stderr}"
     passed += 1
