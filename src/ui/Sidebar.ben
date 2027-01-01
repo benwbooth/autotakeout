@@ -2,739 +2,699 @@
 import ui_core
 import ui_items
 import ui_js
+import ui_qml
 
-pub def _q_env_root -> Arc[ui_js.JsObj]
-  ui_js.new_obj
 
-pub def _q_env_new _q_p:Arc[ui_js.JsObj] -> Arc[ui_js.JsObj]
-  _q_e = ui_js.new_obj
-  ui_js.obj_put _q_e "@p" (ui_js.Val.Obj _q_p)
-  _q_e
-
-pub def _q_env_get _q_ctx:i64 _q_scope:i64 _q_env:Arc[ui_js.JsObj] _q_k:String -> ui_js.Val
-  mut _q_cur = _q_env
-  while true
-    if _q_cur.vals.contains _q_k
-      return _q_cur.vals[_q_k]
-    if _q_cur.vals.contains "@p"
-      _q_cur = ui_js.obj_ptr _q_cur.vals["@p"]
-    else
-      break
-  ui_core.lookup _q_ctx _q_scope _q_k
-
-pub def _q_env_set _q_ctx:i64 _q_scope:i64 _q_env:Arc[ui_js.JsObj] _q_k:String _q_v:ui_js.Val -> ui_js.Val
-  mut _q_cur = _q_env
-  while true
-    if _q_cur.vals.contains _q_k
-      _q_cur.vals[_q_k] = _q_v
-      return _q_v
-    if _q_cur.vals.contains "@p"
-      _q_cur = ui_js.obj_ptr _q_cur.vals["@p"]
-    else
-      break
-  ui_core.lookup_assign _q_ctx _q_scope _q_k _q_v
-
-pub def _q_env_call _q_ctx:i64 _q_scope:i64 _q_env:Arc[ui_js.JsObj] _q_k:String _q_args:Array[ui_js.Val] -> ui_js.Val
-  mut _q_cur = _q_env
-  while true
-    if _q_cur.vals.contains _q_k
-      return ui_js.call _q_cur.vals[_q_k] _q_args
-    if _q_cur.vals.contains "@p"
-      _q_cur = ui_js.obj_ptr _q_cur.vals["@p"]
-    else
-      break
-  ui_core.lookup_call _q_ctx _q_scope _q_k _q_args
-
-pub def _q_bind_1 _q_ctx:i64 _q_scope:i64 -> ui_js.Val
-  _q_env = _q_env_root
+pub def bind_width_1 qmlContext:i64 scopeObject:i64 -> ui_js.Val
+  locals = ui_qml.env_root
   mut _q_t0 = ui_js.Val.Undef
-  if ui_js.truthy (_q_env_get _q_ctx _q_scope _q_env "parent")
-    _q_t0 = (ui_js.get (_q_env_get _q_ctx _q_scope _q_env "parent") "width")
+  if ui_js.truthy (ui_qml.env_get qmlContext scopeObject locals "parent")
+    _q_t0 = (ui_js.get (ui_qml.env_get qmlContext scopeObject locals "parent") "width")
   else
     _q_t0 = (ui_js.num 220.0)
   _q_t0
 
-pub def _q_bind_2 _q_ctx:i64 _q_scope:i64 -> ui_js.Val
-  _q_env = _q_env_root
-  (ui_js.get (_q_env_get _q_ctx _q_scope _q_env "Theme") "sidebarRow")
+pub def bind_height_2 qmlContext:i64 scopeObject:i64 -> ui_js.Val
+  locals = ui_qml.env_root
+  (ui_js.get (ui_qml.env_get qmlContext scopeObject locals "Theme") "sidebarRow")
 
-pub def _q_bind_3 _q_ctx:i64 _q_scope:i64 -> ui_js.Val
-  _q_env = _q_env_root
-  (_q_env_get _q_ctx _q_scope _q_env "parent")
+pub def bind_anchors_3 qmlContext:i64 scopeObject:i64 -> ui_js.Val
+  locals = ui_qml.env_root
+  (ui_qml.env_get qmlContext scopeObject locals "parent")
 
-pub def _q_bind_4 _q_ctx:i64 _q_scope:i64 -> ui_js.Val
-  _q_env = _q_env_root
-  (ui_js.get (_q_env_get _q_ctx _q_scope _q_env "Theme") "radius")
+pub def bind_radius_4 qmlContext:i64 scopeObject:i64 -> ui_js.Val
+  locals = ui_qml.env_root
+  (ui_js.get (ui_qml.env_get qmlContext scopeObject locals "Theme") "radius")
 
-pub def _q_bind_5 _q_ctx:i64 _q_scope:i64 -> ui_js.Val
-  _q_env = _q_env_root
+pub def bind_color_5 qmlContext:i64 scopeObject:i64 -> ui_js.Val
+  locals = ui_qml.env_root
   mut _q_t1 = ui_js.Val.Undef
-  if ui_js.truthy (ui_js.get (_q_env_get _q_ctx _q_scope _q_env "r") "selected")
-    _q_t1 = (ui_js.get (_q_env_get _q_ctx _q_scope _q_env "Theme") "accent")
+  if ui_js.truthy (ui_js.get (ui_qml.env_get qmlContext scopeObject locals "r") "selected")
+    _q_t1 = (ui_js.get (ui_qml.env_get qmlContext scopeObject locals "Theme") "accent")
   else
     mut _q_t2 = ui_js.Val.Undef
-    if ui_js.truthy (ui_js.get (_q_env_get _q_ctx _q_scope _q_env "ma") "containsMouse")
-      _q_t2 = (ui_js.get (_q_env_get _q_ctx _q_scope _q_env "Theme") "hover")
+    if ui_js.truthy (ui_js.get (ui_qml.env_get qmlContext scopeObject locals "ma") "containsMouse")
+      _q_t2 = (ui_js.get (ui_qml.env_get qmlContext scopeObject locals "Theme") "hover")
     else
       _q_t2 = (ui_js.str "transparent")
     _q_t1 = _q_t2
   _q_t1
 
-pub def _q_bind_6 _q_ctx:i64 _q_scope:i64 -> ui_js.Val
-  _q_env = _q_env_root
-  (ui_js.get (_q_env_get _q_ctx _q_scope _q_env "parent") "left")
+pub def bind_anchors_6 qmlContext:i64 scopeObject:i64 -> ui_js.Val
+  locals = ui_qml.env_root
+  (ui_js.get (ui_qml.env_get qmlContext scopeObject locals "parent") "left")
 
-pub def _q_bind_7 _q_ctx:i64 _q_scope:i64 -> ui_js.Val
-  _q_env = _q_env_root
-  (ui_js.get (_q_env_get _q_ctx _q_scope _q_env "badgeRow") "left")
+pub def bind_anchors_7 qmlContext:i64 scopeObject:i64 -> ui_js.Val
+  locals = ui_qml.env_root
+  (ui_js.get (ui_qml.env_get qmlContext scopeObject locals "badgeRow") "left")
 
-pub def _q_bind_8 _q_ctx:i64 _q_scope:i64 -> ui_js.Val
-  _q_env = _q_env_root
-  (ui_js.get (_q_env_get _q_ctx _q_scope _q_env "parent") "verticalCenter")
+pub def bind_anchors_8 qmlContext:i64 scopeObject:i64 -> ui_js.Val
+  locals = ui_qml.env_root
+  (ui_js.get (ui_qml.env_get qmlContext scopeObject locals "parent") "verticalCenter")
 
-pub def _q_bind_9 _q_ctx:i64 _q_scope:i64 -> ui_js.Val
-  _q_env = _q_env_root
-  (ui_js.get (_q_env_get _q_ctx _q_scope _q_env "r") "icon")
+pub def bind_name_9 qmlContext:i64 scopeObject:i64 -> ui_js.Val
+  locals = ui_qml.env_root
+  (ui_js.get (ui_qml.env_get qmlContext scopeObject locals "r") "icon")
 
-pub def _q_bind_10 _q_ctx:i64 _q_scope:i64 -> ui_js.Val
-  _q_env = _q_env_root
-  (ui_js.get (_q_env_get _q_ctx _q_scope _q_env "parent") "verticalCenter")
+pub def bind_anchors_10 qmlContext:i64 scopeObject:i64 -> ui_js.Val
+  locals = ui_qml.env_root
+  (ui_js.get (ui_qml.env_get qmlContext scopeObject locals "parent") "verticalCenter")
 
-pub def _q_bind_11 _q_ctx:i64 _q_scope:i64 -> ui_js.Val
-  _q_env = _q_env_root
+pub def bind_tint_11 qmlContext:i64 scopeObject:i64 -> ui_js.Val
+  locals = ui_qml.env_root
   mut _q_t3 = ui_js.Val.Undef
-  if ui_js.truthy (ui_js.get (_q_env_get _q_ctx _q_scope _q_env "r") "selected")
-    _q_t3 = (ui_js.get (_q_env_get _q_ctx _q_scope _q_env "Theme") "accentText")
+  if ui_js.truthy (ui_js.get (ui_qml.env_get qmlContext scopeObject locals "r") "selected")
+    _q_t3 = (ui_js.get (ui_qml.env_get qmlContext scopeObject locals "Theme") "accentText")
   else
-    _q_t3 = (ui_js.get (_q_env_get _q_ctx _q_scope _q_env "Theme") "fgSecondary")
+    _q_t3 = (ui_js.get (ui_qml.env_get qmlContext scopeObject locals "Theme") "fgSecondary")
   _q_t3
 
-pub def _q_bind_12 _q_ctx:i64 _q_scope:i64 -> ui_js.Val
-  _q_env = _q_env_root
-  (ui_js.get (_q_env_get _q_ctx _q_scope _q_env "r") "label")
+pub def bind_text_12 qmlContext:i64 scopeObject:i64 -> ui_js.Val
+  locals = ui_qml.env_root
+  (ui_js.get (ui_qml.env_get qmlContext scopeObject locals "r") "label")
 
-pub def _q_bind_13 _q_ctx:i64 _q_scope:i64 -> ui_js.Val
-  _q_env = _q_env_root
+pub def bind_color_13 qmlContext:i64 scopeObject:i64 -> ui_js.Val
+  locals = ui_qml.env_root
   mut _q_t4 = ui_js.Val.Undef
-  if ui_js.truthy (ui_js.get (_q_env_get _q_ctx _q_scope _q_env "r") "selected")
-    _q_t4 = (ui_js.get (_q_env_get _q_ctx _q_scope _q_env "Theme") "accentText")
+  if ui_js.truthy (ui_js.get (ui_qml.env_get qmlContext scopeObject locals "r") "selected")
+    _q_t4 = (ui_js.get (ui_qml.env_get qmlContext scopeObject locals "Theme") "accentText")
   else
-    _q_t4 = (ui_js.get (_q_env_get _q_ctx _q_scope _q_env "Theme") "fg")
+    _q_t4 = (ui_js.get (ui_qml.env_get qmlContext scopeObject locals "Theme") "fg")
   _q_t4
 
-pub def _q_bind_14 _q_ctx:i64 _q_scope:i64 -> ui_js.Val
-  _q_env = _q_env_root
-  (ui_js.call_method (_q_env_get _q_ctx _q_scope _q_env "Math") "max" [(ui_js.num 20.0), (ui_js.sub (ui_js.get (_q_env_get _q_ctx _q_scope _q_env "parent") "width") (ui_js.num 24.0))])
+pub def bind_width_14 qmlContext:i64 scopeObject:i64 -> ui_js.Val
+  locals = ui_qml.env_root
+  (ui_js.call_method (ui_qml.env_get qmlContext scopeObject locals "Math") "max" [(ui_js.num 20.0), (ui_js.sub (ui_js.get (ui_qml.env_get qmlContext scopeObject locals "parent") "width") (ui_js.num 24.0))])
 
-pub def _q_bind_nav_elide _q_ctx:i64 _q_scope:i64 -> ui_js.Val
-  _q_env = _q_env_root
-  (ui_js.get (_q_env_get _q_ctx _q_scope _q_env "Text") "ElideRight")
+pub def bind_elide_nav_elide qmlContext:i64 scopeObject:i64 -> ui_js.Val
+  locals = ui_qml.env_root
+  (ui_js.get (ui_qml.env_get qmlContext scopeObject locals "Text") "ElideRight")
 
-pub def _q_bind_15 _q_ctx:i64 _q_scope:i64 -> ui_js.Val
-  _q_env = _q_env_root
-  (ui_js.get (_q_env_get _q_ctx _q_scope _q_env "parent") "right")
+pub def bind_anchors_15 qmlContext:i64 scopeObject:i64 -> ui_js.Val
+  locals = ui_qml.env_root
+  (ui_js.get (ui_qml.env_get qmlContext scopeObject locals "parent") "right")
 
-pub def _q_bind_16 _q_ctx:i64 _q_scope:i64 -> ui_js.Val
-  _q_env = _q_env_root
-  (ui_js.get (_q_env_get _q_ctx _q_scope _q_env "parent") "verticalCenter")
+pub def bind_anchors_16 qmlContext:i64 scopeObject:i64 -> ui_js.Val
+  locals = ui_qml.env_root
+  (ui_js.get (ui_qml.env_get qmlContext scopeObject locals "parent") "verticalCenter")
 
-pub def _q_bind_17 _q_ctx:i64 _q_scope:i64 -> ui_js.Val
-  _q_env = _q_env_root
-  (ui_js.gt (ui_js.get (ui_js.get (_q_env_get _q_ctx _q_scope _q_env "r") "dotColor") "a") (ui_js.num 0.0))
+pub def bind_visible_17 qmlContext:i64 scopeObject:i64 -> ui_js.Val
+  locals = ui_qml.env_root
+  (ui_js.gt (ui_js.get (ui_js.get (ui_qml.env_get qmlContext scopeObject locals "r") "dotColor") "a") (ui_js.num 0.0))
 
-pub def _q_bind_18 _q_ctx:i64 _q_scope:i64 -> ui_js.Val
-  _q_env = _q_env_root
-  (ui_js.get (_q_env_get _q_ctx _q_scope _q_env "parent") "verticalCenter")
+pub def bind_anchors_18 qmlContext:i64 scopeObject:i64 -> ui_js.Val
+  locals = ui_qml.env_root
+  (ui_js.get (ui_qml.env_get qmlContext scopeObject locals "parent") "verticalCenter")
 
-pub def _q_bind_19 _q_ctx:i64 _q_scope:i64 -> ui_js.Val
-  _q_env = _q_env_root
+pub def bind_color_19 qmlContext:i64 scopeObject:i64 -> ui_js.Val
+  locals = ui_qml.env_root
   mut _q_t5 = ui_js.Val.Undef
-  if ui_js.truthy (ui_js.get (_q_env_get _q_ctx _q_scope _q_env "r") "selected")
-    _q_t5 = (ui_js.get (_q_env_get _q_ctx _q_scope _q_env "Theme") "accentText")
+  if ui_js.truthy (ui_js.get (ui_qml.env_get qmlContext scopeObject locals "r") "selected")
+    _q_t5 = (ui_js.get (ui_qml.env_get qmlContext scopeObject locals "Theme") "accentText")
   else
-    _q_t5 = (ui_js.get (_q_env_get _q_ctx _q_scope _q_env "r") "dotColor")
+    _q_t5 = (ui_js.get (ui_qml.env_get qmlContext scopeObject locals "r") "dotColor")
   _q_t5
 
-pub def _q_bind_20 _q_ctx:i64 _q_scope:i64 -> ui_js.Val
-  _q_env = _q_env_root
-  (ui_js.gt (ui_js.get (_q_env_get _q_ctx _q_scope _q_env "r") "count") (ui_js.num 0.0))
+pub def bind_visible_20 qmlContext:i64 scopeObject:i64 -> ui_js.Val
+  locals = ui_qml.env_root
+  (ui_js.gt (ui_js.get (ui_qml.env_get qmlContext scopeObject locals "r") "count") (ui_js.num 0.0))
 
-pub def _q_bind_21 _q_ctx:i64 _q_scope:i64 -> ui_js.Val
-  _q_env = _q_env_root
-  (ui_js.call_method (_q_env_get _q_ctx _q_scope _q_env "Math") "max" [(ui_js.num 17.0), (ui_js.add (ui_js.get (_q_env_get _q_ctx _q_scope _q_env "n") "implicitWidth") (ui_js.num 10.0))])
+pub def bind_width_21 qmlContext:i64 scopeObject:i64 -> ui_js.Val
+  locals = ui_qml.env_root
+  (ui_js.call_method (ui_qml.env_get qmlContext scopeObject locals "Math") "max" [(ui_js.num 17.0), (ui_js.add (ui_js.get (ui_qml.env_get qmlContext scopeObject locals "n") "implicitWidth") (ui_js.num 10.0))])
 
-pub def _q_bind_22 _q_ctx:i64 _q_scope:i64 -> ui_js.Val
-  _q_env = _q_env_root
-  (ui_js.get (_q_env_get _q_ctx _q_scope _q_env "parent") "verticalCenter")
+pub def bind_anchors_22 qmlContext:i64 scopeObject:i64 -> ui_js.Val
+  locals = ui_qml.env_root
+  (ui_js.get (ui_qml.env_get qmlContext scopeObject locals "parent") "verticalCenter")
 
-pub def _q_bind_23 _q_ctx:i64 _q_scope:i64 -> ui_js.Val
-  _q_env = _q_env_root
+pub def bind_color_23 qmlContext:i64 scopeObject:i64 -> ui_js.Val
+  locals = ui_qml.env_root
   mut _q_t6 = ui_js.Val.Undef
-  if ui_js.truthy (ui_js.get (_q_env_get _q_ctx _q_scope _q_env "r") "selected")
-    _q_t6 = (ui_js.call_method (_q_env_get _q_ctx _q_scope _q_env "Qt") "rgba" [(ui_js.num 1.0), (ui_js.num 1.0), (ui_js.num 1.0), (ui_js.num 0.25)])
+  if ui_js.truthy (ui_js.get (ui_qml.env_get qmlContext scopeObject locals "r") "selected")
+    _q_t6 = (ui_js.call_method (ui_qml.env_get qmlContext scopeObject locals "Qt") "rgba" [(ui_js.num 1.0), (ui_js.num 1.0), (ui_js.num 1.0), (ui_js.num 0.25)])
   else
     mut _q_t7 = ui_js.Val.Undef
-    if ui_js.truthy (ui_js.get (_q_env_get _q_ctx _q_scope _q_env "r") "alert")
-      _q_t7 = (ui_js.get (_q_env_get _q_ctx _q_scope _q_env "Theme") "danger")
+    if ui_js.truthy (ui_js.get (ui_qml.env_get qmlContext scopeObject locals "r") "alert")
+      _q_t7 = (ui_js.get (ui_qml.env_get qmlContext scopeObject locals "Theme") "danger")
     else
-      _q_t7 = (ui_js.get (_q_env_get _q_ctx _q_scope _q_env "Theme") "field")
+      _q_t7 = (ui_js.get (ui_qml.env_get qmlContext scopeObject locals "Theme") "field")
     _q_t6 = _q_t7
   _q_t6
 
-pub def _q_bind_24 _q_ctx:i64 _q_scope:i64 -> ui_js.Val
-  _q_env = _q_env_root
-  (_q_env_get _q_ctx _q_scope _q_env "parent")
+pub def bind_anchors_24 qmlContext:i64 scopeObject:i64 -> ui_js.Val
+  locals = ui_qml.env_root
+  (ui_qml.env_get qmlContext scopeObject locals "parent")
 
-pub def _q_bind_25 _q_ctx:i64 _q_scope:i64 -> ui_js.Val
-  _q_env = _q_env_root
-  (_q_env_call _q_ctx _q_scope _q_env "String" [(ui_js.get (_q_env_get _q_ctx _q_scope _q_env "r") "count")])
+pub def bind_text_25 qmlContext:i64 scopeObject:i64 -> ui_js.Val
+  locals = ui_qml.env_root
+  (ui_qml.env_call qmlContext scopeObject locals "String" [(ui_js.get (ui_qml.env_get qmlContext scopeObject locals "r") "count")])
 
-pub def _q_bind_26 _q_ctx:i64 _q_scope:i64 -> ui_js.Val
-  _q_env = _q_env_root
-  (ui_js.get (_q_env_get _q_ctx _q_scope _q_env "Theme") "caption")
+pub def bind_font_26 qmlContext:i64 scopeObject:i64 -> ui_js.Val
+  locals = ui_qml.env_root
+  (ui_js.get (ui_qml.env_get qmlContext scopeObject locals "Theme") "caption")
 
-pub def _q_bind_27 _q_ctx:i64 _q_scope:i64 -> ui_js.Val
-  _q_env = _q_env_root
-  mut _q_t8 = (ui_js.get (_q_env_get _q_ctx _q_scope _q_env "r") "alert")
+pub def bind_color_27 qmlContext:i64 scopeObject:i64 -> ui_js.Val
+  locals = ui_qml.env_root
+  mut _q_t8 = (ui_js.get (ui_qml.env_get qmlContext scopeObject locals "r") "alert")
   if not (ui_js.truthy _q_t8)
-    _q_t8 = (ui_js.get (_q_env_get _q_ctx _q_scope _q_env "r") "selected")
+    _q_t8 = (ui_js.get (ui_qml.env_get qmlContext scopeObject locals "r") "selected")
   mut _q_t9 = ui_js.Val.Undef
   if ui_js.truthy _q_t8
     _q_t9 = (ui_js.str "white")
   else
-    _q_t9 = (ui_js.get (_q_env_get _q_ctx _q_scope _q_env "Theme") "fgSecondary")
+    _q_t9 = (ui_js.get (ui_qml.env_get qmlContext scopeObject locals "Theme") "fgSecondary")
   _q_t9
 
-pub def _q_bind_28 _q_ctx:i64 _q_scope:i64 -> ui_js.Val
-  _q_env = _q_env_root
-  (_q_env_get _q_ctx _q_scope _q_env "parent")
+pub def bind_anchors_28 qmlContext:i64 scopeObject:i64 -> ui_js.Val
+  locals = ui_qml.env_root
+  (ui_qml.env_get qmlContext scopeObject locals "parent")
 
-pub def _q_bind_29 _q_ctx:i64 _q_scope:i64 -> ui_js.Val
-  _q_env = _q_env_root
-  (ui_js.get (_q_env_get _q_ctx _q_scope _q_env "Qt") "PointingHandCursor")
+pub def bind_cursorShape_29 qmlContext:i64 scopeObject:i64 -> ui_js.Val
+  locals = ui_qml.env_root
+  (ui_js.get (ui_qml.env_get qmlContext scopeObject locals "Qt") "PointingHandCursor")
 
-pub def _q_hdl_30 _q_ctx:i64 _q_scope:i64 _q_args:Array[ui_js.Val] -> ui_js.Val
-  _q_env = _q_env_root
-  _ = (ui_js.call_method (_q_env_get _q_ctx _q_scope _q_env "r") "clicked" [])
+pub def handle_clicked_30 qmlContext:i64 scopeObject:i64 arguments:Array[ui_js.Val] -> ui_js.Val
+  locals = ui_qml.env_root
+  _ = (ui_js.call_method (ui_qml.env_get qmlContext scopeObject locals "r") "clicked" [])
   ui_js.Val.Undef
 
-pub def _q_bind_31 _q_ctx:i64 _q_scope:i64 -> ui_js.Val
-  _q_env = _q_env_root
-  mut _q_t10 = (ui_js.get (_q_env_get _q_ctx _q_scope _q_env "ma") "containsMouse")
+pub def bind_visible_31 qmlContext:i64 scopeObject:i64 -> ui_js.Val
+  locals = ui_qml.env_root
+  mut _q_t10 = (ui_js.get (ui_qml.env_get qmlContext scopeObject locals "ma") "containsMouse")
   if ui_js.truthy _q_t10
-    _q_t10 = (ui_js.sne (ui_js.get (_q_env_get _q_ctx _q_scope _q_env "r") "tip") (ui_js.str ""))
+    _q_t10 = (ui_js.sne (ui_js.get (ui_qml.env_get qmlContext scopeObject locals "r") "tip") (ui_js.str ""))
   _q_t10
 
-pub def _q_bind_32 _q_ctx:i64 _q_scope:i64 -> ui_js.Val
-  _q_env = _q_env_root
-  (ui_js.get (_q_env_get _q_ctx _q_scope _q_env "r") "tip")
+pub def bind_text_32 qmlContext:i64 scopeObject:i64 -> ui_js.Val
+  locals = ui_qml.env_root
+  (ui_js.get (ui_qml.env_get qmlContext scopeObject locals "r") "tip")
 
-pub def _q_comp_0 _q_req:ui_core.BuildReq -> i64
-  _q_ctx = ui_core.ctx_new _q_req.ctx
-  _q_o1 = ui_core.create "Item" _q_ctx _q_req.parent
-  ui_core.set_ctx_root _q_ctx _q_o1
-  ui_core.set_id _q_ctx "r" _q_o1
-  _ = ui_core.declare _q_o1 "label" "string" (ui_js.str "")
-  _ = ui_core.declare _q_o1 "icon" "string" (ui_js.str "")
-  _ = ui_core.declare _q_o1 "selected" "bool" (ui_js.bool false)
-  _ = ui_core.declare _q_o1 "count" "int" (ui_js.num 0.0)
-  _ = ui_core.declare _q_o1 "alert" "bool" (ui_js.bool false)
-  _ = ui_core.declare _q_o1 "dotColor" "color" (ui_js.color 0)
-  _ = ui_core.declare _q_o1 "tip" "string" (ui_js.str "")
-  ui_core.declare_signal _q_o1 "clicked" []
-  _q_o2 = ui_core.child "Rectangle" _q_ctx _q_o1
-  _q_o3 = ui_core.child "Row" _q_ctx _q_o1
-  _q_o4 = ui_core.child "GIcon" _q_ctx _q_o3
-  _q_o5 = ui_core.child "GLabel" _q_ctx _q_o3
-  _q_o6 = ui_core.child "Row" _q_ctx _q_o1
-  ui_core.set_id _q_ctx "badgeRow" _q_o6
-  _q_o7 = ui_core.child "Rectangle" _q_ctx _q_o6
-  _q_o8 = ui_core.child "Rectangle" _q_ctx _q_o6
-  _q_o9 = ui_core.child "GLabel" _q_ctx _q_o8
-  ui_core.set_id _q_ctx "n" _q_o9
-  _q_o10 = ui_core.child "MouseArea" _q_ctx _q_o1
-  ui_core.set_id _q_ctx "ma" _q_o10
-  _q_o11 = ui_core.child "GTip" _q_ctx _q_o1
+pub def _q_comp_0 buildRequest:ui_core.BuildReq -> i64
+  qmlContext = ui_core.ctx_new buildRequest.ctx
+  item_Item_1 = ui_core.create "Item" qmlContext buildRequest.parent
+  ui_core.set_ctx_root qmlContext item_Item_1
+  ui_core.set_id qmlContext "r" item_Item_1
+  _ = ui_core.declare item_Item_1 "label" "string" (ui_js.str "")
+  _ = ui_core.declare item_Item_1 "icon" "string" (ui_js.str "")
+  _ = ui_core.declare item_Item_1 "selected" "bool" (ui_js.bool false)
+  _ = ui_core.declare item_Item_1 "count" "int" (ui_js.num 0.0)
+  _ = ui_core.declare item_Item_1 "alert" "bool" (ui_js.bool false)
+  _ = ui_core.declare item_Item_1 "dotColor" "color" (ui_js.color 0)
+  _ = ui_core.declare item_Item_1 "tip" "string" (ui_js.str "")
+  ui_core.declare_signal item_Item_1 "clicked" []
+  item_Rectangle_2 = ui_core.child "Rectangle" qmlContext item_Item_1
+  item_Row_3 = ui_core.child "Row" qmlContext item_Item_1
+  item_GIcon_4 = ui_core.child "GIcon" qmlContext item_Row_3
+  item_GLabel_5 = ui_core.child "GLabel" qmlContext item_Row_3
+  item_Row_6 = ui_core.child "Row" qmlContext item_Item_1
+  ui_core.set_id qmlContext "badgeRow" item_Row_6
+  item_Rectangle_7 = ui_core.child "Rectangle" qmlContext item_Row_6
+  item_Rectangle_8 = ui_core.child "Rectangle" qmlContext item_Row_6
+  item_GLabel_9 = ui_core.child "GLabel" qmlContext item_Rectangle_8
+  ui_core.set_id qmlContext "n" item_GLabel_9
+  item_MouseArea_10 = ui_core.child "MouseArea" qmlContext item_Item_1
+  ui_core.set_id qmlContext "ma" item_MouseArea_10
+  item_GTip_11 = ui_core.child "GTip" qmlContext item_Item_1
   ui_core.defer_bindings_begin
-  ui_core.set_value _q_o1 "label" (ui_js.str "")
-  ui_core.set_value _q_o1 "icon" (ui_js.str "")
-  ui_core.set_value _q_o1 "selected" (ui_js.bool false)
-  ui_core.set_value _q_o1 "count" (ui_js.num 0.0)
-  ui_core.set_value _q_o1 "alert" (ui_js.bool false)
-  ui_core.set_value _q_o1 "dotColor" (ui_js.str "transparent")
-  ui_core.set_value _q_o1 "tip" (ui_js.str "")
-  ui_items.mark_explicit_w _q_o1
-  ui_core.bind _q_o1 "width" (fn () -> ui_js.Val = _q_bind_1 _q_ctx _q_o1)
-  ui_items.mark_explicit_h _q_o1
-  ui_core.bind _q_o1 "height" (fn () -> ui_js.Val = _q_bind_2 _q_ctx _q_o1)
-  ui_core.bind_sub _q_o2 "anchors" "fill" (fn () -> ui_js.Val = _q_bind_3 _q_ctx _q_o2)
-  ui_core.set_sub _q_o2 "anchors" "leftMargin" (ui_js.num 8.0)
-  ui_core.set_sub _q_o2 "anchors" "rightMargin" (ui_js.num 8.0)
-  ui_core.bind _q_o2 "radius" (fn () -> ui_js.Val = _q_bind_4 _q_ctx _q_o2)
-  ui_core.bind _q_o2 "color" (fn () -> ui_js.Val = _q_bind_5 _q_ctx _q_o2)
-  ui_core.bind_sub _q_o3 "anchors" "left" (fn () -> ui_js.Val = _q_bind_6 _q_ctx _q_o3)
-  ui_core.set_sub _q_o3 "anchors" "leftMargin" (ui_js.num 16.0)
-  ui_core.bind_sub _q_o3 "anchors" "right" (fn () -> ui_js.Val = _q_bind_7 _q_ctx _q_o3)
-  ui_core.set_sub _q_o3 "anchors" "rightMargin" (ui_js.num 6.0)
-  ui_core.bind_sub _q_o3 "anchors" "verticalCenter" (fn () -> ui_js.Val = _q_bind_8 _q_ctx _q_o3)
-  ui_core.set_value _q_o3 "spacing" (ui_js.num 8.0)
-  ui_core.bind _q_o4 "name" (fn () -> ui_js.Val = _q_bind_9 _q_ctx _q_o4)
-  ui_core.set_value _q_o4 "size" (ui_js.num 16.0)
-  ui_core.bind_sub _q_o4 "anchors" "verticalCenter" (fn () -> ui_js.Val = _q_bind_10 _q_ctx _q_o4)
-  ui_core.bind _q_o4 "tint" (fn () -> ui_js.Val = _q_bind_11 _q_ctx _q_o4)
-  ui_core.bind _q_o5 "text" (fn () -> ui_js.Val = _q_bind_12 _q_ctx _q_o5)
-  ui_core.bind _q_o5 "color" (fn () -> ui_js.Val = _q_bind_13 _q_ctx _q_o5)
-  ui_core.bind _q_o5 "elide" (fn () -> ui_js.Val = _q_bind_nav_elide _q_ctx _q_o5)
-  ui_items.mark_explicit_w _q_o5
-  ui_core.bind _q_o5 "width" (fn () -> ui_js.Val = _q_bind_14 _q_ctx _q_o5)
-  ui_core.bind_sub _q_o6 "anchors" "right" (fn () -> ui_js.Val = _q_bind_15 _q_ctx _q_o6)
-  ui_core.set_sub _q_o6 "anchors" "rightMargin" (ui_js.num 14.0)
-  ui_core.bind_sub _q_o6 "anchors" "verticalCenter" (fn () -> ui_js.Val = _q_bind_16 _q_ctx _q_o6)
-  ui_core.set_value _q_o6 "spacing" (ui_js.num 6.0)
-  ui_core.bind _q_o7 "visible" (fn () -> ui_js.Val = _q_bind_17 _q_ctx _q_o7)
-  ui_items.mark_explicit_w _q_o7
-  ui_core.set_value _q_o7 "width" (ui_js.num 7.0)
-  ui_items.mark_explicit_h _q_o7
-  ui_core.set_value _q_o7 "height" (ui_js.num 7.0)
-  ui_core.set_value _q_o7 "radius" (ui_js.num 3.5)
-  ui_core.bind_sub _q_o7 "anchors" "verticalCenter" (fn () -> ui_js.Val = _q_bind_18 _q_ctx _q_o7)
-  ui_core.bind _q_o7 "color" (fn () -> ui_js.Val = _q_bind_19 _q_ctx _q_o7)
-  ui_core.bind _q_o8 "visible" (fn () -> ui_js.Val = _q_bind_20 _q_ctx _q_o8)
-  ui_items.mark_explicit_h _q_o8
-  ui_core.set_value _q_o8 "height" (ui_js.num 17.0)
-  ui_items.mark_explicit_w _q_o8
-  ui_core.bind _q_o8 "width" (fn () -> ui_js.Val = _q_bind_21 _q_ctx _q_o8)
-  ui_core.set_value _q_o8 "radius" (ui_js.num 8.5)
-  ui_core.bind_sub _q_o8 "anchors" "verticalCenter" (fn () -> ui_js.Val = _q_bind_22 _q_ctx _q_o8)
-  ui_core.bind _q_o8 "color" (fn () -> ui_js.Val = _q_bind_23 _q_ctx _q_o8)
-  ui_core.bind_sub _q_o9 "anchors" "centerIn" (fn () -> ui_js.Val = _q_bind_24 _q_ctx _q_o9)
-  ui_core.bind _q_o9 "text" (fn () -> ui_js.Val = _q_bind_25 _q_ctx _q_o9)
-  ui_core.bind_sub _q_o9 "font" "pixelSize" (fn () -> ui_js.Val = _q_bind_26 _q_ctx _q_o9)
-  ui_core.set_sub _q_o9 "font" "bold" (ui_js.bool true)
-  ui_core.bind _q_o9 "color" (fn () -> ui_js.Val = _q_bind_27 _q_ctx _q_o9)
-  ui_core.bind_sub _q_o10 "anchors" "fill" (fn () -> ui_js.Val = _q_bind_28 _q_ctx _q_o10)
-  ui_core.set_value _q_o10 "hoverEnabled" (ui_js.bool true)
-  ui_core.bind _q_o10 "cursorShape" (fn () -> ui_js.Val = _q_bind_29 _q_ctx _q_o10)
-  ui_core.on _q_o10 "clicked" (fn (_q_args:Array[ui_js.Val]) -> ui_js.Val = _q_hdl_30 _q_ctx _q_o10 _q_args)
-  ui_core.bind _q_o11 "visible" (fn () -> ui_js.Val = _q_bind_31 _q_ctx _q_o11)
-  ui_core.bind _q_o11 "text" (fn () -> ui_js.Val = _q_bind_32 _q_ctx _q_o11)
+  ui_core.set_value item_Item_1 "label" (ui_js.str "")
+  ui_core.set_value item_Item_1 "icon" (ui_js.str "")
+  ui_core.set_value item_Item_1 "selected" (ui_js.bool false)
+  ui_core.set_value item_Item_1 "count" (ui_js.num 0.0)
+  ui_core.set_value item_Item_1 "alert" (ui_js.bool false)
+  ui_core.set_value item_Item_1 "dotColor" (ui_js.str "transparent")
+  ui_core.set_value item_Item_1 "tip" (ui_js.str "")
+  ui_items.mark_explicit_w item_Item_1
+  ui_core.bind item_Item_1 "width" (fn () -> ui_js.Val = bind_width_1 qmlContext item_Item_1)
+  ui_items.mark_explicit_h item_Item_1
+  ui_core.bind item_Item_1 "height" (fn () -> ui_js.Val = bind_height_2 qmlContext item_Item_1)
+  ui_core.bind_sub item_Rectangle_2 "anchors" "fill" (fn () -> ui_js.Val = bind_anchors_3 qmlContext item_Rectangle_2)
+  ui_core.set_sub item_Rectangle_2 "anchors" "leftMargin" (ui_js.num 8.0)
+  ui_core.set_sub item_Rectangle_2 "anchors" "rightMargin" (ui_js.num 8.0)
+  ui_core.bind item_Rectangle_2 "radius" (fn () -> ui_js.Val = bind_radius_4 qmlContext item_Rectangle_2)
+  ui_core.bind item_Rectangle_2 "color" (fn () -> ui_js.Val = bind_color_5 qmlContext item_Rectangle_2)
+  ui_core.bind_sub item_Row_3 "anchors" "left" (fn () -> ui_js.Val = bind_anchors_6 qmlContext item_Row_3)
+  ui_core.set_sub item_Row_3 "anchors" "leftMargin" (ui_js.num 16.0)
+  ui_core.bind_sub item_Row_3 "anchors" "right" (fn () -> ui_js.Val = bind_anchors_7 qmlContext item_Row_3)
+  ui_core.set_sub item_Row_3 "anchors" "rightMargin" (ui_js.num 6.0)
+  ui_core.bind_sub item_Row_3 "anchors" "verticalCenter" (fn () -> ui_js.Val = bind_anchors_8 qmlContext item_Row_3)
+  ui_core.set_value item_Row_3 "spacing" (ui_js.num 8.0)
+  ui_core.bind item_GIcon_4 "name" (fn () -> ui_js.Val = bind_name_9 qmlContext item_GIcon_4)
+  ui_core.set_value item_GIcon_4 "size" (ui_js.num 16.0)
+  ui_core.bind_sub item_GIcon_4 "anchors" "verticalCenter" (fn () -> ui_js.Val = bind_anchors_10 qmlContext item_GIcon_4)
+  ui_core.bind item_GIcon_4 "tint" (fn () -> ui_js.Val = bind_tint_11 qmlContext item_GIcon_4)
+  ui_core.bind item_GLabel_5 "text" (fn () -> ui_js.Val = bind_text_12 qmlContext item_GLabel_5)
+  ui_core.bind item_GLabel_5 "color" (fn () -> ui_js.Val = bind_color_13 qmlContext item_GLabel_5)
+  ui_core.bind item_GLabel_5 "elide" (fn () -> ui_js.Val = bind_elide_nav_elide qmlContext item_GLabel_5)
+  ui_items.mark_explicit_w item_GLabel_5
+  ui_core.bind item_GLabel_5 "width" (fn () -> ui_js.Val = bind_width_14 qmlContext item_GLabel_5)
+  ui_core.bind_sub item_Row_6 "anchors" "right" (fn () -> ui_js.Val = bind_anchors_15 qmlContext item_Row_6)
+  ui_core.set_sub item_Row_6 "anchors" "rightMargin" (ui_js.num 14.0)
+  ui_core.bind_sub item_Row_6 "anchors" "verticalCenter" (fn () -> ui_js.Val = bind_anchors_16 qmlContext item_Row_6)
+  ui_core.set_value item_Row_6 "spacing" (ui_js.num 6.0)
+  ui_core.bind item_Rectangle_7 "visible" (fn () -> ui_js.Val = bind_visible_17 qmlContext item_Rectangle_7)
+  ui_items.mark_explicit_w item_Rectangle_7
+  ui_core.set_value item_Rectangle_7 "width" (ui_js.num 7.0)
+  ui_items.mark_explicit_h item_Rectangle_7
+  ui_core.set_value item_Rectangle_7 "height" (ui_js.num 7.0)
+  ui_core.set_value item_Rectangle_7 "radius" (ui_js.num 3.5)
+  ui_core.bind_sub item_Rectangle_7 "anchors" "verticalCenter" (fn () -> ui_js.Val = bind_anchors_18 qmlContext item_Rectangle_7)
+  ui_core.bind item_Rectangle_7 "color" (fn () -> ui_js.Val = bind_color_19 qmlContext item_Rectangle_7)
+  ui_core.bind item_Rectangle_8 "visible" (fn () -> ui_js.Val = bind_visible_20 qmlContext item_Rectangle_8)
+  ui_items.mark_explicit_h item_Rectangle_8
+  ui_core.set_value item_Rectangle_8 "height" (ui_js.num 17.0)
+  ui_items.mark_explicit_w item_Rectangle_8
+  ui_core.bind item_Rectangle_8 "width" (fn () -> ui_js.Val = bind_width_21 qmlContext item_Rectangle_8)
+  ui_core.set_value item_Rectangle_8 "radius" (ui_js.num 8.5)
+  ui_core.bind_sub item_Rectangle_8 "anchors" "verticalCenter" (fn () -> ui_js.Val = bind_anchors_22 qmlContext item_Rectangle_8)
+  ui_core.bind item_Rectangle_8 "color" (fn () -> ui_js.Val = bind_color_23 qmlContext item_Rectangle_8)
+  ui_core.bind_sub item_GLabel_9 "anchors" "centerIn" (fn () -> ui_js.Val = bind_anchors_24 qmlContext item_GLabel_9)
+  ui_core.bind item_GLabel_9 "text" (fn () -> ui_js.Val = bind_text_25 qmlContext item_GLabel_9)
+  ui_core.bind_sub item_GLabel_9 "font" "pixelSize" (fn () -> ui_js.Val = bind_font_26 qmlContext item_GLabel_9)
+  ui_core.set_sub item_GLabel_9 "font" "bold" (ui_js.bool true)
+  ui_core.bind item_GLabel_9 "color" (fn () -> ui_js.Val = bind_color_27 qmlContext item_GLabel_9)
+  ui_core.bind_sub item_MouseArea_10 "anchors" "fill" (fn () -> ui_js.Val = bind_anchors_28 qmlContext item_MouseArea_10)
+  ui_core.set_value item_MouseArea_10 "hoverEnabled" (ui_js.bool true)
+  ui_core.bind item_MouseArea_10 "cursorShape" (fn () -> ui_js.Val = bind_cursorShape_29 qmlContext item_MouseArea_10)
+  ui_core.on item_MouseArea_10 "clicked" (fn (arguments:Array[ui_js.Val]) -> ui_js.Val = handle_clicked_30 qmlContext item_MouseArea_10 arguments)
+  ui_core.bind item_GTip_11 "visible" (fn () -> ui_js.Val = bind_visible_31 qmlContext item_GTip_11)
+  ui_core.bind item_GTip_11 "text" (fn () -> ui_js.Val = bind_text_32 qmlContext item_GTip_11)
   ui_core.defer_bindings_end
-  _q_o1
+  item_Item_1
 
-pub def _q_bind_34 _q_ctx:i64 _q_scope:i64 -> ui_js.Val
-  _q_env = _q_env_root
+pub def bind_width_34 qmlContext:i64 scopeObject:i64 -> ui_js.Val
+  locals = ui_qml.env_root
   mut _q_t11 = ui_js.Val.Undef
-  if ui_js.truthy (_q_env_get _q_ctx _q_scope _q_env "parent")
-    _q_t11 = (ui_js.get (_q_env_get _q_ctx _q_scope _q_env "parent") "width")
+  if ui_js.truthy (ui_qml.env_get qmlContext scopeObject locals "parent")
+    _q_t11 = (ui_js.get (ui_qml.env_get qmlContext scopeObject locals "parent") "width")
   else
     _q_t11 = (ui_js.num 220.0)
   _q_t11
 
-pub def _q_bind_35 _q_ctx:i64 _q_scope:i64 -> ui_js.Val
-  _q_env = _q_env_root
-  (ui_js.call_method (_q_env_get _q_ctx _q_scope _q_env "Math") "round" [(ui_js.mul (ui_js.num 30.0) (ui_js.get (_q_env_get _q_ctx _q_scope _q_env "Theme") "pt"))])
+pub def bind_height_35 qmlContext:i64 scopeObject:i64 -> ui_js.Val
+  locals = ui_qml.env_root
+  (ui_js.call_method (ui_qml.env_get qmlContext scopeObject locals "Math") "round" [(ui_js.mul (ui_js.num 30.0) (ui_js.get (ui_qml.env_get qmlContext scopeObject locals "Theme") "pt"))])
 
-pub def _q_bind_36 _q_ctx:i64 _q_scope:i64 -> ui_js.Val
-  _q_env = _q_env_root
-  (ui_js.get (_q_env_get _q_ctx _q_scope _q_env "parent") "left")
+pub def bind_anchors_36 qmlContext:i64 scopeObject:i64 -> ui_js.Val
+  locals = ui_qml.env_root
+  (ui_js.get (ui_qml.env_get qmlContext scopeObject locals "parent") "left")
 
-pub def _q_bind_37 _q_ctx:i64 _q_scope:i64 -> ui_js.Val
-  _q_env = _q_env_root
-  (ui_js.get (_q_env_get _q_ctx _q_scope _q_env "parent") "bottom")
+pub def bind_anchors_37 qmlContext:i64 scopeObject:i64 -> ui_js.Val
+  locals = ui_qml.env_root
+  (ui_js.get (ui_qml.env_get qmlContext scopeObject locals "parent") "bottom")
 
-pub def _q_bind_38 _q_ctx:i64 _q_scope:i64 -> ui_js.Val
-  _q_env = _q_env_root
-  (ui_js.get (_q_env_get _q_ctx _q_scope _q_env "parent") "label")
+pub def bind_text_38 qmlContext:i64 scopeObject:i64 -> ui_js.Val
+  locals = ui_qml.env_root
+  (ui_js.get (ui_qml.env_get qmlContext scopeObject locals "parent") "label")
 
-pub def _q_bind_39 _q_ctx:i64 _q_scope:i64 -> ui_js.Val
-  _q_env = _q_env_root
-  (ui_js.get (_q_env_get _q_ctx _q_scope _q_env "Theme") "small")
+pub def bind_font_39 qmlContext:i64 scopeObject:i64 -> ui_js.Val
+  locals = ui_qml.env_root
+  (ui_js.get (ui_qml.env_get qmlContext scopeObject locals "Theme") "small")
 
-pub def _q_bind_40 _q_ctx:i64 _q_scope:i64 -> ui_js.Val
-  _q_env = _q_env_root
-  (ui_js.get (_q_env_get _q_ctx _q_scope _q_env "Font") "DemiBold")
+pub def bind_font_40 qmlContext:i64 scopeObject:i64 -> ui_js.Val
+  locals = ui_qml.env_root
+  (ui_js.get (ui_qml.env_get qmlContext scopeObject locals "Font") "DemiBold")
 
-pub def _q_bind_41 _q_ctx:i64 _q_scope:i64 -> ui_js.Val
-  _q_env = _q_env_root
-  (ui_js.get (_q_env_get _q_ctx _q_scope _q_env "Theme") "fgSecondary")
+pub def bind_color_41 qmlContext:i64 scopeObject:i64 -> ui_js.Val
+  locals = ui_qml.env_root
+  (ui_js.get (ui_qml.env_get qmlContext scopeObject locals "Theme") "fgSecondary")
 
-pub def _q_comp_33 _q_req:ui_core.BuildReq -> i64
-  _q_ctx = ui_core.ctx_new _q_req.ctx
-  _q_o12 = ui_core.create "Item" _q_ctx _q_req.parent
-  ui_core.set_ctx_root _q_ctx _q_o12
-  _ = ui_core.declare _q_o12 "label" "string" (ui_js.str "")
-  _q_o13 = ui_core.child "GLabel" _q_ctx _q_o12
+pub def _q_comp_33 buildRequest:ui_core.BuildReq -> i64
+  qmlContext = ui_core.ctx_new buildRequest.ctx
+  item_Item_12 = ui_core.create "Item" qmlContext buildRequest.parent
+  ui_core.set_ctx_root qmlContext item_Item_12
+  _ = ui_core.declare item_Item_12 "label" "string" (ui_js.str "")
+  item_GLabel_13 = ui_core.child "GLabel" qmlContext item_Item_12
   ui_core.defer_bindings_begin
-  ui_core.set_value _q_o12 "label" (ui_js.str "")
-  ui_items.mark_explicit_w _q_o12
-  ui_core.bind _q_o12 "width" (fn () -> ui_js.Val = _q_bind_34 _q_ctx _q_o12)
-  ui_items.mark_explicit_h _q_o12
-  ui_core.bind _q_o12 "height" (fn () -> ui_js.Val = _q_bind_35 _q_ctx _q_o12)
-  ui_core.bind_sub _q_o13 "anchors" "left" (fn () -> ui_js.Val = _q_bind_36 _q_ctx _q_o13)
-  ui_core.set_sub _q_o13 "anchors" "leftMargin" (ui_js.num 16.0)
-  ui_core.bind_sub _q_o13 "anchors" "bottom" (fn () -> ui_js.Val = _q_bind_37 _q_ctx _q_o13)
-  ui_core.set_sub _q_o13 "anchors" "bottomMargin" (ui_js.num 4.0)
-  ui_core.bind _q_o13 "text" (fn () -> ui_js.Val = _q_bind_38 _q_ctx _q_o13)
-  ui_core.bind_sub _q_o13 "font" "pixelSize" (fn () -> ui_js.Val = _q_bind_39 _q_ctx _q_o13)
-  ui_core.bind_sub _q_o13 "font" "weight" (fn () -> ui_js.Val = _q_bind_40 _q_ctx _q_o13)
-  ui_core.bind _q_o13 "color" (fn () -> ui_js.Val = _q_bind_41 _q_ctx _q_o13)
+  ui_core.set_value item_Item_12 "label" (ui_js.str "")
+  ui_items.mark_explicit_w item_Item_12
+  ui_core.bind item_Item_12 "width" (fn () -> ui_js.Val = bind_width_34 qmlContext item_Item_12)
+  ui_items.mark_explicit_h item_Item_12
+  ui_core.bind item_Item_12 "height" (fn () -> ui_js.Val = bind_height_35 qmlContext item_Item_12)
+  ui_core.bind_sub item_GLabel_13 "anchors" "left" (fn () -> ui_js.Val = bind_anchors_36 qmlContext item_GLabel_13)
+  ui_core.set_sub item_GLabel_13 "anchors" "leftMargin" (ui_js.num 16.0)
+  ui_core.bind_sub item_GLabel_13 "anchors" "bottom" (fn () -> ui_js.Val = bind_anchors_37 qmlContext item_GLabel_13)
+  ui_core.set_sub item_GLabel_13 "anchors" "bottomMargin" (ui_js.num 4.0)
+  ui_core.bind item_GLabel_13 "text" (fn () -> ui_js.Val = bind_text_38 qmlContext item_GLabel_13)
+  ui_core.bind_sub item_GLabel_13 "font" "pixelSize" (fn () -> ui_js.Val = bind_font_39 qmlContext item_GLabel_13)
+  ui_core.bind_sub item_GLabel_13 "font" "weight" (fn () -> ui_js.Val = bind_font_40 qmlContext item_GLabel_13)
+  ui_core.bind item_GLabel_13 "color" (fn () -> ui_js.Val = bind_color_41 qmlContext item_GLabel_13)
   ui_core.defer_bindings_end
-  _q_o12
+  item_Item_12
 
-pub def _q_bind_42 _q_ctx:i64 _q_scope:i64 -> ui_js.Val
-  _q_env = _q_env_root
-  (ui_js.get (_q_env_get _q_ctx _q_scope _q_env "Theme") "sidebar")
+pub def bind_color_42 qmlContext:i64 scopeObject:i64 -> ui_js.Val
+  locals = ui_qml.env_root
+  (ui_js.get (ui_qml.env_get qmlContext scopeObject locals "Theme") "sidebar")
 
-pub def _q_bind_43 _q_ctx:i64 _q_scope:i64 -> ui_js.Val
-  _q_env = _q_env_root
-  (_q_env_get _q_ctx _q_scope _q_env "parent")
+pub def bind_anchors_43 qmlContext:i64 scopeObject:i64 -> ui_js.Val
+  locals = ui_qml.env_root
+  (ui_qml.env_get qmlContext scopeObject locals "parent")
 
-pub def _q_bind_44 _q_ctx:i64 _q_scope:i64 -> ui_js.Val
-  _q_env = _q_env_root
-  (ui_js.add (ui_js.get (_q_env_get _q_ctx _q_scope _q_env "col") "implicitHeight") (ui_js.num 20.0))
+pub def bind_contentHeight_44 qmlContext:i64 scopeObject:i64 -> ui_js.Val
+  locals = ui_qml.env_root
+  (ui_js.add (ui_js.get (ui_qml.env_get qmlContext scopeObject locals "col") "implicitHeight") (ui_js.num 20.0))
 
-pub def _q_bind_45 _q_ctx:i64 _q_scope:i64 -> ui_js.Val
-  _q_env = _q_env_root
-  (_q_env_get _q_ctx _q_scope _q_env "sideFlick")
+pub def bind_flickable_45 qmlContext:i64 scopeObject:i64 -> ui_js.Val
+  locals = ui_qml.env_root
+  (ui_qml.env_get qmlContext scopeObject locals "sideFlick")
 
-pub def _q_bind_46 _q_ctx:i64 _q_scope:i64 -> ui_js.Val
-  _q_env = _q_env_root
-  (ui_js.mul (ui_js.get (_q_env_get _q_ctx _q_scope _q_env "Theme") "sidebarRow") (ui_js.num 2.0))
+pub def bind_notch_46 qmlContext:i64 scopeObject:i64 -> ui_js.Val
+  locals = ui_qml.env_root
+  (ui_js.mul (ui_js.get (ui_qml.env_get qmlContext scopeObject locals "Theme") "sidebarRow") (ui_js.num 2.0))
 
-pub def _q_bind_47 _q_ctx:i64 _q_scope:i64 -> ui_js.Val
-  _q_env = _q_env_root
-  (ui_js.get (_q_env_get _q_ctx _q_scope _q_env "parent") "width")
+pub def bind_width_47 qmlContext:i64 scopeObject:i64 -> ui_js.Val
+  locals = ui_qml.env_root
+  (ui_js.get (ui_qml.env_get qmlContext scopeObject locals "parent") "width")
 
-pub def _q_bind_48 _q_ctx:i64 _q_scope:i64 -> ui_js.Val
-  _q_env = _q_env_root
-  (ui_js.seq (ui_js.get (ui_js.get (_q_env_get _q_ctx _q_scope _q_env "sb") "win") "page") (ui_js.str "overview"))
+pub def bind_selected_48 qmlContext:i64 scopeObject:i64 -> ui_js.Val
+  locals = ui_qml.env_root
+  (ui_js.seq (ui_js.get (ui_js.get (ui_qml.env_get qmlContext scopeObject locals "sb") "win") "page") (ui_js.str "overview"))
 
-pub def _q_bind_49 _q_ctx:i64 _q_scope:i64 -> ui_js.Val
-  _q_env = _q_env_root
+pub def bind_dotColor_49 qmlContext:i64 scopeObject:i64 -> ui_js.Val
+  locals = ui_qml.env_root
   mut _q_t13 = ui_js.Val.Undef
-  if ui_js.truthy (ui_js.get (ui_js.get (ui_js.get (_q_env_get _q_ctx _q_scope _q_env "sb") "win") "runState") "active")
-    _q_t13 = (ui_js.get (_q_env_get _q_ctx _q_scope _q_env "Theme") "accent")
+  if ui_js.truthy (ui_js.get (ui_js.get (ui_js.get (ui_qml.env_get qmlContext scopeObject locals "sb") "win") "runState") "active")
+    _q_t13 = (ui_js.get (ui_qml.env_get qmlContext scopeObject locals "Theme") "accent")
   else
     mut _q_t14 = ui_js.Val.Undef
-    if ui_js.truthy (ui_js.get (ui_js.get (ui_js.get (_q_env_get _q_ctx _q_scope _q_env "sb") "win") "reminder") "due")
-      _q_t14 = (ui_js.get (_q_env_get _q_ctx _q_scope _q_env "Theme") "warn")
+    if ui_js.truthy (ui_js.get (ui_js.get (ui_js.get (ui_qml.env_get qmlContext scopeObject locals "sb") "win") "reminder") "due")
+      _q_t14 = (ui_js.get (ui_qml.env_get qmlContext scopeObject locals "Theme") "warn")
     else
       mut _q_t15 = ui_js.Val.Undef
-      if ui_js.truthy (ui_js.seq (ui_js.get (ui_js.get (ui_js.get (_q_env_get _q_ctx _q_scope _q_env "sb") "win") "runState") "exit_status") (ui_js.str "error"))
-        _q_t15 = (ui_js.get (_q_env_get _q_ctx _q_scope _q_env "Theme") "danger")
+      if ui_js.truthy (ui_js.seq (ui_js.get (ui_js.get (ui_js.get (ui_qml.env_get qmlContext scopeObject locals "sb") "win") "runState") "exit_status") (ui_js.str "error"))
+        _q_t15 = (ui_js.get (ui_qml.env_get qmlContext scopeObject locals "Theme") "danger")
       else
         _q_t15 = (ui_js.str "transparent")
       _q_t14 = _q_t15
     _q_t13 = _q_t14
   _q_t13
 
-pub def _q_hdl_50 _q_ctx:i64 _q_scope:i64 _q_args:Array[ui_js.Val] -> ui_js.Val
-  _q_env = _q_env_root
-  _ = (ui_js.call_method (ui_js.get (_q_env_get _q_ctx _q_scope _q_env "sb") "win") "go" [(ui_js.str "overview")])
+pub def handle_clicked_50 qmlContext:i64 scopeObject:i64 arguments:Array[ui_js.Val] -> ui_js.Val
+  locals = ui_qml.env_root
+  _ = (ui_js.call_method (ui_js.get (ui_qml.env_get qmlContext scopeObject locals "sb") "win") "go" [(ui_js.str "overview")])
   ui_js.Val.Undef
 
-pub def _q_bind_51 _q_ctx:i64 _q_scope:i64 -> ui_js.Val
-  _q_env = _q_env_root
-  (ui_js.call_method (_q_env_get _q_ctx _q_scope _q_env "Theme") "glyph" [(ui_js.str "document-open-recent|view-history|appointment-soon")])
+pub def bind_icon_51 qmlContext:i64 scopeObject:i64 -> ui_js.Val
+  locals = ui_qml.env_root
+  (ui_js.call_method (ui_qml.env_get qmlContext scopeObject locals "Theme") "glyph" [(ui_js.str "document-open-recent|view-history|appointment-soon")])
 
-pub def _q_bind_52 _q_ctx:i64 _q_scope:i64 -> ui_js.Val
-  _q_env = _q_env_root
-  (ui_js.seq (ui_js.get (ui_js.get (_q_env_get _q_ctx _q_scope _q_env "sb") "win") "page") (ui_js.str "log"))
+pub def bind_selected_52 qmlContext:i64 scopeObject:i64 -> ui_js.Val
+  locals = ui_qml.env_root
+  (ui_js.seq (ui_js.get (ui_js.get (ui_qml.env_get qmlContext scopeObject locals "sb") "win") "page") (ui_js.str "log"))
 
-pub def _q_bind_53 _q_ctx:i64 _q_scope:i64 -> ui_js.Val
-  _q_env = _q_env_root
+pub def bind_dotColor_53 qmlContext:i64 scopeObject:i64 -> ui_js.Val
+  locals = ui_qml.env_root
   mut _q_t16 = ui_js.Val.Undef
-  if ui_js.truthy (ui_js.get (ui_js.get (ui_js.get (_q_env_get _q_ctx _q_scope _q_env "sb") "win") "runState") "active")
-    _q_t16 = (ui_js.get (_q_env_get _q_ctx _q_scope _q_env "Theme") "good")
+  if ui_js.truthy (ui_js.get (ui_js.get (ui_js.get (ui_qml.env_get qmlContext scopeObject locals "sb") "win") "runState") "active")
+    _q_t16 = (ui_js.get (ui_qml.env_get qmlContext scopeObject locals "Theme") "good")
   else
     _q_t16 = (ui_js.str "transparent")
   _q_t16
 
-pub def _q_hdl_54 _q_ctx:i64 _q_scope:i64 _q_args:Array[ui_js.Val] -> ui_js.Val
-  _q_env = _q_env_root
-  _ = (ui_js.call_method (ui_js.get (_q_env_get _q_ctx _q_scope _q_env "sb") "win") "go" [(ui_js.str "log")])
+pub def handle_clicked_54 qmlContext:i64 scopeObject:i64 arguments:Array[ui_js.Val] -> ui_js.Val
+  locals = ui_qml.env_root
+  _ = (ui_js.call_method (ui_js.get (ui_qml.env_get qmlContext scopeObject locals "sb") "win") "go" [(ui_js.str "log")])
   ui_js.Val.Undef
 
-pub def _q_bind_55 _q_ctx:i64 _q_scope:i64 -> ui_js.Val
-  _q_env = _q_env_root
-  (ui_js.seq (ui_js.get (ui_js.get (_q_env_get _q_ctx _q_scope _q_env "sb") "win") "page") (ui_js.str "snapshots"))
+pub def bind_selected_55 qmlContext:i64 scopeObject:i64 -> ui_js.Val
+  locals = ui_qml.env_root
+  (ui_js.seq (ui_js.get (ui_js.get (ui_qml.env_get qmlContext scopeObject locals "sb") "win") "page") (ui_js.str "snapshots"))
 
-pub def _q_bind_56 _q_ctx:i64 _q_scope:i64 -> ui_js.Val
-  _q_env = _q_env_root
-  (ui_js.get (ui_js.get (ui_js.get (_q_env_get _q_ctx _q_scope _q_env "sb") "win") "snapshots") "length")
+pub def bind_count_56 qmlContext:i64 scopeObject:i64 -> ui_js.Val
+  locals = ui_qml.env_root
+  (ui_js.get (ui_js.get (ui_js.get (ui_qml.env_get qmlContext scopeObject locals "sb") "win") "snapshots") "length")
 
-pub def _q_hdl_57 _q_ctx:i64 _q_scope:i64 _q_args:Array[ui_js.Val] -> ui_js.Val
-  _q_env = _q_env_root
-  _ = (ui_js.call_method (ui_js.get (_q_env_get _q_ctx _q_scope _q_env "sb") "win") "go" [(ui_js.str "snapshots")])
+pub def handle_clicked_57 qmlContext:i64 scopeObject:i64 arguments:Array[ui_js.Val] -> ui_js.Val
+  locals = ui_qml.env_root
+  _ = (ui_js.call_method (ui_js.get (ui_qml.env_get qmlContext scopeObject locals "sb") "win") "go" [(ui_js.str "snapshots")])
   ui_js.Val.Undef
 
-pub def _q_bind_58 _q_ctx:i64 _q_scope:i64 -> ui_js.Val
-  _q_env = _q_env_root
-  (ui_js.seq (ui_js.get (ui_js.get (_q_env_get _q_ctx _q_scope _q_env "sb") "win") "page") (ui_js.str "reminder"))
+pub def bind_selected_58 qmlContext:i64 scopeObject:i64 -> ui_js.Val
+  locals = ui_qml.env_root
+  (ui_js.seq (ui_js.get (ui_js.get (ui_qml.env_get qmlContext scopeObject locals "sb") "win") "page") (ui_js.str "reminder"))
 
-pub def _q_bind_59 _q_ctx:i64 _q_scope:i64 -> ui_js.Val
-  _q_env = _q_env_root
+pub def bind_dotColor_59 qmlContext:i64 scopeObject:i64 -> ui_js.Val
+  locals = ui_qml.env_root
   mut _q_t17 = ui_js.Val.Undef
-  if ui_js.truthy (ui_js.get (ui_js.get (ui_js.get (_q_env_get _q_ctx _q_scope _q_env "sb") "win") "reminder") "due")
-    _q_t17 = (ui_js.get (_q_env_get _q_ctx _q_scope _q_env "Theme") "warn")
+  if ui_js.truthy (ui_js.get (ui_js.get (ui_js.get (ui_qml.env_get qmlContext scopeObject locals "sb") "win") "reminder") "due")
+    _q_t17 = (ui_js.get (ui_qml.env_get qmlContext scopeObject locals "Theme") "warn")
   else
     mut _q_t18 = ui_js.Val.Undef
-    if ui_js.truthy (ui_js.get (ui_js.get (ui_js.get (_q_env_get _q_ctx _q_scope _q_env "sb") "win") "reminder") "enabled")
-      _q_t18 = (ui_js.get (_q_env_get _q_ctx _q_scope _q_env "Theme") "good")
+    if ui_js.truthy (ui_js.get (ui_js.get (ui_js.get (ui_qml.env_get qmlContext scopeObject locals "sb") "win") "reminder") "enabled")
+      _q_t18 = (ui_js.get (ui_qml.env_get qmlContext scopeObject locals "Theme") "good")
     else
-      _q_t18 = (ui_js.get (_q_env_get _q_ctx _q_scope _q_env "Theme") "fgTertiary")
+      _q_t18 = (ui_js.get (ui_qml.env_get qmlContext scopeObject locals "Theme") "fgTertiary")
     _q_t17 = _q_t18
   _q_t17
 
-pub def _q_hdl_60 _q_ctx:i64 _q_scope:i64 _q_args:Array[ui_js.Val] -> ui_js.Val
-  _q_env = _q_env_root
-  _ = (ui_js.call_method (ui_js.get (_q_env_get _q_ctx _q_scope _q_env "sb") "win") "go" [(ui_js.str "reminder")])
+pub def handle_clicked_60 qmlContext:i64 scopeObject:i64 arguments:Array[ui_js.Val] -> ui_js.Val
+  locals = ui_qml.env_root
+  _ = (ui_js.call_method (ui_js.get (ui_qml.env_get qmlContext scopeObject locals "sb") "win") "go" [(ui_js.str "reminder")])
   ui_js.Val.Undef
 
-pub def _q_bind_61 _q_ctx:i64 _q_scope:i64 -> ui_js.Val
-  _q_env = _q_env_root
-  (ui_js.seq (ui_js.get (ui_js.get (_q_env_get _q_ctx _q_scope _q_env "sb") "win") "page") (ui_js.str "config"))
+pub def bind_selected_61 qmlContext:i64 scopeObject:i64 -> ui_js.Val
+  locals = ui_qml.env_root
+  (ui_js.seq (ui_js.get (ui_js.get (ui_qml.env_get qmlContext scopeObject locals "sb") "win") "page") (ui_js.str "config"))
 
-pub def _q_bind_62 _q_ctx:i64 _q_scope:i64 -> ui_js.Val
-  _q_env = _q_env_root
-  mut _q_t19 = (ui_js.lnot (ui_js.get (ui_js.get (ui_js.get (_q_env_get _q_ctx _q_scope _q_env "sb") "win") "envInfo") "credentials_ok"))
+pub def bind_dotColor_62 qmlContext:i64 scopeObject:i64 -> ui_js.Val
+  locals = ui_qml.env_root
+  mut _q_t19 = (ui_js.lnot (ui_js.get (ui_js.get (ui_js.get (ui_qml.env_get qmlContext scopeObject locals "sb") "win") "envInfo") "credentials_ok"))
   if not (ui_js.truthy _q_t19)
-    _q_t19 = (ui_js.lnot (ui_js.get (ui_js.get (ui_js.get (_q_env_get _q_ctx _q_scope _q_env "sb") "win") "envInfo") "browser_ok"))
+    _q_t19 = (ui_js.lnot (ui_js.get (ui_js.get (ui_js.get (ui_qml.env_get qmlContext scopeObject locals "sb") "win") "envInfo") "browser_ok"))
   mut _q_t20 = ui_js.Val.Undef
   if ui_js.truthy _q_t19
-    _q_t20 = (ui_js.get (_q_env_get _q_ctx _q_scope _q_env "Theme") "warn")
+    _q_t20 = (ui_js.get (ui_qml.env_get qmlContext scopeObject locals "Theme") "warn")
   else
     _q_t20 = (ui_js.str "transparent")
   _q_t20
 
-pub def _q_hdl_63 _q_ctx:i64 _q_scope:i64 _q_args:Array[ui_js.Val] -> ui_js.Val
-  _q_env = _q_env_root
-  _ = (ui_js.call_method (ui_js.get (_q_env_get _q_ctx _q_scope _q_env "sb") "win") "go" [(ui_js.str "config")])
+pub def handle_clicked_63 qmlContext:i64 scopeObject:i64 arguments:Array[ui_js.Val] -> ui_js.Val
+  locals = ui_qml.env_root
+  _ = (ui_js.call_method (ui_js.get (ui_qml.env_get qmlContext scopeObject locals "sb") "win") "go" [(ui_js.str "config")])
   ui_js.Val.Undef
 
-pub def _q_bind_64 _q_ctx:i64 _q_scope:i64 -> ui_js.Val
-  _q_env = _q_env_root
-  (ui_js.seq (ui_js.get (ui_js.get (ui_js.get (_q_env_get _q_ctx _q_scope _q_env "sb") "win") "cairnInfo") "available") (ui_js.bool true))
+pub def bind_visible_64 qmlContext:i64 scopeObject:i64 -> ui_js.Val
+  locals = ui_qml.env_root
+  (ui_js.seq (ui_js.get (ui_js.get (ui_js.get (ui_qml.env_get qmlContext scopeObject locals "sb") "win") "cairnInfo") "available") (ui_js.bool true))
 
-pub def _q_bind_65 _q_ctx:i64 _q_scope:i64 -> ui_js.Val
-  _q_env = _q_env_root
-  (ui_js.call_method (_q_env_get _q_ctx _q_scope _q_env "Theme") "glyph" [(ui_js.str "drive-harddisk|folder-cloud")])
+pub def bind_icon_65 qmlContext:i64 scopeObject:i64 -> ui_js.Val
+  locals = ui_qml.env_root
+  (ui_js.call_method (ui_qml.env_get qmlContext scopeObject locals "Theme") "glyph" [(ui_js.str "drive-harddisk|folder-cloud")])
 
-pub def _q_bind_66 _q_ctx:i64 _q_scope:i64 -> ui_js.Val
-  _q_env = _q_env_root
+pub def bind_dotColor_66 qmlContext:i64 scopeObject:i64 -> ui_js.Val
+  locals = ui_qml.env_root
   mut _q_t21 = ui_js.Val.Undef
-  if ui_js.truthy (ui_js.get (ui_js.get (_q_env_get _q_ctx _q_scope _q_env "sb") "win") "usingCairn")
-    _q_t21 = (ui_js.get (_q_env_get _q_ctx _q_scope _q_env "Theme") "good")
+  if ui_js.truthy (ui_js.get (ui_js.get (ui_qml.env_get qmlContext scopeObject locals "sb") "win") "usingCairn")
+    _q_t21 = (ui_js.get (ui_qml.env_get qmlContext scopeObject locals "Theme") "good")
   else
     _q_t21 = (ui_js.str "transparent")
   _q_t21
 
-pub def _q_bind_67 _q_ctx:i64 _q_scope:i64 -> ui_js.Val
-  _q_env = _q_env_root
+pub def bind_tip_67 qmlContext:i64 scopeObject:i64 -> ui_js.Val
+  locals = ui_qml.env_root
   mut _q_t22 = ui_js.Val.Undef
-  if ui_js.truthy (ui_js.get (ui_js.get (ui_js.get (_q_env_get _q_ctx _q_scope _q_env "sb") "win") "cairnInfo") "effective_repo_name")
-    _q_t22 = (ui_js.add (ui_js.add (ui_js.str "Open ") (ui_js.get (ui_js.get (ui_js.get (_q_env_get _q_ctx _q_scope _q_env "sb") "win") "cairnInfo") "effective_repo_name")) (ui_js.str " in Cairn backup manager"))
+  if ui_js.truthy (ui_js.get (ui_js.get (ui_js.get (ui_qml.env_get qmlContext scopeObject locals "sb") "win") "cairnInfo") "effective_repo_name")
+    _q_t22 = (ui_js.add (ui_js.add (ui_js.str "Open ") (ui_js.get (ui_js.get (ui_js.get (ui_qml.env_get qmlContext scopeObject locals "sb") "win") "cairnInfo") "effective_repo_name")) (ui_js.str " in Cairn backup manager"))
   else
     _q_t22 = (ui_js.str "Open Cairn backup manager")
   _q_t22
 
-pub def _q_hdl_68 _q_ctx:i64 _q_scope:i64 _q_args:Array[ui_js.Val] -> ui_js.Val
-  _q_env = _q_env_root
-  _ = (ui_js.call_method (ui_js.get (_q_env_get _q_ctx _q_scope _q_env "sb") "win") "openCairn" [(ui_js.str ""), (ui_js.str "")])
+pub def handle_clicked_68 qmlContext:i64 scopeObject:i64 arguments:Array[ui_js.Val] -> ui_js.Val
+  locals = ui_qml.env_root
+  _ = (ui_js.call_method (ui_js.get (ui_qml.env_get qmlContext scopeObject locals "sb") "win") "openCairn" [(ui_js.str ""), (ui_js.str "")])
   ui_js.Val.Undef
 
-pub def _q_bind_69 _q_ctx:i64 _q_scope:i64 -> ui_js.Val
-  _q_env = _q_env_root
+pub def bind_label_69 qmlContext:i64 scopeObject:i64 -> ui_js.Val
+  locals = ui_qml.env_root
   mut _q_t23 = ui_js.Val.Undef
-  if ui_js.truthy (ui_js.get (ui_js.get (ui_js.get (_q_env_get _q_ctx _q_scope _q_env "sb") "win") "runState") "mount_active")
+  if ui_js.truthy (ui_js.get (ui_js.get (ui_js.get (ui_qml.env_get qmlContext scopeObject locals "sb") "win") "runState") "mount_active")
     _q_t23 = (ui_js.str "Unmount Snapshot")
   else
     _q_t23 = (ui_js.str "Mount Latest Snapshot")
   _q_t23
 
-pub def _q_bind_70 _q_ctx:i64 _q_scope:i64 -> ui_js.Val
-  _q_env = _q_env_root
+pub def bind_dotColor_70 qmlContext:i64 scopeObject:i64 -> ui_js.Val
+  locals = ui_qml.env_root
   mut _q_t24 = ui_js.Val.Undef
-  if ui_js.truthy (ui_js.get (ui_js.get (ui_js.get (_q_env_get _q_ctx _q_scope _q_env "sb") "win") "runState") "mount_active")
-    _q_t24 = (ui_js.get (_q_env_get _q_ctx _q_scope _q_env "Theme") "good")
+  if ui_js.truthy (ui_js.get (ui_js.get (ui_js.get (ui_qml.env_get qmlContext scopeObject locals "sb") "win") "runState") "mount_active")
+    _q_t24 = (ui_js.get (ui_qml.env_get qmlContext scopeObject locals "Theme") "good")
   else
     _q_t24 = (ui_js.str "transparent")
   _q_t24
 
-pub def _q_bind_71 _q_ctx:i64 _q_scope:i64 -> ui_js.Val
-  _q_env = _q_env_root
+pub def bind_tip_71 qmlContext:i64 scopeObject:i64 -> ui_js.Val
+  locals = ui_qml.env_root
   mut _q_t25 = ui_js.Val.Undef
-  if ui_js.truthy (ui_js.get (ui_js.get (ui_js.get (_q_env_get _q_ctx _q_scope _q_env "sb") "win") "runState") "mount_active")
-    _q_t25 = (ui_js.add (ui_js.str "Stop FUSE mount for ") (ui_js.get (ui_js.get (ui_js.get (_q_env_get _q_ctx _q_scope _q_env "sb") "win") "runState") "mount_snapshot"))
+  if ui_js.truthy (ui_js.get (ui_js.get (ui_js.get (ui_qml.env_get qmlContext scopeObject locals "sb") "win") "runState") "mount_active")
+    _q_t25 = (ui_js.add (ui_js.str "Stop FUSE mount for ") (ui_js.get (ui_js.get (ui_js.get (ui_qml.env_get qmlContext scopeObject locals "sb") "win") "runState") "mount_snapshot"))
   else
     _q_t25 = (ui_js.str "FUSE-mount the latest restic snapshot and open it in Files")
   _q_t25
 
-pub def _q_hdl_72 _q_ctx:i64 _q_scope:i64 _q_args:Array[ui_js.Val] -> ui_js.Val
-  _q_env = _q_env_root
+pub def handle_clicked_72 qmlContext:i64 scopeObject:i64 arguments:Array[ui_js.Val] -> ui_js.Val
+  locals = ui_qml.env_root
   mut _q_t26 = ui_js.Val.Undef
-  if ui_js.truthy (ui_js.get (ui_js.get (ui_js.get (_q_env_get _q_ctx _q_scope _q_env "sb") "win") "runState") "mount_active")
-    _q_t26 = (ui_js.call_method (ui_js.get (_q_env_get _q_ctx _q_scope _q_env "sb") "win") "unmountSnapshot" [])
+  if ui_js.truthy (ui_js.get (ui_js.get (ui_js.get (ui_qml.env_get qmlContext scopeObject locals "sb") "win") "runState") "mount_active")
+    _q_t26 = (ui_js.call_method (ui_js.get (ui_qml.env_get qmlContext scopeObject locals "sb") "win") "unmountSnapshot" [])
   else
-    _q_t26 = (ui_js.call_method (ui_js.get (_q_env_get _q_ctx _q_scope _q_env "sb") "win") "mountSnapshot" [(ui_js.str "")])
+    _q_t26 = (ui_js.call_method (ui_js.get (ui_qml.env_get qmlContext scopeObject locals "sb") "win") "mountSnapshot" [(ui_js.str "")])
   _ = _q_t26
   ui_js.Val.Undef
 
-pub def _q_bind_73 _q_ctx:i64 _q_scope:i64 -> ui_js.Val
-  _q_env = _q_env_root
-  (ui_js.get (ui_js.get (_q_env_get _q_ctx _q_scope _q_env "sb") "win") "latchAvailable")
+pub def bind_visible_73 qmlContext:i64 scopeObject:i64 -> ui_js.Val
+  locals = ui_qml.env_root
+  (ui_js.get (ui_js.get (ui_qml.env_get qmlContext scopeObject locals "sb") "win") "latchAvailable")
 
-pub def _q_bind_74 _q_ctx:i64 _q_scope:i64 -> ui_js.Val
-  _q_env = _q_env_root
-  (ui_js.call_method (_q_env_get _q_ctx _q_scope _q_env "Theme") "glyph" [(ui_js.str "system-lock-screen|security-high|changes-prevent")])
+pub def bind_icon_74 qmlContext:i64 scopeObject:i64 -> ui_js.Val
+  locals = ui_qml.env_root
+  (ui_js.call_method (ui_qml.env_get qmlContext scopeObject locals "Theme") "glyph" [(ui_js.str "system-lock-screen|security-high|changes-prevent")])
 
-pub def _q_hdl_75 _q_ctx:i64 _q_scope:i64 _q_args:Array[ui_js.Val] -> ui_js.Val
-  _q_env = _q_env_root
-  _ = (ui_js.call_method (ui_js.get (_q_env_get _q_ctx _q_scope _q_env "sb") "win") "openLatch" [(ui_js.str "")])
+pub def handle_clicked_75 qmlContext:i64 scopeObject:i64 arguments:Array[ui_js.Val] -> ui_js.Val
+  locals = ui_qml.env_root
+  _ = (ui_js.call_method (ui_js.get (ui_qml.env_get qmlContext scopeObject locals "sb") "win") "openLatch" [(ui_js.str "")])
   ui_js.Val.Undef
 
-pub def _q_bind_76 _q_ctx:i64 _q_scope:i64 -> ui_js.Val
-  _q_env = _q_env_root
-  mut _q_t27 = (ui_js.get (ui_js.get (ui_js.get (_q_env_get _q_ctx _q_scope _q_env "sb") "win") "envInfo") "merged_dir")
+pub def bind_tip_76 qmlContext:i64 scopeObject:i64 -> ui_js.Val
+  locals = ui_qml.env_root
+  mut _q_t27 = (ui_js.get (ui_js.get (ui_js.get (ui_qml.env_get qmlContext scopeObject locals "sb") "win") "envInfo") "merged_dir")
   if not (ui_js.truthy _q_t27)
     _q_t27 = (ui_js.str "Open merged Takeout directory")
   _q_t27
 
-pub def _q_hdl_77 _q_ctx:i64 _q_scope:i64 _q_args:Array[ui_js.Val] -> ui_js.Val
-  _q_env = _q_env_root
-  if ui_js.truthy (ui_js.get (ui_js.get (ui_js.get (_q_env_get _q_ctx _q_scope _q_env "sb") "win") "envInfo") "merged_dir")
-    _ = (ui_js.call_method (ui_js.get (ui_js.get (_q_env_get _q_ctx _q_scope _q_env "sb") "win") "at") "openPath" [(ui_js.get (ui_js.get (ui_js.get (_q_env_get _q_ctx _q_scope _q_env "sb") "win") "envInfo") "merged_dir")])
+pub def handle_clicked_77 qmlContext:i64 scopeObject:i64 arguments:Array[ui_js.Val] -> ui_js.Val
+  locals = ui_qml.env_root
+  if ui_js.truthy (ui_js.get (ui_js.get (ui_js.get (ui_qml.env_get qmlContext scopeObject locals "sb") "win") "envInfo") "merged_dir")
+    _ = (ui_js.call_method (ui_js.get (ui_js.get (ui_qml.env_get qmlContext scopeObject locals "sb") "win") "at") "openPath" [(ui_js.get (ui_js.get (ui_js.get (ui_qml.env_get qmlContext scopeObject locals "sb") "win") "envInfo") "merged_dir")])
   ui_js.Val.Undef
 
-pub def _q_bind_78 _q_ctx:i64 _q_scope:i64 -> ui_js.Val
-  _q_env = _q_env_root
-  mut _q_t28 = (ui_js.get (ui_js.get (ui_js.get (_q_env_get _q_ctx _q_scope _q_env "sb") "win") "envInfo") "raw_archives")
+pub def bind_count_78 qmlContext:i64 scopeObject:i64 -> ui_js.Val
+  locals = ui_qml.env_root
+  mut _q_t28 = (ui_js.get (ui_js.get (ui_js.get (ui_qml.env_get qmlContext scopeObject locals "sb") "win") "envInfo") "raw_archives")
   if not (ui_js.truthy _q_t28)
     _q_t28 = (ui_js.num 0.0)
   _q_t28
 
-pub def _q_bind_79 _q_ctx:i64 _q_scope:i64 -> ui_js.Val
-  _q_env = _q_env_root
-  mut _q_t29 = (ui_js.get (ui_js.get (ui_js.get (_q_env_get _q_ctx _q_scope _q_env "sb") "win") "envInfo") "raw_dir")
+pub def bind_tip_79 qmlContext:i64 scopeObject:i64 -> ui_js.Val
+  locals = ui_qml.env_root
+  mut _q_t29 = (ui_js.get (ui_js.get (ui_js.get (ui_qml.env_get qmlContext scopeObject locals "sb") "win") "envInfo") "raw_dir")
   if not (ui_js.truthy _q_t29)
     _q_t29 = (ui_js.str "Open raw .tgz archive directory")
   _q_t29
 
-pub def _q_hdl_80 _q_ctx:i64 _q_scope:i64 _q_args:Array[ui_js.Val] -> ui_js.Val
-  _q_env = _q_env_root
-  if ui_js.truthy (ui_js.get (ui_js.get (ui_js.get (_q_env_get _q_ctx _q_scope _q_env "sb") "win") "envInfo") "raw_dir")
-    _ = (ui_js.call_method (ui_js.get (ui_js.get (_q_env_get _q_ctx _q_scope _q_env "sb") "win") "at") "openPath" [(ui_js.get (ui_js.get (ui_js.get (_q_env_get _q_ctx _q_scope _q_env "sb") "win") "envInfo") "raw_dir")])
+pub def handle_clicked_80 qmlContext:i64 scopeObject:i64 arguments:Array[ui_js.Val] -> ui_js.Val
+  locals = ui_qml.env_root
+  if ui_js.truthy (ui_js.get (ui_js.get (ui_js.get (ui_qml.env_get qmlContext scopeObject locals "sb") "win") "envInfo") "raw_dir")
+    _ = (ui_js.call_method (ui_js.get (ui_js.get (ui_qml.env_get qmlContext scopeObject locals "sb") "win") "at") "openPath" [(ui_js.get (ui_js.get (ui_js.get (ui_qml.env_get qmlContext scopeObject locals "sb") "win") "envInfo") "raw_dir")])
   ui_js.Val.Undef
 
-pub def build_Sidebar _q_req:ui_core.BuildReq -> i64
-  _q_ctx = ui_core.ctx_new _q_req.ctx
-  _q_o0 = ui_core.begin_root "Sidebar" "Rectangle" _q_req
-  ui_core.set_ctx_root _q_ctx _q_o0
-  ui_core.set_id _q_ctx "sb" _q_o0
-  ui_core.set_extra _q_ctx "NavRow" (ui_core.component "Sidebar__NavRow" _q_ctx _q_comp_0)
-  ui_core.set_extra _q_ctx "SectionHeader" (ui_core.component "Sidebar__SectionHeader" _q_ctx _q_comp_33)
-  _ = ui_core.declare _q_o0 "win" "var" (ui_js.Val.Undef)
-  _q_o14 = ui_core.child "Flickable" _q_ctx _q_o0
-  ui_core.set_id _q_ctx "sideFlick" _q_o14
-  _q_o15 = ui_core.child "GScrollBar" _q_ctx _q_o14
-  _q_o16 = ui_core.child "KineticWheel" _q_ctx _q_o14
-  _q_o17 = ui_core.child "Column" _q_ctx _q_o14
-  ui_core.set_id _q_ctx "col" _q_o17
-  _q_o18 = ui_core.child "Sidebar__SectionHeader" _q_ctx _q_o17
-  _q_o19 = ui_core.child "Sidebar__NavRow" _q_ctx _q_o17
-  _q_o20 = ui_core.child "Sidebar__NavRow" _q_ctx _q_o17
-  _q_o21 = ui_core.child "Sidebar__NavRow" _q_ctx _q_o17
-  _q_o22 = ui_core.child "Sidebar__NavRow" _q_ctx _q_o17
-  _q_o23 = ui_core.child "Sidebar__NavRow" _q_ctx _q_o17
-  _q_o24 = ui_core.child "Item" _q_ctx _q_o17
-  _q_o25 = ui_core.child "Sidebar__SectionHeader" _q_ctx _q_o17
-  _q_o26 = ui_core.child "Sidebar__NavRow" _q_ctx _q_o17
-  _q_o27 = ui_core.child "Sidebar__NavRow" _q_ctx _q_o17
-  _q_o28 = ui_core.child "Sidebar__NavRow" _q_ctx _q_o17
-  _q_o29 = ui_core.child "Item" _q_ctx _q_o17
-  _q_o30 = ui_core.child "Sidebar__SectionHeader" _q_ctx _q_o17
-  _q_o31 = ui_core.child "Sidebar__NavRow" _q_ctx _q_o17
-  _q_o32 = ui_core.child "Sidebar__NavRow" _q_ctx _q_o17
+pub def build_Sidebar buildRequest:ui_core.BuildReq -> i64
+  qmlContext = ui_core.ctx_new buildRequest.ctx
+  item_Sidebar_0 = ui_core.begin_root "Sidebar" "Rectangle" buildRequest
+  ui_core.set_ctx_root qmlContext item_Sidebar_0
+  ui_core.set_id qmlContext "sb" item_Sidebar_0
+  ui_core.set_extra qmlContext "NavRow" (ui_core.component "Sidebar__NavRow" qmlContext _q_comp_0)
+  ui_core.set_extra qmlContext "SectionHeader" (ui_core.component "Sidebar__SectionHeader" qmlContext _q_comp_33)
+  _ = ui_core.declare item_Sidebar_0 "win" "var" (ui_js.Val.Undef)
+  item_Flickable_14 = ui_core.child "Flickable" qmlContext item_Sidebar_0
+  ui_core.set_id qmlContext "sideFlick" item_Flickable_14
+  item_GScrollBar_15 = ui_core.child "GScrollBar" qmlContext item_Flickable_14
+  item_KineticWheel_16 = ui_core.child "KineticWheel" qmlContext item_Flickable_14
+  item_Column_17 = ui_core.child "Column" qmlContext item_Flickable_14
+  ui_core.set_id qmlContext "col" item_Column_17
+  item_Sidebar__SectionHeader_18 = ui_core.child "Sidebar__SectionHeader" qmlContext item_Column_17
+  item_Sidebar__NavRow_19 = ui_core.child "Sidebar__NavRow" qmlContext item_Column_17
+  item_Sidebar__NavRow_20 = ui_core.child "Sidebar__NavRow" qmlContext item_Column_17
+  item_Sidebar__NavRow_21 = ui_core.child "Sidebar__NavRow" qmlContext item_Column_17
+  item_Sidebar__NavRow_22 = ui_core.child "Sidebar__NavRow" qmlContext item_Column_17
+  item_Sidebar__NavRow_23 = ui_core.child "Sidebar__NavRow" qmlContext item_Column_17
+  item_Item_24 = ui_core.child "Item" qmlContext item_Column_17
+  item_Sidebar__SectionHeader_25 = ui_core.child "Sidebar__SectionHeader" qmlContext item_Column_17
+  item_Sidebar__NavRow_26 = ui_core.child "Sidebar__NavRow" qmlContext item_Column_17
+  item_Sidebar__NavRow_27 = ui_core.child "Sidebar__NavRow" qmlContext item_Column_17
+  item_Sidebar__NavRow_28 = ui_core.child "Sidebar__NavRow" qmlContext item_Column_17
+  item_Item_29 = ui_core.child "Item" qmlContext item_Column_17
+  item_Sidebar__SectionHeader_30 = ui_core.child "Sidebar__SectionHeader" qmlContext item_Column_17
+  item_Sidebar__NavRow_31 = ui_core.child "Sidebar__NavRow" qmlContext item_Column_17
+  item_Sidebar__NavRow_32 = ui_core.child "Sidebar__NavRow" qmlContext item_Column_17
   ui_core.defer_bindings_begin
-  ui_core.bind _q_o0 "color" (fn () -> ui_js.Val = _q_bind_42 _q_ctx _q_o0)
-  ui_core.bind_sub _q_o14 "anchors" "fill" (fn () -> ui_js.Val = _q_bind_43 _q_ctx _q_o14)
-  ui_core.set_sub _q_o14 "anchors" "topMargin" (ui_js.num 6.0)
-  ui_core.bind _q_o14 "contentHeight" (fn () -> ui_js.Val = _q_bind_44 _q_ctx _q_o14)
-  ui_core.set_value _q_o14 "clip" (ui_js.bool true)
-  _q_t12 = ui_core.attached _q_o14 "ScrollBar"
-  ui_core.set_value _q_t12 "vertical" (ui_js.ref _q_o15)
-  ui_core.bind _q_o16 "flickable" (fn () -> ui_js.Val = _q_bind_45 _q_ctx _q_o16)
-  ui_core.bind _q_o16 "notch" (fn () -> ui_js.Val = _q_bind_46 _q_ctx _q_o16)
-  ui_items.mark_explicit_w _q_o17
-  ui_core.bind _q_o17 "width" (fn () -> ui_js.Val = _q_bind_47 _q_ctx _q_o17)
-  ui_core.set_value _q_o18 "label" (ui_js.str "Autotakeout")
-  ui_core.set_value _q_o19 "label" (ui_js.str "Overview")
-  ui_core.set_value _q_o19 "icon" (ui_js.str "view-dashboard|go-home|computer")
-  ui_core.bind _q_o19 "selected" (fn () -> ui_js.Val = _q_bind_48 _q_ctx _q_o19)
-  ui_core.bind _q_o19 "dotColor" (fn () -> ui_js.Val = _q_bind_49 _q_ctx _q_o19)
-  ui_core.set_value _q_o19 "tip" (ui_js.str "Takeout pipeline status, readiness, and quick actions (Ctrl+1)")
-  ui_core.on _q_o19 "clicked" (fn (_q_args:Array[ui_js.Val]) -> ui_js.Val = _q_hdl_50 _q_ctx _q_o19 _q_args)
-  ui_core.set_value _q_o20 "label" (ui_js.str "Live Output")
-  ui_core.bind _q_o20 "icon" (fn () -> ui_js.Val = _q_bind_51 _q_ctx _q_o20)
-  ui_core.bind _q_o20 "selected" (fn () -> ui_js.Val = _q_bind_52 _q_ctx _q_o20)
-  ui_core.bind _q_o20 "dotColor" (fn () -> ui_js.Val = _q_bind_53 _q_ctx _q_o20)
-  ui_core.set_value _q_o20 "tip" (ui_js.str "Live log stream from autotakeout.py (Ctrl+2)")
-  ui_core.on _q_o20 "clicked" (fn (_q_args:Array[ui_js.Val]) -> ui_js.Val = _q_hdl_54 _q_ctx _q_o20 _q_args)
-  ui_core.set_value _q_o21 "label" (ui_js.str "Snapshots")
-  ui_core.set_value _q_o21 "icon" (ui_js.str "drive-harddisk|folder-cloud|view-history")
-  ui_core.bind _q_o21 "selected" (fn () -> ui_js.Val = _q_bind_55 _q_ctx _q_o21)
-  ui_core.bind _q_o21 "count" (fn () -> ui_js.Val = _q_bind_56 _q_ctx _q_o21)
-  ui_core.set_value _q_o21 "tip" (ui_js.str "Browse, mount, verify, and prune restic snapshots (Ctrl+3)")
-  ui_core.on _q_o21 "clicked" (fn (_q_args:Array[ui_js.Val]) -> ui_js.Val = _q_hdl_57 _q_ctx _q_o21 _q_args)
-  ui_core.set_value _q_o22 "label" (ui_js.str "Monthly Reminder")
-  ui_core.set_value _q_o22 "icon" (ui_js.str "clock|appointment-soon|preferences-system-time")
-  ui_core.bind _q_o22 "selected" (fn () -> ui_js.Val = _q_bind_58 _q_ctx _q_o22)
-  ui_core.bind _q_o22 "dotColor" (fn () -> ui_js.Val = _q_bind_59 _q_ctx _q_o22)
-  ui_core.set_value _q_o22 "tip" (ui_js.str "Configure monthly backup reminders via systemd --user timer (Ctrl+4)")
-  ui_core.on _q_o22 "clicked" (fn (_q_args:Array[ui_js.Val]) -> ui_js.Val = _q_hdl_60 _q_ctx _q_o22 _q_args)
-  ui_core.set_value _q_o23 "label" (ui_js.str "Configuration")
-  ui_core.set_value _q_o23 "icon" (ui_js.str "configure|preferences-system")
-  ui_core.bind _q_o23 "selected" (fn () -> ui_js.Val = _q_bind_61 _q_ctx _q_o23)
-  ui_core.bind _q_o23 "dotColor" (fn () -> ui_js.Val = _q_bind_62 _q_ctx _q_o23)
-  ui_core.set_value _q_o23 "tip" (ui_js.str "Takeout products, Gmail OAuth, paths, and Backblaze B2 / restic (Ctrl+5)")
-  ui_core.on _q_o23 "clicked" (fn (_q_args:Array[ui_js.Val]) -> ui_js.Val = _q_hdl_63 _q_ctx _q_o23 _q_args)
-  ui_items.mark_explicit_w _q_o24
-  ui_core.set_value _q_o24 "width" (ui_js.num 1.0)
-  ui_items.mark_explicit_h _q_o24
-  ui_core.set_value _q_o24 "height" (ui_js.num 10.0)
-  ui_core.set_value _q_o25 "label" (ui_js.str "Services")
-  ui_core.bind _q_o26 "visible" (fn () -> ui_js.Val = _q_bind_64 _q_ctx _q_o26)
-  ui_core.set_value _q_o26 "label" (ui_js.str "Open in Cairn")
-  ui_core.bind _q_o26 "icon" (fn () -> ui_js.Val = _q_bind_65 _q_ctx _q_o26)
-  ui_core.bind _q_o26 "dotColor" (fn () -> ui_js.Val = _q_bind_66 _q_ctx _q_o26)
-  ui_core.bind _q_o26 "tip" (fn () -> ui_js.Val = _q_bind_67 _q_ctx _q_o26)
-  ui_core.on _q_o26 "clicked" (fn (_q_args:Array[ui_js.Val]) -> ui_js.Val = _q_hdl_68 _q_ctx _q_o26 _q_args)
-  ui_core.bind _q_o27 "label" (fn () -> ui_js.Val = _q_bind_69 _q_ctx _q_o27)
-  ui_core.set_value _q_o27 "icon" (ui_js.str "drive-removable-media|folder-remote|folder")
-  ui_core.bind _q_o27 "dotColor" (fn () -> ui_js.Val = _q_bind_70 _q_ctx _q_o27)
-  ui_core.bind _q_o27 "tip" (fn () -> ui_js.Val = _q_bind_71 _q_ctx _q_o27)
-  ui_core.on _q_o27 "clicked" (fn (_q_args:Array[ui_js.Val]) -> ui_js.Val = _q_hdl_72 _q_ctx _q_o27 _q_args)
-  ui_core.bind _q_o28 "visible" (fn () -> ui_js.Val = _q_bind_73 _q_ctx _q_o28)
-  ui_core.set_value _q_o28 "label" (ui_js.str "Open Latch")
-  ui_core.bind _q_o28 "icon" (fn () -> ui_js.Val = _q_bind_74 _q_ctx _q_o28)
-  ui_core.set_value _q_o28 "tip" (ui_js.str "Open Latch password manager for your Google password")
-  ui_core.on _q_o28 "clicked" (fn (_q_args:Array[ui_js.Val]) -> ui_js.Val = _q_hdl_75 _q_ctx _q_o28 _q_args)
-  ui_items.mark_explicit_w _q_o29
-  ui_core.set_value _q_o29 "width" (ui_js.num 1.0)
-  ui_items.mark_explicit_h _q_o29
-  ui_core.set_value _q_o29 "height" (ui_js.num 10.0)
-  ui_core.set_value _q_o30 "label" (ui_js.str "Folders")
-  ui_core.set_value _q_o31 "label" (ui_js.str "Merged Output")
-  ui_core.set_value _q_o31 "icon" (ui_js.str "folder-open|folder")
-  ui_core.bind _q_o31 "tip" (fn () -> ui_js.Val = _q_bind_76 _q_ctx _q_o31)
-  ui_core.on _q_o31 "clicked" (fn (_q_args:Array[ui_js.Val]) -> ui_js.Val = _q_hdl_77 _q_ctx _q_o31 _q_args)
-  ui_core.set_value _q_o32 "label" (ui_js.str "Raw Archives")
-  ui_core.set_value _q_o32 "icon" (ui_js.str "package-x-generic|folder-download|folder")
-  ui_core.bind _q_o32 "count" (fn () -> ui_js.Val = _q_bind_78 _q_ctx _q_o32)
-  ui_core.bind _q_o32 "tip" (fn () -> ui_js.Val = _q_bind_79 _q_ctx _q_o32)
-  ui_core.on _q_o32 "clicked" (fn (_q_args:Array[ui_js.Val]) -> ui_js.Val = _q_hdl_80 _q_ctx _q_o32 _q_args)
+  ui_core.bind item_Sidebar_0 "color" (fn () -> ui_js.Val = bind_color_42 qmlContext item_Sidebar_0)
+  ui_core.bind_sub item_Flickable_14 "anchors" "fill" (fn () -> ui_js.Val = bind_anchors_43 qmlContext item_Flickable_14)
+  ui_core.set_sub item_Flickable_14 "anchors" "topMargin" (ui_js.num 6.0)
+  ui_core.bind item_Flickable_14 "contentHeight" (fn () -> ui_js.Val = bind_contentHeight_44 qmlContext item_Flickable_14)
+  ui_core.set_value item_Flickable_14 "clip" (ui_js.bool true)
+  _q_t12 = ui_core.attached item_Flickable_14 "ScrollBar"
+  ui_core.set_value _q_t12 "vertical" (ui_js.ref item_GScrollBar_15)
+  ui_core.bind item_KineticWheel_16 "flickable" (fn () -> ui_js.Val = bind_flickable_45 qmlContext item_KineticWheel_16)
+  ui_core.bind item_KineticWheel_16 "notch" (fn () -> ui_js.Val = bind_notch_46 qmlContext item_KineticWheel_16)
+  ui_items.mark_explicit_w item_Column_17
+  ui_core.bind item_Column_17 "width" (fn () -> ui_js.Val = bind_width_47 qmlContext item_Column_17)
+  ui_core.set_value item_Sidebar__SectionHeader_18 "label" (ui_js.str "Autotakeout")
+  ui_core.set_value item_Sidebar__NavRow_19 "label" (ui_js.str "Overview")
+  ui_core.set_value item_Sidebar__NavRow_19 "icon" (ui_js.str "view-dashboard|go-home|computer")
+  ui_core.bind item_Sidebar__NavRow_19 "selected" (fn () -> ui_js.Val = bind_selected_48 qmlContext item_Sidebar__NavRow_19)
+  ui_core.bind item_Sidebar__NavRow_19 "dotColor" (fn () -> ui_js.Val = bind_dotColor_49 qmlContext item_Sidebar__NavRow_19)
+  ui_core.set_value item_Sidebar__NavRow_19 "tip" (ui_js.str "Takeout pipeline status, readiness, and quick actions (Ctrl+1)")
+  ui_core.on item_Sidebar__NavRow_19 "clicked" (fn (arguments:Array[ui_js.Val]) -> ui_js.Val = handle_clicked_50 qmlContext item_Sidebar__NavRow_19 arguments)
+  ui_core.set_value item_Sidebar__NavRow_20 "label" (ui_js.str "Live Output")
+  ui_core.bind item_Sidebar__NavRow_20 "icon" (fn () -> ui_js.Val = bind_icon_51 qmlContext item_Sidebar__NavRow_20)
+  ui_core.bind item_Sidebar__NavRow_20 "selected" (fn () -> ui_js.Val = bind_selected_52 qmlContext item_Sidebar__NavRow_20)
+  ui_core.bind item_Sidebar__NavRow_20 "dotColor" (fn () -> ui_js.Val = bind_dotColor_53 qmlContext item_Sidebar__NavRow_20)
+  ui_core.set_value item_Sidebar__NavRow_20 "tip" (ui_js.str "Live log stream from autotakeout.py (Ctrl+2)")
+  ui_core.on item_Sidebar__NavRow_20 "clicked" (fn (arguments:Array[ui_js.Val]) -> ui_js.Val = handle_clicked_54 qmlContext item_Sidebar__NavRow_20 arguments)
+  ui_core.set_value item_Sidebar__NavRow_21 "label" (ui_js.str "Snapshots")
+  ui_core.set_value item_Sidebar__NavRow_21 "icon" (ui_js.str "drive-harddisk|folder-cloud|view-history")
+  ui_core.bind item_Sidebar__NavRow_21 "selected" (fn () -> ui_js.Val = bind_selected_55 qmlContext item_Sidebar__NavRow_21)
+  ui_core.bind item_Sidebar__NavRow_21 "count" (fn () -> ui_js.Val = bind_count_56 qmlContext item_Sidebar__NavRow_21)
+  ui_core.set_value item_Sidebar__NavRow_21 "tip" (ui_js.str "Browse, mount, verify, and prune restic snapshots (Ctrl+3)")
+  ui_core.on item_Sidebar__NavRow_21 "clicked" (fn (arguments:Array[ui_js.Val]) -> ui_js.Val = handle_clicked_57 qmlContext item_Sidebar__NavRow_21 arguments)
+  ui_core.set_value item_Sidebar__NavRow_22 "label" (ui_js.str "Monthly Reminder")
+  ui_core.set_value item_Sidebar__NavRow_22 "icon" (ui_js.str "clock|appointment-soon|preferences-system-time")
+  ui_core.bind item_Sidebar__NavRow_22 "selected" (fn () -> ui_js.Val = bind_selected_58 qmlContext item_Sidebar__NavRow_22)
+  ui_core.bind item_Sidebar__NavRow_22 "dotColor" (fn () -> ui_js.Val = bind_dotColor_59 qmlContext item_Sidebar__NavRow_22)
+  ui_core.set_value item_Sidebar__NavRow_22 "tip" (ui_js.str "Configure monthly backup reminders via systemd --user timer (Ctrl+4)")
+  ui_core.on item_Sidebar__NavRow_22 "clicked" (fn (arguments:Array[ui_js.Val]) -> ui_js.Val = handle_clicked_60 qmlContext item_Sidebar__NavRow_22 arguments)
+  ui_core.set_value item_Sidebar__NavRow_23 "label" (ui_js.str "Configuration")
+  ui_core.set_value item_Sidebar__NavRow_23 "icon" (ui_js.str "configure|preferences-system")
+  ui_core.bind item_Sidebar__NavRow_23 "selected" (fn () -> ui_js.Val = bind_selected_61 qmlContext item_Sidebar__NavRow_23)
+  ui_core.bind item_Sidebar__NavRow_23 "dotColor" (fn () -> ui_js.Val = bind_dotColor_62 qmlContext item_Sidebar__NavRow_23)
+  ui_core.set_value item_Sidebar__NavRow_23 "tip" (ui_js.str "Takeout products, Gmail OAuth, paths, and Backblaze B2 / restic (Ctrl+5)")
+  ui_core.on item_Sidebar__NavRow_23 "clicked" (fn (arguments:Array[ui_js.Val]) -> ui_js.Val = handle_clicked_63 qmlContext item_Sidebar__NavRow_23 arguments)
+  ui_items.mark_explicit_w item_Item_24
+  ui_core.set_value item_Item_24 "width" (ui_js.num 1.0)
+  ui_items.mark_explicit_h item_Item_24
+  ui_core.set_value item_Item_24 "height" (ui_js.num 10.0)
+  ui_core.set_value item_Sidebar__SectionHeader_25 "label" (ui_js.str "Services")
+  ui_core.bind item_Sidebar__NavRow_26 "visible" (fn () -> ui_js.Val = bind_visible_64 qmlContext item_Sidebar__NavRow_26)
+  ui_core.set_value item_Sidebar__NavRow_26 "label" (ui_js.str "Open in Cairn")
+  ui_core.bind item_Sidebar__NavRow_26 "icon" (fn () -> ui_js.Val = bind_icon_65 qmlContext item_Sidebar__NavRow_26)
+  ui_core.bind item_Sidebar__NavRow_26 "dotColor" (fn () -> ui_js.Val = bind_dotColor_66 qmlContext item_Sidebar__NavRow_26)
+  ui_core.bind item_Sidebar__NavRow_26 "tip" (fn () -> ui_js.Val = bind_tip_67 qmlContext item_Sidebar__NavRow_26)
+  ui_core.on item_Sidebar__NavRow_26 "clicked" (fn (arguments:Array[ui_js.Val]) -> ui_js.Val = handle_clicked_68 qmlContext item_Sidebar__NavRow_26 arguments)
+  ui_core.bind item_Sidebar__NavRow_27 "label" (fn () -> ui_js.Val = bind_label_69 qmlContext item_Sidebar__NavRow_27)
+  ui_core.set_value item_Sidebar__NavRow_27 "icon" (ui_js.str "drive-removable-media|folder-remote|folder")
+  ui_core.bind item_Sidebar__NavRow_27 "dotColor" (fn () -> ui_js.Val = bind_dotColor_70 qmlContext item_Sidebar__NavRow_27)
+  ui_core.bind item_Sidebar__NavRow_27 "tip" (fn () -> ui_js.Val = bind_tip_71 qmlContext item_Sidebar__NavRow_27)
+  ui_core.on item_Sidebar__NavRow_27 "clicked" (fn (arguments:Array[ui_js.Val]) -> ui_js.Val = handle_clicked_72 qmlContext item_Sidebar__NavRow_27 arguments)
+  ui_core.bind item_Sidebar__NavRow_28 "visible" (fn () -> ui_js.Val = bind_visible_73 qmlContext item_Sidebar__NavRow_28)
+  ui_core.set_value item_Sidebar__NavRow_28 "label" (ui_js.str "Open Latch")
+  ui_core.bind item_Sidebar__NavRow_28 "icon" (fn () -> ui_js.Val = bind_icon_74 qmlContext item_Sidebar__NavRow_28)
+  ui_core.set_value item_Sidebar__NavRow_28 "tip" (ui_js.str "Open Latch password manager for your Google password")
+  ui_core.on item_Sidebar__NavRow_28 "clicked" (fn (arguments:Array[ui_js.Val]) -> ui_js.Val = handle_clicked_75 qmlContext item_Sidebar__NavRow_28 arguments)
+  ui_items.mark_explicit_w item_Item_29
+  ui_core.set_value item_Item_29 "width" (ui_js.num 1.0)
+  ui_items.mark_explicit_h item_Item_29
+  ui_core.set_value item_Item_29 "height" (ui_js.num 10.0)
+  ui_core.set_value item_Sidebar__SectionHeader_30 "label" (ui_js.str "Folders")
+  ui_core.set_value item_Sidebar__NavRow_31 "label" (ui_js.str "Merged Output")
+  ui_core.set_value item_Sidebar__NavRow_31 "icon" (ui_js.str "folder-open|folder")
+  ui_core.bind item_Sidebar__NavRow_31 "tip" (fn () -> ui_js.Val = bind_tip_76 qmlContext item_Sidebar__NavRow_31)
+  ui_core.on item_Sidebar__NavRow_31 "clicked" (fn (arguments:Array[ui_js.Val]) -> ui_js.Val = handle_clicked_77 qmlContext item_Sidebar__NavRow_31 arguments)
+  ui_core.set_value item_Sidebar__NavRow_32 "label" (ui_js.str "Raw Archives")
+  ui_core.set_value item_Sidebar__NavRow_32 "icon" (ui_js.str "package-x-generic|folder-download|folder")
+  ui_core.bind item_Sidebar__NavRow_32 "count" (fn () -> ui_js.Val = bind_count_78 qmlContext item_Sidebar__NavRow_32)
+  ui_core.bind item_Sidebar__NavRow_32 "tip" (fn () -> ui_js.Val = bind_tip_79 qmlContext item_Sidebar__NavRow_32)
+  ui_core.on item_Sidebar__NavRow_32 "clicked" (fn (arguments:Array[ui_js.Val]) -> ui_js.Val = handle_clicked_80 qmlContext item_Sidebar__NavRow_32 arguments)
   ui_core.defer_bindings_end
-  _q_o0
+  item_Sidebar_0
 
 pub def register -> ()
   ui_items.init

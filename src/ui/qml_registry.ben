@@ -7,36 +7,36 @@ import ui_js
 import ui_scene
 import AppMenu
 import B2SecretsSheet
-import BusyDots
-import ChromeButtons
-import ChromeResizeEdges
-import ChromeTitleArea
+import ui_shared.BusyDots
+import ui_shared.ChromeButtons
+import ui_shared.ChromeResizeEdges
+import ui_shared.ChromeTitleArea
 import ConfigView
-import ConfirmSheet
+import ui_shared.ConfirmSheet
 import GButton
-import GCheck
-import GCombo
-import GField
-import GIcon
+import ui_shared.GCheck
+import ui_shared.GCombo
+import ui_shared.GField
+import ui_shared.GIcon
 import GLabel
-import GScrollBar
-import GSwitch
-import GTip
-import GlassMenu
-import GlassPanel
+import ui_shared.GScrollBar
+import ui_shared.GSwitch
+import ui_shared.GTip
+import ui_shared.GlassMenu
+import ui_shared.GlassPanel
 import Kinetic
-import KineticWheel
+import ui_shared.KineticWheel
 import LogView
-import MacComboBox
-import MacComboItem
-import MacComboPopup
+import ui_shared.MacComboBox
+import ui_shared.MacComboItem
+import ui_shared.MacComboPopup
 import MacMenu
-import MacMenuBackground
-import MacMenuButton
-import MacMenuIcon
-import MacMenuItem
-import MacMenuSeparator
-import MacMenuStyle
+import ui_shared.MacMenuBackground
+import ui_shared.MacMenuButton
+import ui_shared.MacMenuIcon
+import ui_shared.MacMenuItem
+import ui_shared.MacMenuSeparator
+import ui_shared.MacMenuStyle
 import Main
 import OverviewView
 import ProgressLine
@@ -45,48 +45,48 @@ import PruneSheet
 import PushButton
 import ReminderView
 import RunOptionsSheet
-import Segmented
+import ui_shared.Segmented
 import SettingsSheet
-import Sheet
+import ui_shared.Sheet
 import Sidebar
 import SnapshotsView
-import Toast
-import Async
+import ui_shared.Toast
+import ui_shared.Async
 import Theme
 
 pub def register_all -> ()
   AppMenu.register
   B2SecretsSheet.register
-  BusyDots.register
-  ChromeButtons.register
-  ChromeResizeEdges.register
-  ChromeTitleArea.register
+  ui_shared.BusyDots.register
+  ui_shared.ChromeButtons.register
+  ui_shared.ChromeResizeEdges.register
+  ui_shared.ChromeTitleArea.register
   ConfigView.register
-  ConfirmSheet.register
+  ui_shared.ConfirmSheet.register
   GButton.register
-  GCheck.register
-  GCombo.register
-  GField.register
-  GIcon.register
+  ui_shared.GCheck.register
+  ui_shared.GCombo.register
+  ui_shared.GField.register
+  ui_shared.GIcon.register
   GLabel.register
-  GScrollBar.register
-  GSwitch.register
-  GTip.register
-  GlassMenu.register
-  GlassPanel.register
+  ui_shared.GScrollBar.register
+  ui_shared.GSwitch.register
+  ui_shared.GTip.register
+  ui_shared.GlassMenu.register
+  ui_shared.GlassPanel.register
   Kinetic.register
-  KineticWheel.register
+  ui_shared.KineticWheel.register
   LogView.register
-  MacComboBox.register
-  MacComboItem.register
-  MacComboPopup.register
+  ui_shared.MacComboBox.register
+  ui_shared.MacComboItem.register
+  ui_shared.MacComboPopup.register
   MacMenu.register
-  MacMenuBackground.register
-  MacMenuButton.register
-  MacMenuIcon.register
-  MacMenuItem.register
-  MacMenuSeparator.register
-  MacMenuStyle.register
+  ui_shared.MacMenuBackground.register
+  ui_shared.MacMenuButton.register
+  ui_shared.MacMenuIcon.register
+  ui_shared.MacMenuItem.register
+  ui_shared.MacMenuSeparator.register
+  ui_shared.MacMenuStyle.register
   Main.register
   OverviewView.register
   ProgressLine.register
@@ -95,13 +95,13 @@ pub def register_all -> ()
   PushButton.register
   ReminderView.register
   RunOptionsSheet.register
-  Segmented.register
+  ui_shared.Segmented.register
   SettingsSheet.register
-  Sheet.register
+  ui_shared.Sheet.register
   Sidebar.register
   SnapshotsView.register
-  Toast.register
-  Async.register
+  ui_shared.Toast.register
+  ui_shared.Async.register
   Theme.register
 
 pub def _abs_x item:i64 -> f64
