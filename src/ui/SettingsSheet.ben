@@ -1,322 +1,302 @@
+from ui_values import objectOrEmpty
+from ui_values import orDefault
 import ui_component as ui
 import ui_core
 import ui_items
-import ui_values as dataValue
+from ui_values import Value, rootScope, get, lookup, truthy, new_obj, object, obj_put
+from ui_values import str, undefined, seq, num, set, sne, bool, assign
+from ui_values import invoke, call_method, Call, childScope, arg, arr, fun, sub
+from ui_values import mul, lnot
 
 
-pub def openSettings context:i64 scopeObject:i64 arguments:Array[dataValue.Value] -> dataValue.Value
-  locals = dataValue.rootScope
-  mut _q_t0 = (dataValue.get (dataValue.get (dataValue.lookup context scopeObject locals "sh") "win") "appSettings")
-  if not (dataValue.truthy _q_t0)
-    _q_t1 = dataValue.new_obj
-    _q_t0 = (dataValue.object _q_t1)
-  dataValue.obj_put locals "s" _q_t0
-  mut _q_t2 = (dataValue.get (dataValue.lookup context scopeObject locals "s") "appearance")
-  if not (dataValue.truthy _q_t2)
-    _q_t2 = (dataValue.str "auto")
-  dataValue.obj_put locals "a" _q_t2
-  mut _q_t3 = dataValue.undefined
-  if dataValue.truthy (dataValue.seq (dataValue.lookup context scopeObject locals "a") (dataValue.str "dark"))
-    _q_t3 = (dataValue.num 1.0)
+pub def openSettings context:i64 scopeObject:i64 arguments:Array[Value] -> Value
+  locals = rootScope
+  value0 = objectOrEmpty (get (get (lookup context scopeObject locals "sh") "win") "appSettings")
+  obj_put locals "s" value0
+  value2 = orDefault (get (lookup context scopeObject locals "s") "appearance") (str "auto")
+  obj_put locals "a" value2
+  mut value3 = undefined
+  if truthy (seq (lookup context scopeObject locals "a") (str "dark"))
+    value3 = (num 1.0)
   else
-    mut _q_t4 = dataValue.undefined
-    if dataValue.truthy (dataValue.seq (dataValue.lookup context scopeObject locals "a") (dataValue.str "light"))
-      _q_t4 = (dataValue.num 2.0)
-    else
-      _q_t4 = (dataValue.num 0.0)
-    _q_t3 = _q_t4
-  _ = (dataValue.set (dataValue.lookup context scopeObject locals "appSeg") "current" _q_t3)
-  _ = (dataValue.set (dataValue.lookup context scopeObject locals "closeTraySwitch") "checked" (dataValue.sne (dataValue.get (dataValue.lookup context scopeObject locals "s") "close_to_tray") (dataValue.bool false)))
-  _ = (dataValue.set (dataValue.lookup context scopeObject locals "minTraySwitch") "checked" (dataValue.seq (dataValue.get (dataValue.lookup context scopeObject locals "s") "minimize_to_tray") (dataValue.bool true)))
-  _ = (dataValue.set (dataValue.lookup context scopeObject locals "notifEmailSwitch") "checked" (dataValue.sne (dataValue.get (dataValue.lookup context scopeObject locals "s") "notify_email_ready") (dataValue.bool false)))
-  _ = (dataValue.set (dataValue.lookup context scopeObject locals "notifAttnSwitch") "checked" (dataValue.sne (dataValue.get (dataValue.lookup context scopeObject locals "s") "notify_attention") (dataValue.bool false)))
-  _ = (dataValue.set (dataValue.lookup context scopeObject locals "notifDoneSwitch") "checked" (dataValue.sne (dataValue.get (dataValue.lookup context scopeObject locals "s") "notify_complete") (dataValue.bool false)))
-  _ = (dataValue.set (dataValue.lookup context scopeObject locals "notifErrSwitch") "checked" (dataValue.sne (dataValue.get (dataValue.lookup context scopeObject locals "s") "notify_error") (dataValue.bool false)))
-  _ = (dataValue.assign context scopeObject locals "saving" (dataValue.bool false))
-  _ = (dataValue.invoke context scopeObject locals "open" [])
-  dataValue.undefined
+    value4 = if truthy (seq (lookup context scopeObject locals "a") (str "light")) then (num 2.0) else (num 0.0)
+    value3 = value4
+  set (lookup context scopeObject locals "appSeg") "current" value3
+  set (lookup context scopeObject locals "closeTraySwitch") "checked" (sne (get (lookup context scopeObject locals "s") "close_to_tray") (bool false))
+  set (lookup context scopeObject locals "minTraySwitch") "checked" (seq (get (lookup context scopeObject locals "s") "minimize_to_tray") (bool true))
+  set (lookup context scopeObject locals "notifEmailSwitch") "checked" (sne (get (lookup context scopeObject locals "s") "notify_email_ready") (bool false))
+  set (lookup context scopeObject locals "notifAttnSwitch") "checked" (sne (get (lookup context scopeObject locals "s") "notify_attention") (bool false))
+  set (lookup context scopeObject locals "notifDoneSwitch") "checked" (sne (get (lookup context scopeObject locals "s") "notify_complete") (bool false))
+  set (lookup context scopeObject locals "notifErrSwitch") "checked" (sne (get (lookup context scopeObject locals "s") "notify_error") (bool false))
+  assign context scopeObject locals "saving" (bool false)
+  invoke context scopeObject locals "open" []
+  undefined
 
-pub def save context:i64 scopeObject:i64 arguments:Array[dataValue.Value] -> dataValue.Value
-  locals = dataValue.rootScope
-  _ = (dataValue.assign context scopeObject locals "saving" (dataValue.bool true))
-  _q_t5 = dataValue.new_obj
-  _q_t6 = dataValue.new_obj
-  mut _q_t7 = dataValue.undefined
-  if dataValue.truthy (dataValue.seq (dataValue.get (dataValue.lookup context scopeObject locals "appSeg") "current") (dataValue.num 1.0))
-    _q_t7 = (dataValue.str "dark")
+pub def save context:i64 scopeObject:i64 arguments:Array[Value] -> Value
+  locals = rootScope
+  assign context scopeObject locals "saving" (bool true)
+  value5 = new_obj
+  value6 = new_obj
+  mut value7 = undefined
+  if truthy (seq (get (lookup context scopeObject locals "appSeg") "current") (num 1.0))
+    value7 = (str "dark")
   else
-    mut _q_t8 = dataValue.undefined
-    if dataValue.truthy (dataValue.seq (dataValue.get (dataValue.lookup context scopeObject locals "appSeg") "current") (dataValue.num 2.0))
-      _q_t8 = (dataValue.str "light")
-    else
-      _q_t8 = (dataValue.str "auto")
-    _q_t7 = _q_t8
-  dataValue.obj_put _q_t6 "appearance" _q_t7
-  dataValue.obj_put _q_t6 "close_to_tray" (dataValue.get (dataValue.lookup context scopeObject locals "closeTraySwitch") "checked")
-  dataValue.obj_put _q_t6 "minimize_to_tray" (dataValue.get (dataValue.lookup context scopeObject locals "minTraySwitch") "checked")
-  dataValue.obj_put _q_t6 "notify_email_ready" (dataValue.get (dataValue.lookup context scopeObject locals "notifEmailSwitch") "checked")
-  dataValue.obj_put _q_t6 "notify_attention" (dataValue.get (dataValue.lookup context scopeObject locals "notifAttnSwitch") "checked")
-  dataValue.obj_put _q_t6 "notify_complete" (dataValue.get (dataValue.lookup context scopeObject locals "notifDoneSwitch") "checked")
-  dataValue.obj_put _q_t6 "notify_error" (dataValue.get (dataValue.lookup context scopeObject locals "notifErrSwitch") "checked")
-  dataValue.obj_put locals "next" (dataValue.call_method (dataValue.lookup context scopeObject locals "Object") "assign" [(dataValue.object _q_t5), (dataValue.get (dataValue.get (dataValue.lookup context scopeObject locals "sh") "win") "appSettings"), (dataValue.object _q_t6)])
-  _q_t9 = dataValue.new_obj
-  dataValue.obj_put _q_t9 "settings" (dataValue.lookup context scopeObject locals "next")
-  onResult1 = fn (inputs1:dataValue.Call) -> dataValue.Value
-    callbackScope1 = dataValue.childScope locals
-    _ = (dataValue.set (dataValue.lookup context scopeObject callbackScope1 "sh") "saving" (dataValue.bool false))
-    _ = (dataValue.call_method (dataValue.lookup context scopeObject callbackScope1 "sh") "close" [])
-    _ = (dataValue.call_method (dataValue.get (dataValue.get (dataValue.lookup context scopeObject callbackScope1 "sh") "win") "toast") "show" [(dataValue.str "Settings saved")])
-    dataValue.undefined
-  onResult2 = fn (inputs2:dataValue.Call) -> dataValue.Value
-    callbackScope2 = dataValue.childScope locals
-    dataValue.obj_put callbackScope2 "err" (dataValue.arg inputs2.args 0)
-    _ = (dataValue.set (dataValue.lookup context scopeObject callbackScope2 "sh") "saving" (dataValue.bool false))
-    _ = (dataValue.call_method (dataValue.get (dataValue.get (dataValue.lookup context scopeObject callbackScope2 "sh") "win") "toast") "show" [(dataValue.lookup context scopeObject callbackScope2 "err"), (dataValue.arr []), (dataValue.bool true)])
-    dataValue.undefined
-  _ = (dataValue.call_method (dataValue.get (dataValue.lookup context scopeObject locals "sh") "win") "api" [(dataValue.str "save_settings"), (dataValue.object _q_t9), (dataValue.fun "" onResult1), (dataValue.fun "" onResult2)])
-  dataValue.undefined
+    value8 = if truthy (seq (get (lookup context scopeObject locals "appSeg") "current") (num 2.0)) then (str "light") else (str "auto")
+    value7 = value8
+  obj_put value6 "appearance" value7
+  obj_put value6 "close_to_tray" (get (lookup context scopeObject locals "closeTraySwitch") "checked")
+  obj_put value6 "minimize_to_tray" (get (lookup context scopeObject locals "minTraySwitch") "checked")
+  obj_put value6 "notify_email_ready" (get (lookup context scopeObject locals "notifEmailSwitch") "checked")
+  obj_put value6 "notify_attention" (get (lookup context scopeObject locals "notifAttnSwitch") "checked")
+  obj_put value6 "notify_complete" (get (lookup context scopeObject locals "notifDoneSwitch") "checked")
+  obj_put value6 "notify_error" (get (lookup context scopeObject locals "notifErrSwitch") "checked")
+  obj_put locals "next" (call_method (lookup context scopeObject locals "Object") "assign" [(object value5), (get (get (lookup context scopeObject locals "sh") "win") "appSettings"), (object value6)])
+  value9 = new_obj
+  obj_put value9 "settings" (lookup context scopeObject locals "next")
+  onResult1 = fn (inputs1:Call) -> Value
+    callbackScope1 = childScope locals
+    set (lookup context scopeObject callbackScope1 "sh") "saving" (bool false)
+    call_method (lookup context scopeObject callbackScope1 "sh") "close" []
+    call_method (get (get (lookup context scopeObject callbackScope1 "sh") "win") "toast") "show" [(str "Settings saved")]
+    undefined
+  onResult2 = fn (inputs2:Call) -> Value
+    callbackScope2 = childScope locals
+    obj_put callbackScope2 "err" (arg inputs2.args 0)
+    set (lookup context scopeObject callbackScope2 "sh") "saving" (bool false)
+    call_method (get (get (lookup context scopeObject callbackScope2 "sh") "win") "toast") "show" [(lookup context scopeObject callbackScope2 "err"), (arr []), (bool true)]
+    undefined
+  call_method (get (lookup context scopeObject locals "sh") "win") "api" [(str "save_settings"), (object value9), (fun "" onResult1), (fun "" onResult2)]
+  undefined
 
-pub def GLabel_value_wrapMode context:i64 scopeObject:i64 -> dataValue.Value
-  locals = dataValue.rootScope
-  (dataValue.get (dataValue.lookup context scopeObject locals "Text") "Wrap")
+pub def GLabel_value_wrapMode context:i64 scopeObject:i64 -> Value
+  locals = rootScope
+  (get (lookup context scopeObject locals "Text") "Wrap")
 
-pub def GLabel_value_elide context:i64 scopeObject:i64 -> dataValue.Value
-  locals = dataValue.rootScope
-  (dataValue.get (dataValue.lookup context scopeObject locals "Text") "ElideNone")
+pub def GLabel_value_elide context:i64 scopeObject:i64 -> Value
+  locals = rootScope
+  (get (lookup context scopeObject locals "Text") "ElideNone")
 
 pub def build_SettingsSheet buildRequest:ui_core.BuildReq -> i64
   ui.mount "SettingsSheet" buildRequest view1
 
 def view1 -> ui.Entry
-  ui.Widget "Sheet"
-    ui.id "sh"
-    ui.property "win" "var" (dataValue.undefined)
-    ui.property "saving" "bool" (dataValue.bool false)
+  Sheet
+    @id sh
+    @property win: var = (undefined)
+    @property saving: bool = (bool false)
     ui.method "openSettings" openSettings
     ui.method "save" save
-    ui.flag "saving" false
-    ui.text "title" "Autotakeout Settings"
-    ui.explicit "width"
-    ui.live "width" fn (s:ui.Scope) -> ui.Value
-      mut _q_t10 = dataValue.undefined
-      if dataValue.truthy (ui.lookup s "parent")
-        _q_t10 = (dataValue.sub (dataValue.get (ui.lookup s "parent") "width") (dataValue.num 40.0))
-      else
-        _q_t10 = (dataValue.num 540.0)
-      (dataValue.call_method (ui.lookup s "Math") "min" [_q_t10, (dataValue.call_method (ui.lookup s "Math") "round" [(dataValue.mul (dataValue.num 500.0) (dataValue.get (ui.lookup s "Theme") "pt"))])])
-    ui.Widget "ColumnLayout"
-      ui.explicit "width"
-      ui.live "width" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "parent") "width")
-      ui.num "spacing" 12.0
-      ui.Widget "RowLayout"
-        ui.Attached "Layout"
-          ui.flag "fillWidth" true
-        ui.num "spacing" 12.0
-        ui.Widget "ColumnLayout"
-          ui.Attached "Layout"
-            ui.flag "fillWidth" true
-          ui.num "spacing" 1.0
-          ui.Widget "GLabel"
-            ui.Attached "Layout"
-              ui.value "fillWidth" (dataValue.bool true)
-            ui.text "text" "Appearance"
-            ui.live "weight" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Font") "DemiBold") "font"
-          ui.Widget "GLabel"
-            ui.Attached "Layout"
-              ui.value "fillWidth" (dataValue.bool true)
+    saving: false
+    title: "Autotakeout Settings"
+    width:
+      value10 = if truthy (ui.lookup s "parent") then (sub (get (ui.lookup s "parent") "width") (num 40.0)) else (num 540.0)
+      (call_method (ui.lookup s "Math") "min" [value10, (call_method (ui.lookup s "Math") "round" [(mul (num 500.0) (get (ui.lookup s "Theme") "pt"))])])
+    ColumnLayout
+      width: get (ui.lookup s "parent") "width"
+      spacing: 12.0
+      RowLayout
+        @attached Layout
+          fillWidth: true
+        spacing: 12.0
+        ColumnLayout
+          @attached Layout
+            fillWidth: true
+          spacing: 1.0
+          GLabel
+            @attached Layout
+              ui.value "fillWidth" (bool true)
+            text: "Appearance"
+            font.weight: get (ui.lookup s "Font") "DemiBold"
+          GLabel
+            @attached Layout
+              ui.value "fillWidth" (bool true)
             ui.bind "wrapMode" GLabel_value_wrapMode
             ui.bind "elide" GLabel_value_elide
-            ui.live "pixelSize" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "small") "font"
-            ui.live "color" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "fgSecondary")
-            ui.text "text" "Follow Hearth's light/dark theme and accent color, or pick one."
-        ui.Widget "Segmented"
-          ui.id "appSeg"
-          ui.live "model" fn (s:ui.Scope) -> ui.Value
-            _q_t13 = dataValue.new_obj
-            dataValue.obj_put _q_t13 "text" (dataValue.str "Hearth")
-            dataValue.obj_put _q_t13 "tip" (dataValue.str "Match Hearth's current light/dark setting")
-            _q_t14 = dataValue.new_obj
-            dataValue.obj_put _q_t14 "text" (dataValue.str "Dark")
-            dataValue.obj_put _q_t14 "tip" (dataValue.str "Always dark")
-            _q_t15 = dataValue.new_obj
-            dataValue.obj_put _q_t15 "text" (dataValue.str "Light")
-            dataValue.obj_put _q_t15 "tip" (dataValue.str "Always light")
-            (dataValue.arr [(dataValue.object _q_t13), (dataValue.object _q_t14), (dataValue.object _q_t15)])
+            font.pixelSize: get (ui.lookup s "Theme") "small"
+            color: get (ui.lookup s "Theme") "fgSecondary"
+            text: "Follow Hearth's light/dark theme and accent color, or pick one."
+        Segmented
+          @id appSeg
+          model:
+            value13 = new_obj
+            obj_put value13 "text" (str "Hearth")
+            obj_put value13 "tip" (str "Match Hearth's current light/dark setting")
+            value14 = new_obj
+            obj_put value14 "text" (str "Dark")
+            obj_put value14 "tip" (str "Always dark")
+            value15 = new_obj
+            obj_put value15 "text" (str "Light")
+            obj_put value15 "tip" (str "Always light")
+            (arr [(object value13), (object value14), (object value15)])
           ui.on "picked" fn (context:i64, scopeObject:i64, arguments:Array[ui.Value]) -> ui.Value
-            locals = dataValue.rootScope
-            dataValue.obj_put locals "i" (dataValue.arg arguments 0)
-            (dataValue.set (dataValue.lookup context scopeObject locals "appSeg") "current" (dataValue.lookup context scopeObject locals "i"))
-      ui.Widget "Rectangle"
-        ui.Attached "Layout"
-          ui.flag "fillWidth" true
-        ui.explicit "height"
-        ui.num "height" 1.0
-        ui.live "color" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "separator")
-      ui.Widget "RowLayout"
-        ui.Attached "Layout"
-          ui.flag "fillWidth" true
-        ui.num "spacing" 12.0
-        ui.Widget "ColumnLayout"
-          ui.Attached "Layout"
-            ui.flag "fillWidth" true
-          ui.num "spacing" 1.0
-          ui.Widget "GLabel"
-            ui.Attached "Layout"
-              ui.value "fillWidth" (dataValue.bool true)
-            ui.text "text" "Close Window to System Tray"
-            ui.live "weight" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Font") "DemiBold") "font"
-          ui.Widget "GLabel"
-            ui.Attached "Layout"
-              ui.value "fillWidth" (dataValue.bool true)
+            locals = rootScope
+            obj_put locals "i" (arg arguments 0)
+            (set (lookup context scopeObject locals "appSeg") "current" (lookup context scopeObject locals "i"))
+      Rectangle
+        @attached Layout
+          fillWidth: true
+        height: 1.0
+        color: get (ui.lookup s "Theme") "separator"
+      RowLayout
+        @attached Layout
+          fillWidth: true
+        spacing: 12.0
+        ColumnLayout
+          @attached Layout
+            fillWidth: true
+          spacing: 1.0
+          GLabel
+            @attached Layout
+              ui.value "fillWidth" (bool true)
+            text: "Close Window to System Tray"
+            font.weight: get (ui.lookup s "Font") "DemiBold"
+          GLabel
+            @attached Layout
+              ui.value "fillWidth" (bool true)
             ui.bind "wrapMode" GLabel_value_wrapMode
             ui.bind "elide" GLabel_value_elide
-            ui.live "pixelSize" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "small") "font"
-            ui.live "color" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "fgSecondary")
-            ui.text "text" "Keep Autotakeout running in the Hearth menu bar while waiting for Takeout emails."
-        ui.Widget "GSwitch"
-          ui.id "closeTraySwitch"
-      ui.Widget "RowLayout"
-        ui.Attached "Layout"
-          ui.flag "fillWidth" true
-        ui.num "spacing" 12.0
-        ui.Widget "ColumnLayout"
-          ui.Attached "Layout"
-            ui.flag "fillWidth" true
-          ui.num "spacing" 1.0
-          ui.Widget "GLabel"
-            ui.Attached "Layout"
-              ui.value "fillWidth" (dataValue.bool true)
-            ui.text "text" "Minimize to System Tray"
-            ui.live "weight" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Font") "DemiBold") "font"
-          ui.Widget "GLabel"
-            ui.Attached "Layout"
-              ui.value "fillWidth" (dataValue.bool true)
+            font.pixelSize: get (ui.lookup s "Theme") "small"
+            color: get (ui.lookup s "Theme") "fgSecondary"
+            text: "Keep Autotakeout running in the Hearth menu bar while waiting for Takeout emails."
+        GSwitch
+          @id closeTraySwitch
+      RowLayout
+        @attached Layout
+          fillWidth: true
+        spacing: 12.0
+        ColumnLayout
+          @attached Layout
+            fillWidth: true
+          spacing: 1.0
+          GLabel
+            @attached Layout
+              ui.value "fillWidth" (bool true)
+            text: "Minimize to System Tray"
+            font.weight: get (ui.lookup s "Font") "DemiBold"
+          GLabel
+            @attached Layout
+              ui.value "fillWidth" (bool true)
             ui.bind "wrapMode" GLabel_value_wrapMode
             ui.bind "elide" GLabel_value_elide
-            ui.live "pixelSize" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "small") "font"
-            ui.live "color" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "fgSecondary")
-            ui.text "text" "Hide window to the tray when minimized."
-        ui.Widget "GSwitch"
-          ui.id "minTraySwitch"
-      ui.Widget "Rectangle"
-        ui.Attached "Layout"
-          ui.flag "fillWidth" true
-        ui.explicit "height"
-        ui.num "height" 1.0
-        ui.live "color" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "separator")
-      ui.Widget "RowLayout"
-        ui.Attached "Layout"
-          ui.flag "fillWidth" true
-        ui.num "spacing" 12.0
-        ui.Widget "ColumnLayout"
-          ui.Attached "Layout"
-            ui.flag "fillWidth" true
-          ui.num "spacing" 1.0
-          ui.Widget "GLabel"
-            ui.Attached "Layout"
-              ui.value "fillWidth" (dataValue.bool true)
-            ui.text "text" "Notify When Takeout Email Arrives"
-            ui.live "weight" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Font") "DemiBold") "font"
-          ui.Widget "GLabel"
-            ui.Attached "Layout"
-              ui.value "fillWidth" (dataValue.bool true)
+            font.pixelSize: get (ui.lookup s "Theme") "small"
+            color: get (ui.lookup s "Theme") "fgSecondary"
+            text: "Hide window to the tray when minimized."
+        GSwitch
+          @id minTraySwitch
+      Rectangle
+        @attached Layout
+          fillWidth: true
+        height: 1.0
+        color: get (ui.lookup s "Theme") "separator"
+      RowLayout
+        @attached Layout
+          fillWidth: true
+        spacing: 12.0
+        ColumnLayout
+          @attached Layout
+            fillWidth: true
+          spacing: 1.0
+          GLabel
+            @attached Layout
+              ui.value "fillWidth" (bool true)
+            text: "Notify When Takeout Email Arrives"
+            font.weight: get (ui.lookup s "Font") "DemiBold"
+          GLabel
+            @attached Layout
+              ui.value "fillWidth" (bool true)
             ui.bind "wrapMode" GLabel_value_wrapMode
             ui.bind "elide" GLabel_value_elide
-            ui.live "pixelSize" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "small") "font"
-            ui.live "color" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "fgSecondary")
-            ui.text "text" "Alert when Google sends your download links."
-        ui.Widget "GSwitch"
-          ui.id "notifEmailSwitch"
-      ui.Widget "RowLayout"
-        ui.Attached "Layout"
-          ui.flag "fillWidth" true
-        ui.num "spacing" 12.0
-        ui.Widget "ColumnLayout"
-          ui.Attached "Layout"
-            ui.flag "fillWidth" true
-          ui.num "spacing" 1.0
-          ui.Widget "GLabel"
-            ui.Attached "Layout"
-              ui.value "fillWidth" (dataValue.bool true)
-            ui.text "text" "Notify When Action Is Needed"
-            ui.live "weight" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Font") "DemiBold") "font"
-          ui.Widget "GLabel"
-            ui.Attached "Layout"
-              ui.value "fillWidth" (dataValue.bool true)
+            font.pixelSize: get (ui.lookup s "Theme") "small"
+            color: get (ui.lookup s "Theme") "fgSecondary"
+            text: "Alert when Google sends your download links."
+        GSwitch
+          @id notifEmailSwitch
+      RowLayout
+        @attached Layout
+          fillWidth: true
+        spacing: 12.0
+        ColumnLayout
+          @attached Layout
+            fillWidth: true
+          spacing: 1.0
+          GLabel
+            @attached Layout
+              ui.value "fillWidth" (bool true)
+            text: "Notify When Action Is Needed"
+            font.weight: get (ui.lookup s "Font") "DemiBold"
+          GLabel
+            @attached Layout
+              ui.value "fillWidth" (bool true)
             ui.bind "wrapMode" GLabel_value_wrapMode
             ui.bind "elide" GLabel_value_elide
-            ui.live "pixelSize" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "small") "font"
-            ui.live "color" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "fgSecondary")
-            ui.text "text" "Alert when Google asks for re-authentication or browser verification."
-        ui.Widget "GSwitch"
-          ui.id "notifAttnSwitch"
-      ui.Widget "RowLayout"
-        ui.Attached "Layout"
-          ui.flag "fillWidth" true
-        ui.num "spacing" 12.0
-        ui.Widget "ColumnLayout"
-          ui.Attached "Layout"
-            ui.flag "fillWidth" true
-          ui.num "spacing" 1.0
-          ui.Widget "GLabel"
-            ui.Attached "Layout"
-              ui.value "fillWidth" (dataValue.bool true)
-            ui.text "text" "Notify on Backup Completion"
-            ui.live "weight" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Font") "DemiBold") "font"
-          ui.Widget "GLabel"
-            ui.Attached "Layout"
-              ui.value "fillWidth" (dataValue.bool true)
+            font.pixelSize: get (ui.lookup s "Theme") "small"
+            color: get (ui.lookup s "Theme") "fgSecondary"
+            text: "Alert when Google asks for re-authentication or browser verification."
+        GSwitch
+          @id notifAttnSwitch
+      RowLayout
+        @attached Layout
+          fillWidth: true
+        spacing: 12.0
+        ColumnLayout
+          @attached Layout
+            fillWidth: true
+          spacing: 1.0
+          GLabel
+            @attached Layout
+              ui.value "fillWidth" (bool true)
+            text: "Notify on Backup Completion"
+            font.weight: get (ui.lookup s "Font") "DemiBold"
+          GLabel
+            @attached Layout
+              ui.value "fillWidth" (bool true)
             ui.bind "wrapMode" GLabel_value_wrapMode
             ui.bind "elide" GLabel_value_elide
-            ui.live "pixelSize" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "small") "font"
-            ui.live "color" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "fgSecondary")
-            ui.text "text" "Show a summary when downloads, extraction, and restic verification finish."
-        ui.Widget "GSwitch"
-          ui.id "notifDoneSwitch"
-      ui.Widget "RowLayout"
-        ui.Attached "Layout"
-          ui.flag "fillWidth" true
-        ui.num "spacing" 12.0
-        ui.Widget "ColumnLayout"
-          ui.Attached "Layout"
-            ui.flag "fillWidth" true
-          ui.num "spacing" 1.0
-          ui.Widget "GLabel"
-            ui.Attached "Layout"
-              ui.value "fillWidth" (dataValue.bool true)
-            ui.text "text" "Notify on Errors"
-            ui.live "weight" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Font") "DemiBold") "font"
-          ui.Widget "GLabel"
-            ui.Attached "Layout"
-              ui.value "fillWidth" (dataValue.bool true)
+            font.pixelSize: get (ui.lookup s "Theme") "small"
+            color: get (ui.lookup s "Theme") "fgSecondary"
+            text: "Show a summary when downloads, extraction, and restic verification finish."
+        GSwitch
+          @id notifDoneSwitch
+      RowLayout
+        @attached Layout
+          fillWidth: true
+        spacing: 12.0
+        ColumnLayout
+          @attached Layout
+            fillWidth: true
+          spacing: 1.0
+          GLabel
+            @attached Layout
+              ui.value "fillWidth" (bool true)
+            text: "Notify on Errors"
+            font.weight: get (ui.lookup s "Font") "DemiBold"
+          GLabel
+            @attached Layout
+              ui.value "fillWidth" (bool true)
             ui.bind "wrapMode" GLabel_value_wrapMode
             ui.bind "elide" GLabel_value_elide
-            ui.live "pixelSize" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "small") "font"
-            ui.live "color" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "fgSecondary")
-            ui.text "text" "Send an urgent notification if a run fails."
-        ui.Widget "GSwitch"
-          ui.id "notifErrSwitch"
-      ui.Widget "RowLayout"
-        ui.Attached "Layout"
-          ui.flag "fillWidth" true
-        ui.num "spacing" 8.0
-        ui.Widget "Item"
-          ui.Attached "Layout"
-            ui.flag "fillWidth" true
-        ui.Widget "PushButton"
-          ui.text "text" "Cancel"
-          ui.action "clicked" (fn (s:ui.Scope) -> ui.Value = (dataValue.call_method (ui.lookup s "sh") "close" []))
-        ui.Widget "PushButton"
-          ui.live "text" fn (s:ui.Scope) -> ui.Value
-            mut _q_t32 = dataValue.undefined
-            if dataValue.truthy (dataValue.get (ui.lookup s "sh") "saving")
-              _q_t32 = (dataValue.str "Saving…")
-            else
-              _q_t32 = (dataValue.str "Save Settings")
-            _q_t32
-          ui.flag "primary" true
-          ui.live "enabled" (fn (s:ui.Scope) -> ui.Value = dataValue.lnot (dataValue.get (ui.lookup s "sh") "saving"))
-          ui.action "clicked" (fn (s:ui.Scope) -> ui.Value = (dataValue.call_method (ui.lookup s "sh") "save" []))
+            font.pixelSize: get (ui.lookup s "Theme") "small"
+            color: get (ui.lookup s "Theme") "fgSecondary"
+            text: "Send an urgent notification if a run fails."
+        GSwitch
+          @id notifErrSwitch
+      RowLayout
+        @attached Layout
+          fillWidth: true
+        spacing: 8.0
+        Item
+          @attached Layout
+            fillWidth: true
+        PushButton
+          text: "Cancel"
+          ui.action "clicked" (fn (s:ui.Scope) -> ui.Value = (call_method (ui.lookup s "sh") "close" []))
+        PushButton
+          text:
+            value32 = if truthy (get (ui.lookup s "sh") "saving") then (str "Saving…") else (str "Save Settings")
+            value32
+          primary: true
+          enabled: lnot (get (ui.lookup s "sh") "saving")
+          ui.action "clicked" (fn (s:ui.Scope) -> ui.Value = (call_method (ui.lookup s "sh") "save" []))
 
 pub def register -> ()
   ui_items.init

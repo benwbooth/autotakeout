@@ -1,165 +1,155 @@
+from ui_values import orDefault
 import ui_component as ui
 import ui_core
 import ui_items
-import ui_values as dataValue
+from ui_values import Object, Value, childScope, undefined, set, lookup, call_method, num
+from ui_values import sub, get, bool, truthy, str, add, seq, gt
+from ui_values import rootScope, new_obj, object, fun, Call, lnot
 
 
-pub def PushButton_clickedCallback context:i64 scopeObject:i64 parentEnv:Arc[dataValue.Object] arguments:Array[dataValue.Value] -> dataValue.Value
-  locals = dataValue.childScope parentEnv
-  dataValue.undefined
+pub def PushButton_clickedCallback context:i64 scopeObject:i64 parentEnv:Arc[Object] arguments:Array[Value] -> Value
+  locals = childScope parentEnv
+  undefined
 
-pub def logArea_textChangedCallback context:i64 scopeObject:i64 parentEnv:Arc[dataValue.Object] arguments:Array[dataValue.Value] -> dataValue.Value
-  locals = dataValue.childScope parentEnv
-  _ = (dataValue.set (dataValue.lookup context scopeObject locals "logFlick") "contentY" (dataValue.call_method (dataValue.lookup context scopeObject locals "Math") "max" [(dataValue.num 0.0), (dataValue.sub (dataValue.get (dataValue.lookup context scopeObject locals "logFlick") "contentHeight") (dataValue.get (dataValue.lookup context scopeObject locals "logFlick") "height"))]))
-  dataValue.undefined
+pub def logArea_textChangedCallback context:i64 scopeObject:i64 parentEnv:Arc[Object] arguments:Array[Value] -> Value
+  locals = childScope parentEnv
+  set (lookup context scopeObject locals "logFlick") "contentY" (call_method (lookup context scopeObject locals "Math") "max" [(num 0.0), (sub (get (lookup context scopeObject locals "logFlick") "contentHeight") (get (lookup context scopeObject locals "logFlick") "height"))])
+  undefined
 
 pub def build_LogView buildRequest:ui_core.BuildReq -> i64
   ui.mount "LogView" buildRequest view1
 
 def view1 -> ui.Entry
-  ui.Widget "Item"
-    ui.id "lv"
-    ui.property "win" "var" (dataValue.undefined)
-    ui.property "autoScroll" "bool" (dataValue.bool false)
-    ui.flag "autoScroll" true
-    ui.Widget "ColumnLayout"
-      ui.live "fill" (fn (s:ui.Scope) -> ui.Value = ui.lookup s "parent") "anchors"
-      ui.value "margins" (dataValue.num 20.0) "anchors"
-      ui.num "spacing" 12.0
-      ui.Widget "RowLayout"
-        ui.Attached "Layout"
-          ui.flag "fillWidth" true
-        ui.num "spacing" 8.0
-        ui.Widget "ColumnLayout"
-          ui.Attached "Layout"
-            ui.flag "fillWidth" true
-          ui.num "spacing" 2.0
-          ui.Widget "GLabel"
-            ui.Attached "Layout"
-              ui.value "fillWidth" (dataValue.bool true)
-            ui.text "text" "Live Output"
-            ui.live "pixelSize" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "large") "font"
-            ui.live "weight" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Font") "DemiBold") "font"
-          ui.Widget "GLabel"
-            ui.Attached "Layout"
-              ui.value "fillWidth" (dataValue.bool true)
-            ui.live "wrapMode" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Text") "Wrap")
-            ui.live "elide" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Text") "ElideNone")
-            ui.live "pixelSize" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "small") "font"
-            ui.live "color" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "fgSecondary")
-            ui.live "text" fn (s:ui.Scope) -> ui.Value
-              mut _q_t2 = dataValue.undefined
-              if dataValue.truthy (dataValue.get (dataValue.get (dataValue.get (ui.lookup s "lv") "win") "runState") "active")
-                mut _q_t4 = (dataValue.get (dataValue.get (dataValue.get (ui.lookup s "lv") "win") "runState") "phase_detail")
-                if not (dataValue.truthy _q_t4)
-                  _q_t4 = (dataValue.get (dataValue.get (dataValue.get (ui.lookup s "lv") "win") "runState") "label")
-                mut _q_t3 = _q_t4
-                if not (dataValue.truthy _q_t3)
-                  _q_t3 = (dataValue.str "Running…")
-                _q_t2 = _q_t3
+  Item
+    @id lv
+    @property win: var = (undefined)
+    @property autoScroll: bool = (bool false)
+    autoScroll: true
+    ColumnLayout
+      anchors.fill: ui.lookup s "parent"
+      ui.value "margins" (num 20.0) "anchors"
+      spacing: 12.0
+      RowLayout
+        @attached Layout
+          fillWidth: true
+        spacing: 8.0
+        ColumnLayout
+          @attached Layout
+            fillWidth: true
+          spacing: 2.0
+          GLabel
+            @attached Layout
+              ui.value "fillWidth" (bool true)
+            text: "Live Output"
+            font.pixelSize: get (ui.lookup s "Theme") "large"
+            font.weight: get (ui.lookup s "Font") "DemiBold"
+          GLabel
+            @attached Layout
+              ui.value "fillWidth" (bool true)
+            wrapMode: get (ui.lookup s "Text") "Wrap"
+            elide: get (ui.lookup s "Text") "ElideNone"
+            font.pixelSize: get (ui.lookup s "Theme") "small"
+            color: get (ui.lookup s "Theme") "fgSecondary"
+            text:
+              mut value2 = undefined
+              if truthy (get (get (get (ui.lookup s "lv") "win") "runState") "active")
+                mut value4 = (get (get (get (ui.lookup s "lv") "win") "runState") "phase_detail")
+                if not (truthy value4)
+                  value4 = (get (get (get (ui.lookup s "lv") "win") "runState") "label")
+                value3 = orDefault value4 (str "Running…")
+                value2 = value3
               else
-                mut _q_t5 = dataValue.undefined
-                if dataValue.truthy (dataValue.get (dataValue.get (dataValue.get (ui.lookup s "lv") "win") "runState") "exit_status")
-                  _q_t5 = (dataValue.add (dataValue.str "Last status: ") (dataValue.get (dataValue.get (dataValue.get (ui.lookup s "lv") "win") "runState") "exit_status"))
-                else
-                  _q_t5 = (dataValue.str "No active run")
-                _q_t2 = _q_t5
-              _q_t2
-        ui.Widget "GCheck"
-          ui.text "text" "Auto-scroll"
-          ui.live "checked" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "lv") "autoScroll")
-          ui.action "toggled" (fn (s:ui.Scope) -> ui.Value = (dataValue.set (ui.lookup s "lv") "autoScroll" (ui.lookup s "checked")))
-        ui.Widget "PushButton"
-          ui.live "visible" fn (s:ui.Scope) -> ui.Value
-            (dataValue.seq (dataValue.get (dataValue.get (dataValue.get (ui.lookup s "lv") "win") "runState") "waiting_email") (dataValue.bool true))
-          ui.text "text" "Check Gmail Now"
-          ui.flag "primary" true
-          ui.action "clicked" (fn (s:ui.Scope) -> ui.Value = (dataValue.call_method (dataValue.get (ui.lookup s "lv") "win") "checkGmailNow" []))
-        ui.Widget "PushButton"
-          ui.text "text" "Copy Log"
-          ui.live "enabled" fn (s:ui.Scope) -> ui.Value
-            (dataValue.gt (dataValue.get (dataValue.get (dataValue.get (dataValue.get (ui.lookup s "lv") "win") "at") "logText") "length") (dataValue.num 0.0))
+                value5 = if truthy (get (get (get (ui.lookup s "lv") "win") "runState") "exit_status") then (add (str "Last status: ") (get (get (get (ui.lookup s "lv") "win") "runState") "exit_status")) else (str "No active run")
+                value2 = value5
+              value2
+        GCheck
+          text: "Auto-scroll"
+          checked: get (ui.lookup s "lv") "autoScroll"
+          ui.action "toggled" (fn (s:ui.Scope) -> ui.Value = (set (ui.lookup s "lv") "autoScroll" (ui.lookup s "checked")))
+        PushButton
+          visible:
+            (seq (get (get (get (ui.lookup s "lv") "win") "runState") "waiting_email") (bool true))
+          text: "Check Gmail Now"
+          primary: true
+          ui.action "clicked" (fn (s:ui.Scope) -> ui.Value = (call_method (get (ui.lookup s "lv") "win") "checkGmailNow" []))
+        PushButton
+          text: "Copy Log"
+          enabled:
+            (gt (get (get (get (get (ui.lookup s "lv") "win") "at") "logText") "length") (num 0.0))
           ui.on "clicked" fn (context:i64, scopeObject:i64, arguments:Array[ui.Value]) -> ui.Value
-            locals = dataValue.rootScope
-            _ = (dataValue.call_method (dataValue.get (dataValue.get (dataValue.lookup context scopeObject locals "lv") "win") "at") "copyText" [(dataValue.get (dataValue.get (dataValue.get (dataValue.lookup context scopeObject locals "lv") "win") "at") "logText")])
-            _ = (dataValue.call_method (dataValue.get (dataValue.get (dataValue.lookup context scopeObject locals "lv") "win") "toast") "show" [(dataValue.str "Copied log to clipboard")])
-            dataValue.undefined
-        ui.Widget "PushButton"
-          ui.text "text" "Clear"
-          ui.live "enabled" fn (s:ui.Scope) -> ui.Value
-            (dataValue.gt (dataValue.get (dataValue.get (dataValue.get (dataValue.get (ui.lookup s "lv") "win") "at") "logText") "length") (dataValue.num 0.0))
+            locals = rootScope
+            call_method (get (get (lookup context scopeObject locals "lv") "win") "at") "copyText" [(get (get (get (lookup context scopeObject locals "lv") "win") "at") "logText")]
+            call_method (get (get (lookup context scopeObject locals "lv") "win") "toast") "show" [(str "Copied log to clipboard")]
+            undefined
+        PushButton
+          text: "Clear"
+          enabled:
+            (gt (get (get (get (get (ui.lookup s "lv") "win") "at") "logText") "length") (num 0.0))
           ui.on "clicked" fn (context:i64, scopeObject:i64, arguments:Array[ui.Value]) -> ui.Value
-            locals = dataValue.rootScope
-            _q_t6 = dataValue.new_obj
-            _ = (dataValue.call_method (dataValue.get (dataValue.lookup context scopeObject locals "lv") "win") "api" [(dataValue.str "clear_log"), (dataValue.object _q_t6), (dataValue.fun "" (fn (invocation:dataValue.Call) -> dataValue.Value = PushButton_clickedCallback context scopeObject locals invocation.args))])
-            dataValue.undefined
-        ui.Widget "PushButton"
-          ui.live "visible" fn (s:ui.Scope) -> ui.Value
-            (dataValue.seq (dataValue.get (dataValue.get (dataValue.get (ui.lookup s "lv") "win") "runState") "active") (dataValue.bool true))
-          ui.text "text" "Stop"
-          ui.flag "destructive" true
-          ui.action "clicked" (fn (s:ui.Scope) -> ui.Value = (dataValue.call_method (dataValue.get (ui.lookup s "lv") "win") "stopRun" []))
-        ui.Widget "PushButton"
-          ui.live "visible" fn (s:ui.Scope) -> ui.Value
-            (dataValue.lnot (dataValue.get (dataValue.get (dataValue.get (ui.lookup s "lv") "win") "runState") "active"))
-          ui.live "text" (fn (s:ui.Scope) -> ui.Value = dataValue.get (dataValue.get (ui.lookup s "lv") "win") "startLabel")
-          ui.flag "primary" true
+            locals = rootScope
+            value6 = new_obj
+            call_method (get (lookup context scopeObject locals "lv") "win") "api" [(str "clear_log"), (object value6), (fun "" (fn (invocation:Call) -> Value = PushButton_clickedCallback context scopeObject locals invocation.args))]
+            undefined
+        PushButton
+          visible:
+            (seq (get (get (get (ui.lookup s "lv") "win") "runState") "active") (bool true))
+          text: "Stop"
+          destructive: true
+          ui.action "clicked" (fn (s:ui.Scope) -> ui.Value = (call_method (get (ui.lookup s "lv") "win") "stopRun" []))
+        PushButton
+          visible:
+            (lnot (get (get (get (ui.lookup s "lv") "win") "runState") "active"))
+          text: get (get (ui.lookup s "lv") "win") "startLabel"
+          primary: true
           ui.on "clicked" fn (context:i64, scopeObject:i64, arguments:Array[ui.Value]) -> ui.Value
-            locals = dataValue.rootScope
-            _q_t7 = dataValue.new_obj
-            _ = (dataValue.call_method (dataValue.get (dataValue.lookup context scopeObject locals "lv") "win") "startTakeout" [(dataValue.object _q_t7)])
-            dataValue.undefined
-      ui.Widget "Rectangle"
-        ui.Attached "Layout"
-          ui.flag "fillWidth" true
-        ui.Attached "Layout"
-          ui.flag "fillHeight" true
-        ui.live "radius" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "glassRadius")
-        ui.live "color" fn (s:ui.Scope) -> ui.Value
-          mut _q_t10 = dataValue.undefined
-          if dataValue.truthy (dataValue.get (ui.lookup s "Theme") "dark")
-            _q_t10 = (dataValue.str "#151517")
-          else
-            _q_t10 = (dataValue.str "#f5f5f7")
-          _q_t10
-        ui.live "color" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "separator") "border"
-        ui.Widget "Flickable"
-          ui.id "logFlick"
-          ui.live "fill" (fn (s:ui.Scope) -> ui.Value = ui.lookup s "parent") "anchors"
-          ui.value "margins" (dataValue.num 12.0) "anchors"
-          ui.live "contentWidth" (fn (s:ui.Scope) -> ui.Value = ui.lookup s "width")
-          ui.live "contentHeight" fn (s:ui.Scope) -> ui.Value
-            (dataValue.add (dataValue.get (ui.lookup s "logArea") "implicitHeight") (dataValue.num 16.0))
-          ui.flag "clip" true
-          ui.Attached "ScrollBar"
+            locals = rootScope
+            value7 = new_obj
+            call_method (get (lookup context scopeObject locals "lv") "win") "startTakeout" [(object value7)]
+            undefined
+      Rectangle
+        @attached Layout
+          fillWidth: true
+        @attached Layout
+          fillHeight: true
+        radius: get (ui.lookup s "Theme") "glassRadius"
+        color:
+          value10 = if truthy (get (ui.lookup s "Theme") "dark") then (str "#151517") else (str "#f5f5f7")
+          value10
+        border.color: get (ui.lookup s "Theme") "separator"
+        Flickable
+          @id logFlick
+          anchors.fill: ui.lookup s "parent"
+          ui.value "margins" (num 12.0) "anchors"
+          contentWidth: ui.lookup s "width"
+          contentHeight:
+            (add (get (ui.lookup s "logArea") "implicitHeight") (num 16.0))
+          clip: true
+          @attached ScrollBar
             ui.reference "vertical" 14
           ui.leaf "GScrollBar"
-          ui.Widget "KineticWheel"
-            ui.live "flickable" (fn (s:ui.Scope) -> ui.Value = ui.lookup s "logFlick")
-          ui.Widget "TextEdit"
-            ui.id "logArea"
-            ui.explicit "width"
-            ui.live "width" fn (s:ui.Scope) -> ui.Value
-              (dataValue.sub (dataValue.get (ui.lookup s "logFlick") "width") (dataValue.num 10.0))
-            ui.flag "readOnly" true
-            ui.flag "selectByMouse" true
-            ui.live "wrapMode" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "TextEdit") "WrapAnywhere")
-            ui.live "renderType" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Text") "NativeRendering")
-            ui.live "family" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "mono") "font"
-            ui.live "pixelSize" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "small") "font"
-            ui.live "color" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "fg")
-            ui.live "selectionColor" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "accent")
-            ui.live "selectedTextColor" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "accentText")
-            ui.live "text" fn (s:ui.Scope) -> ui.Value
-              mut _q_t12 = (dataValue.get (dataValue.get (dataValue.get (ui.lookup s "lv") "win") "at") "logText")
-              if not (dataValue.truthy _q_t12)
-                _q_t12 = (dataValue.str "Ready. Click \"Start Takeout Run\" to begin watching Gmail and downloading your Google Takeout archives.")
-              _q_t12
+          KineticWheel
+            flickable: ui.lookup s "logFlick"
+          TextEdit
+            @id logArea
+            width:
+              (sub (get (ui.lookup s "logFlick") "width") (num 10.0))
+            readOnly: true
+            selectByMouse: true
+            wrapMode: get (ui.lookup s "TextEdit") "WrapAnywhere"
+            renderType: get (ui.lookup s "Text") "NativeRendering"
+            font.family: get (ui.lookup s "Theme") "mono"
+            font.pixelSize: get (ui.lookup s "Theme") "small"
+            color: get (ui.lookup s "Theme") "fg"
+            selectionColor: get (ui.lookup s "Theme") "accent"
+            selectedTextColor: get (ui.lookup s "Theme") "accentText"
+            text:
+              value12 = orDefault (get (get (get (ui.lookup s "lv") "win") "at") "logText") (str "Ready. Click \"Start Takeout Run\" to begin watching Gmail and downloading your Google Takeout archives.")
+              value12
             ui.on "textChanged" fn (context:i64, scopeObject:i64, arguments:Array[ui.Value]) -> ui.Value
-              locals = dataValue.rootScope
-              if dataValue.truthy (dataValue.get (dataValue.lookup context scopeObject locals "lv") "autoScroll")
-                _ = (dataValue.call_method (dataValue.lookup context scopeObject locals "Qt") "callLater" [(dataValue.fun "" (fn (invocation:dataValue.Call) -> dataValue.Value = logArea_textChangedCallback context scopeObject locals invocation.args))])
-              dataValue.undefined
+              locals = rootScope
+              if truthy (get (lookup context scopeObject locals "lv") "autoScroll")
+                call_method (lookup context scopeObject locals "Qt") "callLater" [(fun "" (fn (invocation:Call) -> Value = logArea_textChangedCallback context scopeObject locals invocation.args))]
+              undefined
 
 pub def register -> ()
   ui_items.init

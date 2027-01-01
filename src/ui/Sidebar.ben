@@ -1,413 +1,323 @@
+from ui_values import orDefault
 import ui_component as ui
 import ui_core
 import ui_items
-import ui_values as dataValue
+from ui_values import str, bool, num, color, truthy, get, undefined, call_method
+from ui_values import sub, gt, add, rootScope, invoke, lookup, sne, mul
+from ui_values import seq, lnot
 
 
-pub def buildSidebar__NavRow_NavRow buildRequest:ui_core.BuildReq -> i64
+pub def buildSidebarNavRow_NavRow buildRequest:ui_core.BuildReq -> i64
   ui.mount "" buildRequest view1
 
 def view1 -> ui.Entry
-  ui.Widget "Item"
-    ui.id "r"
-    ui.property "label" "string" (dataValue.str "")
-    ui.property "icon" "string" (dataValue.str "")
-    ui.property "selected" "bool" (dataValue.bool false)
-    ui.property "count" "int" (dataValue.num 0.0)
-    ui.property "alert" "bool" (dataValue.bool false)
-    ui.property "dotColor" "color" (dataValue.color 0)
-    ui.property "tip" "string" (dataValue.str "")
+  Item
+    @id r
+    @property label: string = (str "")
+    @property icon: string = (str "")
+    @property selected: bool = (bool false)
+    @property count: int = (num 0.0)
+    @property alert: bool = (bool false)
+    @property dotColor: color = (color 0)
+    @property tip: string = (str "")
     ui.signal "clicked" []
-    ui.text "label" ""
-    ui.text "icon" ""
-    ui.flag "selected" false
-    ui.num "count" 0.0
-    ui.flag "alert" false
-    ui.text "dotColor" "transparent"
-    ui.text "tip" ""
-    ui.explicit "width"
-    ui.live "width" fn (s:ui.Scope) -> ui.Value
-      mut _q_t0 = dataValue.undefined
-      if dataValue.truthy (ui.lookup s "parent")
-        _q_t0 = (dataValue.get (ui.lookup s "parent") "width")
-      else
-        _q_t0 = (dataValue.num 220.0)
-      _q_t0
-    ui.explicit "height"
-    ui.live "height" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "sidebarRow")
-    ui.Widget "Rectangle"
-      ui.live "fill" (fn (s:ui.Scope) -> ui.Value = ui.lookup s "parent") "anchors"
-      ui.value "leftMargin" (dataValue.num 8.0) "anchors"
-      ui.value "rightMargin" (dataValue.num 8.0) "anchors"
-      ui.live "radius" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "radius")
-      ui.live "color" fn (s:ui.Scope) -> ui.Value
-        mut _q_t1 = dataValue.undefined
-        if dataValue.truthy (dataValue.get (ui.lookup s "r") "selected")
-          _q_t1 = (dataValue.get (ui.lookup s "Theme") "accent")
+    label: ""
+    icon: ""
+    selected: false
+    count: 0.0
+    alert: false
+    dotColor: "transparent"
+    tip: ""
+    width:
+      value0 = if truthy (ui.lookup s "parent") then (get (ui.lookup s "parent") "width") else (num 220.0)
+      value0
+    height: get (ui.lookup s "Theme") "sidebarRow"
+    Rectangle
+      anchors.fill: ui.lookup s "parent"
+      ui.value "leftMargin" (num 8.0) "anchors"
+      ui.value "rightMargin" (num 8.0) "anchors"
+      radius: get (ui.lookup s "Theme") "radius"
+      color:
+        mut value1 = undefined
+        if truthy (get (ui.lookup s "r") "selected")
+          value1 = (get (ui.lookup s "Theme") "accent")
         else
-          mut _q_t2 = dataValue.undefined
-          if dataValue.truthy (dataValue.get (ui.lookup s "ma") "containsMouse")
-            _q_t2 = (dataValue.get (ui.lookup s "Theme") "hover")
+          value2 = if truthy (get (ui.lookup s "ma") "containsMouse") then (get (ui.lookup s "Theme") "hover") else (str "transparent")
+          value1 = value2
+        value1
+    Row
+      anchors.left: get (ui.lookup s "parent") "left"
+      ui.value "leftMargin" (num 16.0) "anchors"
+      anchors.right: get (ui.lookup s "badgeRow") "left"
+      ui.value "rightMargin" (num 6.0) "anchors"
+      anchors.verticalCenter: get (ui.lookup s "parent") "verticalCenter"
+      spacing: 8.0
+      GIcon
+        name: get (ui.lookup s "r") "icon"
+        size: 16.0
+        anchors.verticalCenter: get (ui.lookup s "parent") "verticalCenter"
+        tint:
+          value3 = if truthy (get (ui.lookup s "r") "selected") then (get (ui.lookup s "Theme") "accentText") else (get (ui.lookup s "Theme") "fgSecondary")
+          value3
+      GLabel
+        text: get (ui.lookup s "r") "label"
+        color:
+          value4 = if truthy (get (ui.lookup s "r") "selected") then (get (ui.lookup s "Theme") "accentText") else (get (ui.lookup s "Theme") "fg")
+          value4
+        elide: get (ui.lookup s "Text") "ElideRight"
+        width:
+          (call_method (ui.lookup s "Math") "max" [(num 20.0), (sub (get (ui.lookup s "parent") "width") (num 24.0))])
+    Row
+      @id badgeRow
+      anchors.right: get (ui.lookup s "parent") "right"
+      ui.value "rightMargin" (num 14.0) "anchors"
+      anchors.verticalCenter: get (ui.lookup s "parent") "verticalCenter"
+      spacing: 6.0
+      Rectangle
+        visible:
+          (gt (get (get (ui.lookup s "r") "dotColor") "a") (num 0.0))
+        width: 7.0
+        height: 7.0
+        radius: 3.5
+        anchors.verticalCenter: get (ui.lookup s "parent") "verticalCenter"
+        color:
+          value5 = if truthy (get (ui.lookup s "r") "selected") then (get (ui.lookup s "Theme") "accentText") else (get (ui.lookup s "r") "dotColor")
+          value5
+      Rectangle
+        visible: gt (get (ui.lookup s "r") "count") (num 0.0)
+        height: 17.0
+        width:
+          (call_method (ui.lookup s "Math") "max" [(num 17.0), (add (get (ui.lookup s "n") "implicitWidth") (num 10.0))])
+        radius: 8.5
+        anchors.verticalCenter: get (ui.lookup s "parent") "verticalCenter"
+        color:
+          mut value6 = undefined
+          if truthy (get (ui.lookup s "r") "selected")
+            value6 = (call_method (ui.lookup s "Qt") "rgba" [(num 1.0), (num 1.0), (num 1.0), (num 0.25)])
           else
-            _q_t2 = (dataValue.str "transparent")
-          _q_t1 = _q_t2
-        _q_t1
-    ui.Widget "Row"
-      ui.live "left" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "parent") "left") "anchors"
-      ui.value "leftMargin" (dataValue.num 16.0) "anchors"
-      ui.live "right" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "badgeRow") "left") "anchors"
-      ui.value "rightMargin" (dataValue.num 6.0) "anchors"
-      ui.live "verticalCenter" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "parent") "verticalCenter") "anchors"
-      ui.num "spacing" 8.0
-      ui.Widget "GIcon"
-        ui.live "name" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "r") "icon")
-        ui.num "size" 16.0
-        ui.live "verticalCenter" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "parent") "verticalCenter") "anchors"
-        ui.live "tint" fn (s:ui.Scope) -> ui.Value
-          mut _q_t3 = dataValue.undefined
-          if dataValue.truthy (dataValue.get (ui.lookup s "r") "selected")
-            _q_t3 = (dataValue.get (ui.lookup s "Theme") "accentText")
-          else
-            _q_t3 = (dataValue.get (ui.lookup s "Theme") "fgSecondary")
-          _q_t3
-      ui.Widget "GLabel"
-        ui.live "text" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "r") "label")
-        ui.live "color" fn (s:ui.Scope) -> ui.Value
-          mut _q_t4 = dataValue.undefined
-          if dataValue.truthy (dataValue.get (ui.lookup s "r") "selected")
-            _q_t4 = (dataValue.get (ui.lookup s "Theme") "accentText")
-          else
-            _q_t4 = (dataValue.get (ui.lookup s "Theme") "fg")
-          _q_t4
-        ui.live "elide" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Text") "ElideRight")
-        ui.explicit "width"
-        ui.live "width" fn (s:ui.Scope) -> ui.Value
-          (dataValue.call_method (ui.lookup s "Math") "max" [(dataValue.num 20.0), (dataValue.sub (dataValue.get (ui.lookup s "parent") "width") (dataValue.num 24.0))])
-    ui.Widget "Row"
-      ui.id "badgeRow"
-      ui.live "right" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "parent") "right") "anchors"
-      ui.value "rightMargin" (dataValue.num 14.0) "anchors"
-      ui.live "verticalCenter" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "parent") "verticalCenter") "anchors"
-      ui.num "spacing" 6.0
-      ui.Widget "Rectangle"
-        ui.live "visible" fn (s:ui.Scope) -> ui.Value
-          (dataValue.gt (dataValue.get (dataValue.get (ui.lookup s "r") "dotColor") "a") (dataValue.num 0.0))
-        ui.explicit "width"
-        ui.num "width" 7.0
-        ui.explicit "height"
-        ui.num "height" 7.0
-        ui.num "radius" 3.5
-        ui.live "verticalCenter" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "parent") "verticalCenter") "anchors"
-        ui.live "color" fn (s:ui.Scope) -> ui.Value
-          mut _q_t5 = dataValue.undefined
-          if dataValue.truthy (dataValue.get (ui.lookup s "r") "selected")
-            _q_t5 = (dataValue.get (ui.lookup s "Theme") "accentText")
-          else
-            _q_t5 = (dataValue.get (ui.lookup s "r") "dotColor")
-          _q_t5
-      ui.Widget "Rectangle"
-        ui.live "visible" (fn (s:ui.Scope) -> ui.Value = dataValue.gt (dataValue.get (ui.lookup s "r") "count") (dataValue.num 0.0))
-        ui.explicit "height"
-        ui.num "height" 17.0
-        ui.explicit "width"
-        ui.live "width" fn (s:ui.Scope) -> ui.Value
-          (dataValue.call_method (ui.lookup s "Math") "max" [(dataValue.num 17.0), (dataValue.add (dataValue.get (ui.lookup s "n") "implicitWidth") (dataValue.num 10.0))])
-        ui.num "radius" 8.5
-        ui.live "verticalCenter" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "parent") "verticalCenter") "anchors"
-        ui.live "color" fn (s:ui.Scope) -> ui.Value
-          mut _q_t6 = dataValue.undefined
-          if dataValue.truthy (dataValue.get (ui.lookup s "r") "selected")
-            _q_t6 = (dataValue.call_method (ui.lookup s "Qt") "rgba" [(dataValue.num 1.0), (dataValue.num 1.0), (dataValue.num 1.0), (dataValue.num 0.25)])
-          else
-            mut _q_t7 = dataValue.undefined
-            if dataValue.truthy (dataValue.get (ui.lookup s "r") "alert")
-              _q_t7 = (dataValue.get (ui.lookup s "Theme") "danger")
-            else
-              _q_t7 = (dataValue.get (ui.lookup s "Theme") "field")
-            _q_t6 = _q_t7
-          _q_t6
-        ui.Widget "GLabel"
-          ui.id "n"
-          ui.live "centerIn" (fn (s:ui.Scope) -> ui.Value = ui.lookup s "parent") "anchors"
+            value7 = if truthy (get (ui.lookup s "r") "alert") then (get (ui.lookup s "Theme") "danger") else (get (ui.lookup s "Theme") "field")
+            value6 = value7
+          value6
+        GLabel
+          @id n
+          anchors.centerIn: ui.lookup s "parent"
           ui.bind "text" fn (context:i64, scopeObject:i64) -> ui.Value
-            locals = dataValue.rootScope
-            (dataValue.invoke context scopeObject locals "String" [(dataValue.get (dataValue.lookup context scopeObject locals "r") "count")])
-          ui.live "pixelSize" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "caption") "font"
-          ui.value "bold" (dataValue.bool true) "font"
-          ui.live "color" fn (s:ui.Scope) -> ui.Value
-            mut _q_t8 = (dataValue.get (ui.lookup s "r") "alert")
-            if not (dataValue.truthy _q_t8)
-              _q_t8 = (dataValue.get (ui.lookup s "r") "selected")
-            mut _q_t9 = dataValue.undefined
-            if dataValue.truthy _q_t8
-              _q_t9 = (dataValue.str "white")
-            else
-              _q_t9 = (dataValue.get (ui.lookup s "Theme") "fgSecondary")
-            _q_t9
-    ui.Widget "MouseArea"
-      ui.id "ma"
-      ui.live "fill" (fn (s:ui.Scope) -> ui.Value = ui.lookup s "parent") "anchors"
-      ui.flag "hoverEnabled" true
-      ui.live "cursorShape" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Qt") "PointingHandCursor")
-      ui.action "clicked" (fn (s:ui.Scope) -> ui.Value = (dataValue.call_method (ui.lookup s "r") "clicked" []))
-    ui.Widget "GTip"
-      ui.live "visible" fn (s:ui.Scope) -> ui.Value
-        mut _q_t10 = (dataValue.get (ui.lookup s "ma") "containsMouse")
-        if dataValue.truthy _q_t10
-          _q_t10 = (dataValue.sne (dataValue.get (ui.lookup s "r") "tip") (dataValue.str ""))
-        _q_t10
-      ui.live "text" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "r") "tip")
+            locals = rootScope
+            (invoke context scopeObject locals "String" [(get (lookup context scopeObject locals "r") "count")])
+          font.pixelSize: get (ui.lookup s "Theme") "caption"
+          ui.value "bold" (bool true) "font"
+          color:
+            mut value8 = (get (ui.lookup s "r") "alert")
+            if not (truthy value8)
+              value8 = (get (ui.lookup s "r") "selected")
+            value9 = if truthy value8 then (str "white") else (get (ui.lookup s "Theme") "fgSecondary")
+            value9
+    MouseArea
+      @id ma
+      anchors.fill: ui.lookup s "parent"
+      hoverEnabled: true
+      cursorShape: get (ui.lookup s "Qt") "PointingHandCursor"
+      ui.action "clicked" (fn (s:ui.Scope) -> ui.Value = (call_method (ui.lookup s "r") "clicked" []))
+    GTip
+      visible:
+        mut value10 = (get (ui.lookup s "ma") "containsMouse")
+        if truthy value10
+          value10 = (sne (get (ui.lookup s "r") "tip") (str ""))
+        value10
+      text: get (ui.lookup s "r") "tip"
 
-pub def buildSidebar__SectionHeader_SectionHeader buildRequest:ui_core.BuildReq -> i64
+pub def buildSidebarSectionHeader_SectionHeader buildRequest:ui_core.BuildReq -> i64
   ui.mount "" buildRequest view2
 
 def view2 -> ui.Entry
-  ui.Widget "Item"
-    ui.property "label" "string" (dataValue.str "")
-    ui.text "label" ""
-    ui.explicit "width"
-    ui.live "width" fn (s:ui.Scope) -> ui.Value
-      mut _q_t11 = dataValue.undefined
-      if dataValue.truthy (ui.lookup s "parent")
-        _q_t11 = (dataValue.get (ui.lookup s "parent") "width")
-      else
-        _q_t11 = (dataValue.num 220.0)
-      _q_t11
-    ui.explicit "height"
-    ui.live "height" fn (s:ui.Scope) -> ui.Value
-      (dataValue.call_method (ui.lookup s "Math") "round" [(dataValue.mul (dataValue.num 30.0) (dataValue.get (ui.lookup s "Theme") "pt"))])
-    ui.Widget "GLabel"
-      ui.live "left" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "parent") "left") "anchors"
-      ui.value "leftMargin" (dataValue.num 16.0) "anchors"
-      ui.live "bottom" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "parent") "bottom") "anchors"
-      ui.value "bottomMargin" (dataValue.num 4.0) "anchors"
-      ui.live "text" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "parent") "label")
-      ui.live "pixelSize" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "small") "font"
-      ui.live "weight" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Font") "DemiBold") "font"
-      ui.live "color" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "fgSecondary")
+  Item
+    @property label: string = (str "")
+    label: ""
+    width:
+      value11 = if truthy (ui.lookup s "parent") then (get (ui.lookup s "parent") "width") else (num 220.0)
+      value11
+    height:
+      (call_method (ui.lookup s "Math") "round" [(mul (num 30.0) (get (ui.lookup s "Theme") "pt"))])
+    GLabel
+      anchors.left: get (ui.lookup s "parent") "left"
+      ui.value "leftMargin" (num 16.0) "anchors"
+      anchors.bottom: get (ui.lookup s "parent") "bottom"
+      ui.value "bottomMargin" (num 4.0) "anchors"
+      text: get (ui.lookup s "parent") "label"
+      font.pixelSize: get (ui.lookup s "Theme") "small"
+      font.weight: get (ui.lookup s "Font") "DemiBold"
+      color: get (ui.lookup s "Theme") "fgSecondary"
 
 pub def build_Sidebar buildRequest:ui_core.BuildReq -> i64
   ui.mount "Sidebar" buildRequest view3
 
 def view3 -> ui.Entry
-  ui.Widget "Rectangle"
-    ui.id "sb"
-    ui.component "NavRow" "Sidebar__NavRow" buildSidebar__NavRow_NavRow
-    ui.component "SectionHeader" "Sidebar__SectionHeader" buildSidebar__SectionHeader_SectionHeader
-    ui.property "win" "var" (dataValue.undefined)
-    ui.live "color" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "sidebar")
-    ui.Widget "Flickable"
-      ui.id "sideFlick"
-      ui.live "fill" (fn (s:ui.Scope) -> ui.Value = ui.lookup s "parent") "anchors"
-      ui.value "topMargin" (dataValue.num 6.0) "anchors"
-      ui.live "contentHeight" fn (s:ui.Scope) -> ui.Value
-        (dataValue.add (dataValue.get (ui.lookup s "col") "implicitHeight") (dataValue.num 20.0))
-      ui.flag "clip" true
-      ui.Attached "ScrollBar"
+  Rectangle
+    @id sb
+    ui.component "NavRow" "Sidebar.NavRow" buildSidebarNavRow_NavRow
+    ui.component "SectionHeader" "Sidebar.SectionHeader" buildSidebarSectionHeader_SectionHeader
+    @property win: var = (undefined)
+    color: get (ui.lookup s "Theme") "sidebar"
+    Flickable
+      @id sideFlick
+      anchors.fill: ui.lookup s "parent"
+      ui.value "topMargin" (num 6.0) "anchors"
+      contentHeight:
+        (add (get (ui.lookup s "col") "implicitHeight") (num 20.0))
+      clip: true
+      @attached ScrollBar
         ui.reference "vertical" 2
       ui.leaf "GScrollBar"
-      ui.Widget "KineticWheel"
-        ui.live "flickable" (fn (s:ui.Scope) -> ui.Value = ui.lookup s "sideFlick")
-        ui.live "notch" fn (s:ui.Scope) -> ui.Value
-          (dataValue.mul (dataValue.get (ui.lookup s "Theme") "sidebarRow") (dataValue.num 2.0))
-      ui.Widget "Column"
-        ui.id "col"
-        ui.explicit "width"
-        ui.live "width" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "parent") "width")
-        ui.Widget "Sidebar__SectionHeader"
-          ui.text "label" "Autotakeout"
-        ui.Widget "Sidebar__NavRow"
-          ui.text "label" "Overview"
-          ui.text "icon" "view-dashboard|go-home|computer"
-          ui.live "selected" fn (s:ui.Scope) -> ui.Value
-            (dataValue.seq (dataValue.get (dataValue.get (ui.lookup s "sb") "win") "page") (dataValue.str "overview"))
-          ui.live "dotColor" fn (s:ui.Scope) -> ui.Value
-            mut _q_t13 = dataValue.undefined
-            if dataValue.truthy (dataValue.get (dataValue.get (dataValue.get (ui.lookup s "sb") "win") "runState") "active")
-              _q_t13 = (dataValue.get (ui.lookup s "Theme") "accent")
+      KineticWheel
+        flickable: ui.lookup s "sideFlick"
+        notch:
+          (mul (get (ui.lookup s "Theme") "sidebarRow") (num 2.0))
+      Column
+        @id col
+        width: get (ui.lookup s "parent") "width"
+        Sidebar.SectionHeader
+          label: "Autotakeout"
+        Sidebar.NavRow
+          label: "Overview"
+          icon: "view-dashboard|go-home|computer"
+          selected:
+            (seq (get (get (ui.lookup s "sb") "win") "page") (str "overview"))
+          dotColor:
+            mut value13 = undefined
+            if truthy (get (get (get (ui.lookup s "sb") "win") "runState") "active")
+              value13 = (get (ui.lookup s "Theme") "accent")
             else
-              mut _q_t14 = dataValue.undefined
-              if dataValue.truthy (dataValue.get (dataValue.get (dataValue.get (ui.lookup s "sb") "win") "reminder") "due")
-                _q_t14 = (dataValue.get (ui.lookup s "Theme") "warn")
+              mut value14 = undefined
+              if truthy (get (get (get (ui.lookup s "sb") "win") "reminder") "due")
+                value14 = (get (ui.lookup s "Theme") "warn")
               else
-                mut _q_t15 = dataValue.undefined
-                if dataValue.truthy (dataValue.seq (dataValue.get (dataValue.get (dataValue.get (ui.lookup s "sb") "win") "runState") "exit_status") (dataValue.str "error"))
-                  _q_t15 = (dataValue.get (ui.lookup s "Theme") "danger")
-                else
-                  _q_t15 = (dataValue.str "transparent")
-                _q_t14 = _q_t15
-              _q_t13 = _q_t14
-            _q_t13
-          ui.text "tip" "Takeout pipeline status, readiness, and quick actions (Ctrl+1)"
-          ui.action "clicked" (fn (s:ui.Scope) -> ui.Value = (dataValue.call_method (dataValue.get (ui.lookup s "sb") "win") "go" [(dataValue.str "overview")]))
-        ui.Widget "Sidebar__NavRow"
-          ui.text "label" "Live Output"
-          ui.live "icon" fn (s:ui.Scope) -> ui.Value
-            (dataValue.call_method (ui.lookup s "Theme") "glyph" [(dataValue.str "document-open-recent|view-history|appointment-soon")])
-          ui.live "selected" fn (s:ui.Scope) -> ui.Value
-            (dataValue.seq (dataValue.get (dataValue.get (ui.lookup s "sb") "win") "page") (dataValue.str "log"))
-          ui.live "dotColor" fn (s:ui.Scope) -> ui.Value
-            mut _q_t16 = dataValue.undefined
-            if dataValue.truthy (dataValue.get (dataValue.get (dataValue.get (ui.lookup s "sb") "win") "runState") "active")
-              _q_t16 = (dataValue.get (ui.lookup s "Theme") "good")
+                value15 = if truthy (seq (get (get (get (ui.lookup s "sb") "win") "runState") "exit_status") (str "error")) then (get (ui.lookup s "Theme") "danger") else (str "transparent")
+                value14 = value15
+              value13 = value14
+            value13
+          tip: "Takeout pipeline status, readiness, and quick actions (Ctrl+1)"
+          ui.action "clicked" (fn (s:ui.Scope) -> ui.Value = (call_method (get (ui.lookup s "sb") "win") "go" [(str "overview")]))
+        Sidebar.NavRow
+          label: "Live Output"
+          icon:
+            (call_method (ui.lookup s "Theme") "glyph" [(str "document-open-recent|view-history|appointment-soon")])
+          selected:
+            (seq (get (get (ui.lookup s "sb") "win") "page") (str "log"))
+          dotColor:
+            value16 = if truthy (get (get (get (ui.lookup s "sb") "win") "runState") "active") then (get (ui.lookup s "Theme") "good") else (str "transparent")
+            value16
+          tip: "Live log stream from autotakeout.py (Ctrl+2)"
+          ui.action "clicked" (fn (s:ui.Scope) -> ui.Value = (call_method (get (ui.lookup s "sb") "win") "go" [(str "log")]))
+        Sidebar.NavRow
+          label: "Snapshots"
+          icon: "drive-harddisk|folder-cloud|view-history"
+          selected:
+            (seq (get (get (ui.lookup s "sb") "win") "page") (str "snapshots"))
+          count:
+            (get (get (get (ui.lookup s "sb") "win") "snapshots") "length")
+          tip: "Browse, mount, verify, and prune restic snapshots (Ctrl+3)"
+          ui.action "clicked" (fn (s:ui.Scope) -> ui.Value = (call_method (get (ui.lookup s "sb") "win") "go" [(str "snapshots")]))
+        Sidebar.NavRow
+          label: "Monthly Reminder"
+          icon: "clock|appointment-soon|preferences-system-time"
+          selected:
+            (seq (get (get (ui.lookup s "sb") "win") "page") (str "reminder"))
+          dotColor:
+            mut value17 = undefined
+            if truthy (get (get (get (ui.lookup s "sb") "win") "reminder") "due")
+              value17 = (get (ui.lookup s "Theme") "warn")
             else
-              _q_t16 = (dataValue.str "transparent")
-            _q_t16
-          ui.text "tip" "Live log stream from autotakeout.py (Ctrl+2)"
-          ui.action "clicked" (fn (s:ui.Scope) -> ui.Value = (dataValue.call_method (dataValue.get (ui.lookup s "sb") "win") "go" [(dataValue.str "log")]))
-        ui.Widget "Sidebar__NavRow"
-          ui.text "label" "Snapshots"
-          ui.text "icon" "drive-harddisk|folder-cloud|view-history"
-          ui.live "selected" fn (s:ui.Scope) -> ui.Value
-            (dataValue.seq (dataValue.get (dataValue.get (ui.lookup s "sb") "win") "page") (dataValue.str "snapshots"))
-          ui.live "count" fn (s:ui.Scope) -> ui.Value
-            (dataValue.get (dataValue.get (dataValue.get (ui.lookup s "sb") "win") "snapshots") "length")
-          ui.text "tip" "Browse, mount, verify, and prune restic snapshots (Ctrl+3)"
-          ui.action "clicked" (fn (s:ui.Scope) -> ui.Value = (dataValue.call_method (dataValue.get (ui.lookup s "sb") "win") "go" [(dataValue.str "snapshots")]))
-        ui.Widget "Sidebar__NavRow"
-          ui.text "label" "Monthly Reminder"
-          ui.text "icon" "clock|appointment-soon|preferences-system-time"
-          ui.live "selected" fn (s:ui.Scope) -> ui.Value
-            (dataValue.seq (dataValue.get (dataValue.get (ui.lookup s "sb") "win") "page") (dataValue.str "reminder"))
-          ui.live "dotColor" fn (s:ui.Scope) -> ui.Value
-            mut _q_t17 = dataValue.undefined
-            if dataValue.truthy (dataValue.get (dataValue.get (dataValue.get (ui.lookup s "sb") "win") "reminder") "due")
-              _q_t17 = (dataValue.get (ui.lookup s "Theme") "warn")
-            else
-              mut _q_t18 = dataValue.undefined
-              if dataValue.truthy (dataValue.get (dataValue.get (dataValue.get (ui.lookup s "sb") "win") "reminder") "enabled")
-                _q_t18 = (dataValue.get (ui.lookup s "Theme") "good")
-              else
-                _q_t18 = (dataValue.get (ui.lookup s "Theme") "fgTertiary")
-              _q_t17 = _q_t18
-            _q_t17
-          ui.text "tip" "Configure monthly backup reminders via systemd --user timer (Ctrl+4)"
-          ui.action "clicked" (fn (s:ui.Scope) -> ui.Value = (dataValue.call_method (dataValue.get (ui.lookup s "sb") "win") "go" [(dataValue.str "reminder")]))
-        ui.Widget "Sidebar__NavRow"
-          ui.text "label" "Configuration"
-          ui.text "icon" "configure|preferences-system"
-          ui.live "selected" fn (s:ui.Scope) -> ui.Value
-            (dataValue.seq (dataValue.get (dataValue.get (ui.lookup s "sb") "win") "page") (dataValue.str "config"))
-          ui.live "dotColor" fn (s:ui.Scope) -> ui.Value
-            mut _q_t19 = (dataValue.lnot (dataValue.get (dataValue.get (dataValue.get (ui.lookup s "sb") "win") "envInfo") "credentials_ok"))
-            if not (dataValue.truthy _q_t19)
-              _q_t19 = (dataValue.lnot (dataValue.get (dataValue.get (dataValue.get (ui.lookup s "sb") "win") "envInfo") "browser_ok"))
-            mut _q_t20 = dataValue.undefined
-            if dataValue.truthy _q_t19
-              _q_t20 = (dataValue.get (ui.lookup s "Theme") "warn")
-            else
-              _q_t20 = (dataValue.str "transparent")
-            _q_t20
-          ui.text "tip" "Takeout products, Gmail OAuth, paths, and Backblaze B2 / restic (Ctrl+5)"
-          ui.action "clicked" (fn (s:ui.Scope) -> ui.Value = (dataValue.call_method (dataValue.get (ui.lookup s "sb") "win") "go" [(dataValue.str "config")]))
-        ui.Widget "Item"
-          ui.explicit "width"
-          ui.num "width" 1.0
-          ui.explicit "height"
-          ui.num "height" 10.0
-        ui.Widget "Sidebar__SectionHeader"
-          ui.text "label" "Services"
-        ui.Widget "Sidebar__NavRow"
-          ui.live "visible" fn (s:ui.Scope) -> ui.Value
-            (dataValue.seq (dataValue.get (dataValue.get (dataValue.get (ui.lookup s "sb") "win") "cairnInfo") "available") (dataValue.bool true))
-          ui.text "label" "Open in Cairn"
-          ui.live "icon" fn (s:ui.Scope) -> ui.Value
-            (dataValue.call_method (ui.lookup s "Theme") "glyph" [(dataValue.str "drive-harddisk|folder-cloud")])
-          ui.live "dotColor" fn (s:ui.Scope) -> ui.Value
-            mut _q_t21 = dataValue.undefined
-            if dataValue.truthy (dataValue.get (dataValue.get (ui.lookup s "sb") "win") "usingCairn")
-              _q_t21 = (dataValue.get (ui.lookup s "Theme") "good")
-            else
-              _q_t21 = (dataValue.str "transparent")
-            _q_t21
-          ui.live "tip" fn (s:ui.Scope) -> ui.Value
-            mut _q_t22 = dataValue.undefined
-            if dataValue.truthy (dataValue.get (dataValue.get (dataValue.get (ui.lookup s "sb") "win") "cairnInfo") "effective_repo_name")
-              _q_t22 = (dataValue.add (dataValue.add (dataValue.str "Open ") (dataValue.get (dataValue.get (dataValue.get (ui.lookup s "sb") "win") "cairnInfo") "effective_repo_name")) (dataValue.str " in Cairn backup manager"))
-            else
-              _q_t22 = (dataValue.str "Open Cairn backup manager")
-            _q_t22
-          ui.action "clicked" (fn (s:ui.Scope) -> ui.Value = (dataValue.call_method (dataValue.get (ui.lookup s "sb") "win") "openCairn" [(dataValue.str ""), (dataValue.str "")]))
-        ui.Widget "Sidebar__NavRow"
-          ui.live "label" fn (s:ui.Scope) -> ui.Value
-            mut _q_t23 = dataValue.undefined
-            if dataValue.truthy (dataValue.get (dataValue.get (dataValue.get (ui.lookup s "sb") "win") "runState") "mount_active")
-              _q_t23 = (dataValue.str "Unmount Snapshot")
-            else
-              _q_t23 = (dataValue.str "Mount Latest Snapshot")
-            _q_t23
-          ui.text "icon" "drive-removable-media|folder-remote|folder"
-          ui.live "dotColor" fn (s:ui.Scope) -> ui.Value
-            mut _q_t24 = dataValue.undefined
-            if dataValue.truthy (dataValue.get (dataValue.get (dataValue.get (ui.lookup s "sb") "win") "runState") "mount_active")
-              _q_t24 = (dataValue.get (ui.lookup s "Theme") "good")
-            else
-              _q_t24 = (dataValue.str "transparent")
-            _q_t24
-          ui.live "tip" fn (s:ui.Scope) -> ui.Value
-            mut _q_t25 = dataValue.undefined
-            if dataValue.truthy (dataValue.get (dataValue.get (dataValue.get (ui.lookup s "sb") "win") "runState") "mount_active")
-              _q_t25 = (dataValue.add (dataValue.str "Stop FUSE mount for ") (dataValue.get (dataValue.get (dataValue.get (ui.lookup s "sb") "win") "runState") "mount_snapshot"))
-            else
-              _q_t25 = (dataValue.str "FUSE-mount the latest restic snapshot and open it in Files")
-            _q_t25
+              value18 = if truthy (get (get (get (ui.lookup s "sb") "win") "reminder") "enabled") then (get (ui.lookup s "Theme") "good") else (get (ui.lookup s "Theme") "fgTertiary")
+              value17 = value18
+            value17
+          tip: "Configure monthly backup reminders via systemd --user timer (Ctrl+4)"
+          ui.action "clicked" (fn (s:ui.Scope) -> ui.Value = (call_method (get (ui.lookup s "sb") "win") "go" [(str "reminder")]))
+        Sidebar.NavRow
+          label: "Configuration"
+          icon: "configure|preferences-system"
+          selected:
+            (seq (get (get (ui.lookup s "sb") "win") "page") (str "config"))
+          dotColor:
+            mut value19 = (lnot (get (get (get (ui.lookup s "sb") "win") "envInfo") "credentials_ok"))
+            if not (truthy value19)
+              value19 = (lnot (get (get (get (ui.lookup s "sb") "win") "envInfo") "browser_ok"))
+            value20 = if truthy value19 then (get (ui.lookup s "Theme") "warn") else (str "transparent")
+            value20
+          tip: "Takeout products, Gmail OAuth, paths, and Backblaze B2 / restic (Ctrl+5)"
+          ui.action "clicked" (fn (s:ui.Scope) -> ui.Value = (call_method (get (ui.lookup s "sb") "win") "go" [(str "config")]))
+        Item
+          width: 1.0
+          height: 10.0
+        Sidebar.SectionHeader
+          label: "Services"
+        Sidebar.NavRow
+          visible:
+            (seq (get (get (get (ui.lookup s "sb") "win") "cairnInfo") "available") (bool true))
+          label: "Open in Cairn"
+          icon:
+            (call_method (ui.lookup s "Theme") "glyph" [(str "drive-harddisk|folder-cloud")])
+          dotColor:
+            value21 = if truthy (get (get (ui.lookup s "sb") "win") "usingCairn") then (get (ui.lookup s "Theme") "good") else (str "transparent")
+            value21
+          tip:
+            value22 = if truthy (get (get (get (ui.lookup s "sb") "win") "cairnInfo") "effective_repo_name") then (add (add (str "Open ") (get (get (get (ui.lookup s "sb") "win") "cairnInfo") "effective_repo_name")) (str " in Cairn backup manager")) else (str "Open Cairn backup manager")
+            value22
+          ui.action "clicked" (fn (s:ui.Scope) -> ui.Value = (call_method (get (ui.lookup s "sb") "win") "openCairn" [(str ""), (str "")]))
+        Sidebar.NavRow
+          label:
+            value23 = if truthy (get (get (get (ui.lookup s "sb") "win") "runState") "mount_active") then (str "Unmount Snapshot") else (str "Mount Latest Snapshot")
+            value23
+          icon: "drive-removable-media|folder-remote|folder"
+          dotColor:
+            value24 = if truthy (get (get (get (ui.lookup s "sb") "win") "runState") "mount_active") then (get (ui.lookup s "Theme") "good") else (str "transparent")
+            value24
+          tip:
+            value25 = if truthy (get (get (get (ui.lookup s "sb") "win") "runState") "mount_active") then (add (str "Stop FUSE mount for ") (get (get (get (ui.lookup s "sb") "win") "runState") "mount_snapshot")) else (str "FUSE-mount the latest restic snapshot and open it in Files")
+            value25
           ui.on "clicked" fn (context:i64, scopeObject:i64, arguments:Array[ui.Value]) -> ui.Value
-            locals = dataValue.rootScope
-            mut _q_t26 = dataValue.undefined
-            if dataValue.truthy (dataValue.get (dataValue.get (dataValue.get (dataValue.lookup context scopeObject locals "sb") "win") "runState") "mount_active")
-              _q_t26 = (dataValue.call_method (dataValue.get (dataValue.lookup context scopeObject locals "sb") "win") "unmountSnapshot" [])
-            else
-              _q_t26 = (dataValue.call_method (dataValue.get (dataValue.lookup context scopeObject locals "sb") "win") "mountSnapshot" [(dataValue.str "")])
-            _ = _q_t26
-            dataValue.undefined
-        ui.Widget "Sidebar__NavRow"
-          ui.live "visible" (fn (s:ui.Scope) -> ui.Value = dataValue.get (dataValue.get (ui.lookup s "sb") "win") "latchAvailable")
-          ui.text "label" "Open Latch"
-          ui.live "icon" fn (s:ui.Scope) -> ui.Value
-            (dataValue.call_method (ui.lookup s "Theme") "glyph" [(dataValue.str "system-lock-screen|security-high|changes-prevent")])
-          ui.text "tip" "Open Latch password manager for your Google password"
-          ui.action "clicked" (fn (s:ui.Scope) -> ui.Value = (dataValue.call_method (dataValue.get (ui.lookup s "sb") "win") "openLatch" [(dataValue.str "")]))
-        ui.Widget "Item"
-          ui.explicit "width"
-          ui.num "width" 1.0
-          ui.explicit "height"
-          ui.num "height" 10.0
-        ui.Widget "Sidebar__SectionHeader"
-          ui.text "label" "Folders"
-        ui.Widget "Sidebar__NavRow"
-          ui.text "label" "Merged Output"
-          ui.text "icon" "folder-open|folder"
-          ui.live "tip" fn (s:ui.Scope) -> ui.Value
-            mut _q_t27 = (dataValue.get (dataValue.get (dataValue.get (ui.lookup s "sb") "win") "envInfo") "merged_dir")
-            if not (dataValue.truthy _q_t27)
-              _q_t27 = (dataValue.str "Open merged Takeout directory")
-            _q_t27
+            locals = rootScope
+            value26 = if truthy (get (get (get (lookup context scopeObject locals "sb") "win") "runState") "mount_active") then (call_method (get (lookup context scopeObject locals "sb") "win") "unmountSnapshot" []) else (call_method (get (lookup context scopeObject locals "sb") "win") "mountSnapshot" [(str "")])
+            undefined
+        Sidebar.NavRow
+          visible: get (get (ui.lookup s "sb") "win") "latchAvailable"
+          label: "Open Latch"
+          icon:
+            (call_method (ui.lookup s "Theme") "glyph" [(str "system-lock-screen|security-high|changes-prevent")])
+          tip: "Open Latch password manager for your Google password"
+          ui.action "clicked" (fn (s:ui.Scope) -> ui.Value = (call_method (get (ui.lookup s "sb") "win") "openLatch" [(str "")]))
+        Item
+          width: 1.0
+          height: 10.0
+        Sidebar.SectionHeader
+          label: "Folders"
+        Sidebar.NavRow
+          label: "Merged Output"
+          icon: "folder-open|folder"
+          tip:
+            value27 = orDefault (get (get (get (ui.lookup s "sb") "win") "envInfo") "merged_dir") (str "Open merged Takeout directory")
+            value27
           ui.on "clicked" fn (context:i64, scopeObject:i64, arguments:Array[ui.Value]) -> ui.Value
-            locals = dataValue.rootScope
-            if dataValue.truthy (dataValue.get (dataValue.get (dataValue.get (dataValue.lookup context scopeObject locals "sb") "win") "envInfo") "merged_dir")
-              _ = (dataValue.call_method (dataValue.get (dataValue.get (dataValue.lookup context scopeObject locals "sb") "win") "at") "openPath" [(dataValue.get (dataValue.get (dataValue.get (dataValue.lookup context scopeObject locals "sb") "win") "envInfo") "merged_dir")])
-            dataValue.undefined
-        ui.Widget "Sidebar__NavRow"
-          ui.text "label" "Raw Archives"
-          ui.text "icon" "package-x-generic|folder-download|folder"
-          ui.live "count" fn (s:ui.Scope) -> ui.Value
-            mut _q_t28 = (dataValue.get (dataValue.get (dataValue.get (ui.lookup s "sb") "win") "envInfo") "raw_archives")
-            if not (dataValue.truthy _q_t28)
-              _q_t28 = (dataValue.num 0.0)
-            _q_t28
-          ui.live "tip" fn (s:ui.Scope) -> ui.Value
-            mut _q_t29 = (dataValue.get (dataValue.get (dataValue.get (ui.lookup s "sb") "win") "envInfo") "raw_dir")
-            if not (dataValue.truthy _q_t29)
-              _q_t29 = (dataValue.str "Open raw .tgz archive directory")
-            _q_t29
+            locals = rootScope
+            if truthy (get (get (get (lookup context scopeObject locals "sb") "win") "envInfo") "merged_dir")
+              call_method (get (get (lookup context scopeObject locals "sb") "win") "at") "openPath" [(get (get (get (lookup context scopeObject locals "sb") "win") "envInfo") "merged_dir")]
+            undefined
+        Sidebar.NavRow
+          label: "Raw Archives"
+          icon: "package-x-generic|folder-download|folder"
+          count:
+            value28 = orDefault (get (get (get (ui.lookup s "sb") "win") "envInfo") "raw_archives") (num 0.0)
+            value28
+          tip:
+            value29 = orDefault (get (get (get (ui.lookup s "sb") "win") "envInfo") "raw_dir") (str "Open raw .tgz archive directory")
+            value29
           ui.on "clicked" fn (context:i64, scopeObject:i64, arguments:Array[ui.Value]) -> ui.Value
-            locals = dataValue.rootScope
-            if dataValue.truthy (dataValue.get (dataValue.get (dataValue.get (dataValue.lookup context scopeObject locals "sb") "win") "envInfo") "raw_dir")
-              _ = (dataValue.call_method (dataValue.get (dataValue.get (dataValue.lookup context scopeObject locals "sb") "win") "at") "openPath" [(dataValue.get (dataValue.get (dataValue.get (dataValue.lookup context scopeObject locals "sb") "win") "envInfo") "raw_dir")])
-            dataValue.undefined
+            locals = rootScope
+            if truthy (get (get (get (lookup context scopeObject locals "sb") "win") "envInfo") "raw_dir")
+              call_method (get (get (lookup context scopeObject locals "sb") "win") "at") "openPath" [(get (get (get (lookup context scopeObject locals "sb") "win") "envInfo") "raw_dir")]
+            undefined
 
 pub def register -> ()
   ui_items.init
-  ui_core.register_component "Sidebar__NavRow" "Item" buildSidebar__NavRow_NavRow
-  ui_core.register_component "Sidebar__SectionHeader" "Item" buildSidebar__SectionHeader_SectionHeader
+  ui_core.register_component "Sidebar.NavRow" "Item" buildSidebarNavRow_NavRow
+  ui_core.register_component "Sidebar.SectionHeader" "Item" buildSidebarSectionHeader_SectionHeader
   ui_core.register_component "Sidebar" "Rectangle" build_Sidebar

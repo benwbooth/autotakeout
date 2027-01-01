@@ -3,7 +3,8 @@ import ui
 import ui_canvas
 import ui_core
 import ui_items
-import ui_values as dataValue
+from ui_values import new_obj, obj_put, bool, str, num, object, arr, color
+from ui_values import parse_color, ref, to_i64
 import ui_scene
 import AppMenu
 import B2SecretsSheet
@@ -174,97 +175,97 @@ pub def _overlaps a:i64 b:i64 -> bool
 
 pub def _mk_mock_win -> i64
   w = ui_core.create "QtObject" -1 -1
-  rs = dataValue.new_obj
-  dataValue.obj_put rs "active" (dataValue.bool true)
-  dataValue.obj_put rs "kind" (dataValue.str "takeout")
-  dataValue.obj_put rs "waiting_email" (dataValue.bool true)
-  dataValue.obj_put rs "next_check_unix" (dataValue.num 9999999999.0)
-  dataValue.obj_put rs "label" (dataValue.str "Waiting for Google Takeout Export Ready Email")
-  dataValue.obj_put rs "phase" (dataValue.str "waiting_email")
-  dataValue.obj_put rs "phase_detail" (dataValue.str "Polling Gmail every 5 minutes")
-  dataValue.obj_put rs "resumable" (dataValue.bool false)
-  dataValue.obj_put rs "mount_active" (dataValue.bool false)
-  dataValue.obj_put rs "attention_message" (dataValue.str "")
-  _ = ui_core.declare w "runState" "var" (dataValue.object rs)
+  rs = new_obj
+  obj_put rs "active" (bool true)
+  obj_put rs "kind" (str "takeout")
+  obj_put rs "waiting_email" (bool true)
+  obj_put rs "next_check_unix" (num 9999999999.0)
+  obj_put rs "label" (str "Waiting for Google Takeout Export Ready Email")
+  obj_put rs "phase" (str "waiting_email")
+  obj_put rs "phase_detail" (str "Polling Gmail every 5 minutes")
+  obj_put rs "resumable" (bool false)
+  obj_put rs "mount_active" (bool false)
+  obj_put rs "attention_message" (str "")
+  ui_core.declare w "runState" "var" (object rs)
 
-  rem = dataValue.new_obj
-  dataValue.obj_put rem "enabled" (dataValue.bool true)
-  dataValue.obj_put rem "due" (dataValue.bool true)
-  dataValue.obj_put rem "snoozed" (dataValue.bool false)
-  dataValue.obj_put rem "days_since_last" (dataValue.num 42.0)
-  dataValue.obj_put rem "days_until_due" (dataValue.num 0.0)
-  dataValue.obj_put rem "timer_active" (dataValue.bool true)
-  dataValue.obj_put rem "next_due_date" (dataValue.str "2026-12-30")
-  _ = ui_core.declare w "reminder" "var" (dataValue.object rem)
+  rem = new_obj
+  obj_put rem "enabled" (bool true)
+  obj_put rem "due" (bool true)
+  obj_put rem "snoozed" (bool false)
+  obj_put rem "days_since_last" (num 42.0)
+  obj_put rem "days_until_due" (num 0.0)
+  obj_put rem "timer_active" (bool true)
+  obj_put rem "next_due_date" (str "2026-12-30")
+  ui_core.declare w "reminder" "var" (object rem)
 
-  cfg = dataValue.new_obj
-  dataValue.obj_put cfg "products" (dataValue.arr [(dataValue.str "Google Photos"), (dataValue.str "Mail"), (dataValue.str "Drive")])
-  dataValue.obj_put cfg "restic_repo" (dataValue.str "rclone:BackblazeB2:ben-personal-backups/google-takeout/autotakeout-restic")
-  dataValue.obj_put cfg "b2_bucket" (dataValue.str "ben-personal-backups")
-  dataValue.obj_put cfg "browser" (dataValue.str "/usr/bin/brave")
-  _ = ui_core.declare w "cfg" "var" (dataValue.object cfg)
+  cfg = new_obj
+  obj_put cfg "products" (arr [(str "Google Photos"), (str "Mail"), (str "Drive")])
+  obj_put cfg "restic_repo" (str "rclone:BackblazeB2:ben-personal-backups/google-takeout/autotakeout-restic")
+  obj_put cfg "b2_bucket" (str "ben-personal-backups")
+  obj_put cfg "browser" (str "/usr/bin/brave")
+  ui_core.declare w "cfg" "var" (object cfg)
 
-  env_o = dataValue.new_obj
-  dataValue.obj_put env_o "credentials_ok" (dataValue.bool true)
-  dataValue.obj_put env_o "gmail_token_ok" (dataValue.bool true)
-  dataValue.obj_put env_o "browser_ok" (dataValue.bool true)
-  dataValue.obj_put env_o "browser_profile_ok" (dataValue.bool true)
-  dataValue.obj_put env_o "effective_browser" (dataValue.str "/usr/bin/brave")
-  dataValue.obj_put env_o "restic_configured" (dataValue.bool true)
-  dataValue.obj_put env_o "b2_secrets_ok" (dataValue.bool true)
-  dataValue.obj_put env_o "restic_password_ok" (dataValue.bool true)
-  dataValue.obj_put env_o "merged_files" (dataValue.num 14820.0)
-  dataValue.obj_put env_o "merged_bytes" (dataValue.num 5368709120.0)
-  dataValue.obj_put env_o "raw_archives" (dataValue.num 2.0)
-  _ = ui_core.declare w "envInfo" "var" (dataValue.object env_o)
+  env_o = new_obj
+  obj_put env_o "credentials_ok" (bool true)
+  obj_put env_o "gmail_token_ok" (bool true)
+  obj_put env_o "browser_ok" (bool true)
+  obj_put env_o "browser_profile_ok" (bool true)
+  obj_put env_o "effective_browser" (str "/usr/bin/brave")
+  obj_put env_o "restic_configured" (bool true)
+  obj_put env_o "b2_secrets_ok" (bool true)
+  obj_put env_o "restic_password_ok" (bool true)
+  obj_put env_o "merged_files" (num 14820.0)
+  obj_put env_o "merged_bytes" (num 5368709120.0)
+  obj_put env_o "raw_archives" (num 2.0)
+  ui_core.declare w "envInfo" "var" (object env_o)
 
-  e1 = dataValue.new_obj
-  dataValue.obj_put e1 "kind" (dataValue.str "takeout")
-  dataValue.obj_put e1 "status" (dataValue.str "error")
-  dataValue.obj_put e1 "summary" (dataValue.str "Google Takeout export failed: browser profile session expired while waiting for Gmail archive download links (retry with --force-login)")
-  dataValue.obj_put e1 "started_at" (dataValue.num 1798600000.0)
-  dataValue.obj_put e1 "ended_at" (dataValue.num 1798600120.0)
-  e2 = dataValue.new_obj
-  dataValue.obj_put e2 "kind" (dataValue.str "backup")
-  dataValue.obj_put e2 "status" (dataValue.str "success")
-  dataValue.obj_put e2 "summary" (dataValue.str "Backed up 14,820 files (5.0 GB) to rclone:BackblazeB2:ben-personal-backups/autotakeout-restic and verified 3 sample hashes")
-  dataValue.obj_put e2 "started_at" (dataValue.num 1798500000.0)
-  dataValue.obj_put e2 "ended_at" (dataValue.num 1798500500.0)
-  hist = dataValue.new_obj
-  dataValue.obj_put hist "entries" (dataValue.arr [(dataValue.object e1), (dataValue.object e2)])
-  _ = ui_core.declare w "history" "var" (dataValue.object hist)
+  e1 = new_obj
+  obj_put e1 "kind" (str "takeout")
+  obj_put e1 "status" (str "error")
+  obj_put e1 "summary" (str "Google Takeout export failed: browser profile session expired while waiting for Gmail archive download links (retry with --force-login)")
+  obj_put e1 "started_at" (num 1798600000.0)
+  obj_put e1 "ended_at" (num 1798600120.0)
+  e2 = new_obj
+  obj_put e2 "kind" (str "backup")
+  obj_put e2 "status" (str "success")
+  obj_put e2 "summary" (str "Backed up 14,820 files (5.0 GB) to rclone:BackblazeB2:ben-personal-backups/autotakeout-restic and verified 3 sample hashes")
+  obj_put e2 "started_at" (num 1798500000.0)
+  obj_put e2 "ended_at" (num 1798500500.0)
+  hist = new_obj
+  obj_put hist "entries" (arr [(object e1), (object e2)])
+  ui_core.declare w "history" "var" (object hist)
 
-  cairn_o = dataValue.new_obj
-  dataValue.obj_put cairn_o "available" (dataValue.bool true)
-  dataValue.obj_put cairn_o "effective_repo_id" (dataValue.str "repo-b2")
-  dataValue.obj_put cairn_o "effective_repo_name" (dataValue.str "Backblaze B2 Offsite")
-  dataValue.obj_put cairn_o "effective_repo_uri" (dataValue.str "rclone:BackblazeB2:ben-personal-backups/google-takeout/autotakeout-restic")
-  dataValue.obj_put cairn_o "effective_plan_id" (dataValue.str "plan-takeout")
-  dataValue.obj_put cairn_o "effective_plan_name" (dataValue.str "Monthly Google Takeout Archive")
-  _ = ui_core.declare w "cairnInfo" "var" (dataValue.object cairn_o)
+  cairn_o = new_obj
+  obj_put cairn_o "available" (bool true)
+  obj_put cairn_o "effective_repo_id" (str "repo-b2")
+  obj_put cairn_o "effective_repo_name" (str "Backblaze B2 Offsite")
+  obj_put cairn_o "effective_repo_uri" (str "rclone:BackblazeB2:ben-personal-backups/google-takeout/autotakeout-restic")
+  obj_put cairn_o "effective_plan_id" (str "plan-takeout")
+  obj_put cairn_o "effective_plan_name" (str "Monthly Google Takeout Archive")
+  ui_core.declare w "cairnInfo" "var" (object cairn_o)
 
-  s1 = dataValue.new_obj
-  dataValue.obj_put s1 "short_id" (dataValue.str "a1b2c3d4")
-  dataValue.obj_put s1 "id" (dataValue.str "a1b2c3d4e5f60718293a4b5c6d7e8f90")
-  dataValue.obj_put s1 "time" (dataValue.str "2026-12-28T18:30:00Z")
-  dataValue.obj_put s1 "hostname" (dataValue.str "workstation-nixos-desktop")
-  dataValue.obj_put s1 "paths" (dataValue.arr [(dataValue.str "/home/ben/.local/share/autotakeout/merged/Takeout/GooglePhotos/2026-annual-archive-export")])
-  dataValue.obj_put s1 "tags" (dataValue.arr [(dataValue.str "autotakeout"), (dataValue.str "monthly")])
-  s2 = dataValue.new_obj
-  dataValue.obj_put s2 "short_id" (dataValue.str "9f8e7d6c")
-  dataValue.obj_put s2 "id" (dataValue.str "9f8e7d6c5b4a39281726354453627180")
-  dataValue.obj_put s2 "time" (dataValue.str "2026-11-28T12:15:00Z")
-  dataValue.obj_put s2 "hostname" (dataValue.str "workstation-nixos-desktop")
-  dataValue.obj_put s2 "paths" (dataValue.arr [(dataValue.str "/home/ben/.local/share/autotakeout/merged/Takeout")])
-  dataValue.obj_put s2 "tags" (dataValue.arr [(dataValue.str "autotakeout")])
-  _ = ui_core.declare w "snapshots" "var" (dataValue.arr [(dataValue.object s1), (dataValue.object s2)])
+  s1 = new_obj
+  obj_put s1 "short_id" (str "a1b2c3d4")
+  obj_put s1 "id" (str "a1b2c3d4e5f60718293a4b5c6d7e8f90")
+  obj_put s1 "time" (str "2026-12-28T18:30:00Z")
+  obj_put s1 "hostname" (str "workstation-nixos-desktop")
+  obj_put s1 "paths" (arr [(str "/home/ben/.local/share/autotakeout/merged/Takeout/GooglePhotos/2026-annual-archive-export")])
+  obj_put s1 "tags" (arr [(str "autotakeout"), (str "monthly")])
+  s2 = new_obj
+  obj_put s2 "short_id" (str "9f8e7d6c")
+  obj_put s2 "id" (str "9f8e7d6c5b4a39281726354453627180")
+  obj_put s2 "time" (str "2026-11-28T12:15:00Z")
+  obj_put s2 "hostname" (str "workstation-nixos-desktop")
+  obj_put s2 "paths" (arr [(str "/home/ben/.local/share/autotakeout/merged/Takeout")])
+  obj_put s2 "tags" (arr [(str "autotakeout")])
+  ui_core.declare w "snapshots" "var" (arr [(object s1), (object s2)])
 
-  _ = ui_core.declare w "usingCairn" "bool" (dataValue.bool false)
-  _ = ui_core.declare w "latchAvailable" "bool" (dataValue.bool true)
-  _ = ui_core.declare w "hasPrompt" "bool" (dataValue.bool false)
-  _ = ui_core.declare w "promptObj" "var" (dataValue.object dataValue.new_obj)
-  _ = ui_core.declare w "startLabel" "string" (dataValue.str "Start Takeout Run")
-  _ = ui_core.declare w "testing" "bool" (dataValue.bool true)
+  ui_core.declare w "usingCairn" "bool" (bool false)
+  ui_core.declare w "latchAvailable" "bool" (bool true)
+  ui_core.declare w "hasPrompt" "bool" (bool false)
+  ui_core.declare w "promptObj" "var" (object new_obj)
+  ui_core.declare w "startLabel" "string" (str "Start Takeout Run")
+  ui_core.declare w "testing" "bool" (bool true)
   w
 
 test "overview_live_run_card_and_snapshots_zero_overlap_at_900_and_560"
@@ -272,20 +273,20 @@ test "overview_live_run_card_and_snapshots_zero_overlap_at_900_and_560"
   register_all
   win = ui_core.create "Window" -1 -1
   ci = ui_core.peek_ref win "contentItem"
-  ui_core.set_value win "color" (dataValue.color (dataValue.parse_color "#1e1e2e"))
-  ui_core.set_value win "visible" (dataValue.bool true)
+  ui_core.set_value win "color" (color (parse_color "#1e1e2e"))
+  ui_core.set_value win "visible" (bool true)
 
   mock_w = _mk_mock_win
 
   ## 1. OverviewView with active waiting_email Live Run Card, Reminder Banner, and Recent Runs
   ov = ui_core.create "OverviewView" -1 ci
-  ui_core.set_value ov "win" (dataValue.ref mock_w)
+  ui_core.set_value ov "win" (ref mock_w)
 
   for pw in [900.0, 560.0]
-    ui_core.set_value win "width" (dataValue.num pw)
-    ui_core.set_value win "height" (dataValue.num 900.0)
-    ui_core.set_value ov "width" (dataValue.num pw)
-    ui_core.set_value ov "height" (dataValue.num 900.0)
+    ui_core.set_value win "width" (num pw)
+    ui_core.set_value win "height" (num 900.0)
+    ui_core.set_value ov "width" (num pw)
+    ui_core.set_value ov "height" (num 900.0)
     ui_items.polish_all
     ui_items.polish_all
 
@@ -293,10 +294,10 @@ test "overview_live_run_card_and_snapshots_zero_overlap_at_900_and_560"
     ui_canvas.canvas_resize cid (pw as i64) 900 1
     ui_scene.paint_window win cid
     ui.ui_batch_flush cid
-    _ = ui_canvas.canvas_save_png cid "/tmp/autotakeout_test_ov_${pw as i64}.png"
+    ui_canvas.canvas_save_png cid "/tmp/autotakeout_test_ov_${pw as i64}.png"
     ui_canvas.canvas_free cid
 
-    ## Live Run Card: _q_o28 detail label must NOT overlap "Check Gmail Now" button
+    ## Live Run Card: local_o28 detail label must NOT overlap "Check Gmail Now" button
     detail_lbl = _find_by_text_contains ov "Waiting for Takeout email from Google"
     title_lbl = _find_by_text_contains ov "Waiting for Google Takeout Export Ready Email"
     chk_btn = _find_btn_by_text ov "Check Gmail Now"
@@ -311,7 +312,7 @@ test "overview_live_run_card_and_snapshots_zero_overlap_at_900_and_560"
     assert ((_abs_x detail_lbl + ui_core.peek_num detail_lbl "width") <= (_abs_x chk_btn - 4.0))
     assert ((ui_core.peek_num detail_lbl "paintedWidth") <= (ui_core.peek_num detail_lbl "width") + 1.5)
     if pw < 600.0
-      assert ((dataValue.to_i64 (ui_core.peek detail_lbl "lineCount")) >= 2)
+      assert ((to_i64 (ui_core.peek detail_lbl "lineCount")) >= 2)
 
     ## Live Run Card 7-pill stage bar: zero pill overlap, inner Row strictly inside pill bounds
     we_lbl = _find_exact_text ov "Wait Email"
@@ -378,15 +379,15 @@ test "overview_live_run_card_and_snapshots_zero_overlap_at_900_and_560"
     assert ((_abs_y err_lbl + ui_core.peek_num err_lbl "height") < (_abs_y bk_sum))
 
   ## 1b. Switch runState.active = false so Reminder Banner is shown, verify zero overlap at 900 and 560
-  rs_idle = dataValue.new_obj
-  dataValue.obj_put rs_idle "active" (dataValue.bool false)
-  dataValue.obj_put rs_idle "waiting_email" (dataValue.bool false)
-  dataValue.obj_put rs_idle "resumable" (dataValue.bool false)
-  dataValue.obj_put rs_idle "mount_active" (dataValue.bool false)
-  ui_core.set_value mock_w "runState" (dataValue.object rs_idle)
+  rs_idle = new_obj
+  obj_put rs_idle "active" (bool false)
+  obj_put rs_idle "waiting_email" (bool false)
+  obj_put rs_idle "resumable" (bool false)
+  obj_put rs_idle "mount_active" (bool false)
+  ui_core.set_value mock_w "runState" (object rs_idle)
   for pw in [900.0, 560.0]
-    ui_core.set_value win "width" (dataValue.num pw)
-    ui_core.set_value ov "width" (dataValue.num pw)
+    ui_core.set_value win "width" (num pw)
+    ui_core.set_value ov "width" (num pw)
     ui_items.polish_all
     ui_items.polish_all
     rem_title = _find_by_text_contains ov "Monthly Google Takeout Reminder"
@@ -401,13 +402,13 @@ test "overview_live_run_card_and_snapshots_zero_overlap_at_900_and_560"
 
   ## 2. SnapshotsView with long rclone URI & populated snapshot rows
   sv = ui_core.create "SnapshotsView" -1 ci
-  ui_core.set_value sv "win" (dataValue.ref mock_w)
+  ui_core.set_value sv "win" (ref mock_w)
 
   for pw in [900.0, 560.0]
-    ui_core.set_value win "width" (dataValue.num pw)
-    ui_core.set_value win "height" (dataValue.num 760.0)
-    ui_core.set_value sv "width" (dataValue.num pw)
-    ui_core.set_value sv "height" (dataValue.num 760.0)
+    ui_core.set_value win "width" (num pw)
+    ui_core.set_value win "height" (num 760.0)
+    ui_core.set_value sv "width" (num pw)
+    ui_core.set_value sv "height" (num 760.0)
     ui_items.polish_all
     ui_items.polish_all
 
@@ -415,14 +416,14 @@ test "overview_live_run_card_and_snapshots_zero_overlap_at_900_and_560"
     ui_canvas.canvas_resize cid (pw as i64) 760 1
     ui_scene.paint_window win cid
     ui.ui_batch_flush cid
-    _ = ui_canvas.canvas_save_png cid "/tmp/autotakeout_test_snap_${pw as i64}.png"
+    ui_canvas.canvas_save_png cid "/tmp/autotakeout_test_snap_${pw as i64}.png"
     ui_canvas.canvas_free cid
 
     hdr_title = _find_exact_text sv "Restic Snapshots"
     repo_lbl = _find_by_text_contains sv "rclone:BackblazeB2"
     ref_btn = _find_btn_by_text sv "Refresh"
     assert (hdr_title >= 0 and repo_lbl >= 0 and ref_btn >= 0)
-    assert ((dataValue.to_i64 (ui_core.peek hdr_title "lineCount")) == 1)
+    assert ((to_i64 (ui_core.peek hdr_title "lineCount")) == 1)
     assert (not (_overlaps hdr_title ref_btn))
     assert (not (_overlaps repo_lbl ref_btn))
     assert ((ui_core.peek_num repo_lbl "paintedWidth") <= (ui_core.peek_num repo_lbl "width") + 1.5)

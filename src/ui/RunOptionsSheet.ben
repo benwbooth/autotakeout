@@ -1,80 +1,75 @@
 import ui_component as ui
 import ui_core
 import ui_items
-import ui_values as dataValue
+from ui_values import undefined, rootScope, set, lookup, bool, invoke, truthy, sub
+from ui_values import get, num, call_method, mul, new_obj, obj_put, object
 
 
 pub def build_RunOptionsSheet buildRequest:ui_core.BuildReq -> i64
   ui.mount "RunOptionsSheet" buildRequest view1
 
 def view1 -> ui.Entry
-  ui.Widget "Sheet"
-    ui.id "sh"
-    ui.property "win" "var" (dataValue.undefined)
+  Sheet
+    @id sh
+    @property win: var = (undefined)
     ui.method "openSheet" fn (context:i64, scopeObject:i64, arguments:Array[ui.Value]) -> ui.Value
-      locals = dataValue.rootScope
-      _ = (dataValue.set (dataValue.lookup context scopeObject locals "newExportCheck") "checked" (dataValue.bool false))
-      _ = (dataValue.set (dataValue.lookup context scopeObject locals "forceLoginCheck") "checked" (dataValue.bool false))
-      _ = (dataValue.set (dataValue.lookup context scopeObject locals "forceCleanCheck") "checked" (dataValue.bool false))
-      _ = (dataValue.set (dataValue.lookup context scopeObject locals "skipExtractCheck") "checked" (dataValue.bool false))
-      _ = (dataValue.set (dataValue.lookup context scopeObject locals "skipResticCheck") "checked" (dataValue.bool false))
-      _ = (dataValue.invoke context scopeObject locals "open" [])
-      dataValue.undefined
-    ui.text "title" "Custom Takeout Run"
-    ui.text "message" "Choose one-off options for this run. Saved defaults remain unchanged."
-    ui.explicit "width"
-    ui.live "width" fn (s:ui.Scope) -> ui.Value
-      mut _q_t0 = dataValue.undefined
-      if dataValue.truthy (ui.lookup s "parent")
-        _q_t0 = (dataValue.sub (dataValue.get (ui.lookup s "parent") "width") (dataValue.num 40.0))
-      else
-        _q_t0 = (dataValue.num 480.0)
-      (dataValue.call_method (ui.lookup s "Math") "min" [_q_t0, (dataValue.call_method (ui.lookup s "Math") "round" [(dataValue.mul (dataValue.num 440.0) (dataValue.get (ui.lookup s "Theme") "pt"))])])
-    ui.Widget "ColumnLayout"
-      ui.explicit "width"
-      ui.live "width" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "parent") "width")
-      ui.num "spacing" 10.0
-      ui.Widget "GCheck"
-        ui.id "newExportCheck"
-        ui.text "text" "Force brand-new export (--new-export)"
-        ui.text "tip" "Ignore any earlier Takeout email and request a fresh export now"
-      ui.Widget "GCheck"
-        ui.id "forceLoginCheck"
-        ui.text "text" "Force browser Google login first (--force-login)"
-        ui.text "tip" "Open the dedicated browser profile to sign in before checking Gmail"
-      ui.Widget "GCheck"
-        ui.id "forceCleanCheck"
-        ui.text "text" "Delete old raw archives without prompting (--force)"
-      ui.Widget "GCheck"
-        ui.id "skipExtractCheck"
-        ui.text "text" "Download only — skip extraction (--skip-extract)"
-      ui.Widget "GCheck"
-        ui.id "skipResticCheck"
-        ui.text "text" "Skip restic backup after merge (--no-restic)"
-      ui.Widget "RowLayout"
-        ui.Attached "Layout"
-          ui.flag "fillWidth" true
-        ui.num "spacing" 8.0
-        ui.Widget "Item"
-          ui.Attached "Layout"
-            ui.flag "fillWidth" true
-        ui.Widget "PushButton"
-          ui.text "text" "Cancel"
-          ui.action "clicked" (fn (s:ui.Scope) -> ui.Value = (dataValue.call_method (ui.lookup s "sh") "close" []))
-        ui.Widget "PushButton"
-          ui.text "text" "Start Run"
-          ui.flag "primary" true
+      locals = rootScope
+      set (lookup context scopeObject locals "newExportCheck") "checked" (bool false)
+      set (lookup context scopeObject locals "forceLoginCheck") "checked" (bool false)
+      set (lookup context scopeObject locals "forceCleanCheck") "checked" (bool false)
+      set (lookup context scopeObject locals "skipExtractCheck") "checked" (bool false)
+      set (lookup context scopeObject locals "skipResticCheck") "checked" (bool false)
+      invoke context scopeObject locals "open" []
+      undefined
+    title: "Custom Takeout Run"
+    message: "Choose one-off options for this run. Saved defaults remain unchanged."
+    width:
+      value0 = if truthy (ui.lookup s "parent") then (sub (get (ui.lookup s "parent") "width") (num 40.0)) else (num 480.0)
+      (call_method (ui.lookup s "Math") "min" [value0, (call_method (ui.lookup s "Math") "round" [(mul (num 440.0) (get (ui.lookup s "Theme") "pt"))])])
+    ColumnLayout
+      width: get (ui.lookup s "parent") "width"
+      spacing: 10.0
+      GCheck
+        @id newExportCheck
+        text: "Force brand-new export (--new-export)"
+        tip: "Ignore any earlier Takeout email and request a fresh export now"
+      GCheck
+        @id forceLoginCheck
+        text: "Force browser Google login first (--force-login)"
+        tip: "Open the dedicated browser profile to sign in before checking Gmail"
+      GCheck
+        @id forceCleanCheck
+        text: "Delete old raw archives without prompting (--force)"
+      GCheck
+        @id skipExtractCheck
+        text: "Download only — skip extraction (--skip-extract)"
+      GCheck
+        @id skipResticCheck
+        text: "Skip restic backup after merge (--no-restic)"
+      RowLayout
+        @attached Layout
+          fillWidth: true
+        spacing: 8.0
+        Item
+          @attached Layout
+            fillWidth: true
+        PushButton
+          text: "Cancel"
+          ui.action "clicked" (fn (s:ui.Scope) -> ui.Value = (call_method (ui.lookup s "sh") "close" []))
+        PushButton
+          text: "Start Run"
+          primary: true
           ui.on "clicked" fn (context:i64, scopeObject:i64, arguments:Array[ui.Value]) -> ui.Value
-            locals = dataValue.rootScope
-            _ = (dataValue.call_method (dataValue.lookup context scopeObject locals "sh") "close" [])
-            _q_t3 = dataValue.new_obj
-            dataValue.obj_put _q_t3 "new_export" (dataValue.get (dataValue.lookup context scopeObject locals "newExportCheck") "checked")
-            dataValue.obj_put _q_t3 "force_login" (dataValue.get (dataValue.lookup context scopeObject locals "forceLoginCheck") "checked")
-            dataValue.obj_put _q_t3 "force_clean_raw" (dataValue.get (dataValue.lookup context scopeObject locals "forceCleanCheck") "checked")
-            dataValue.obj_put _q_t3 "skip_extract" (dataValue.get (dataValue.lookup context scopeObject locals "skipExtractCheck") "checked")
-            dataValue.obj_put _q_t3 "skip_restic" (dataValue.get (dataValue.lookup context scopeObject locals "skipResticCheck") "checked")
-            _ = (dataValue.call_method (dataValue.get (dataValue.lookup context scopeObject locals "sh") "win") "startTakeout" [(dataValue.object _q_t3)])
-            dataValue.undefined
+            locals = rootScope
+            call_method (lookup context scopeObject locals "sh") "close" []
+            value3 = new_obj
+            obj_put value3 "new_export" (get (lookup context scopeObject locals "newExportCheck") "checked")
+            obj_put value3 "force_login" (get (lookup context scopeObject locals "forceLoginCheck") "checked")
+            obj_put value3 "force_clean_raw" (get (lookup context scopeObject locals "forceCleanCheck") "checked")
+            obj_put value3 "skip_extract" (get (lookup context scopeObject locals "skipExtractCheck") "checked")
+            obj_put value3 "skip_restic" (get (lookup context scopeObject locals "skipResticCheck") "checked")
+            call_method (get (lookup context scopeObject locals "sh") "win") "startTakeout" [(object value3)]
+            undefined
 
 pub def register -> ()
   ui_items.init

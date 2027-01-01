@@ -1,579 +1,498 @@
+from ui_values import orDefault
 import ui_component as ui
 import ui_core
 import ui_items
-import ui_values as dataValue
+from ui_values import Object, Value, childScope, set, lookup, bool, undefined, obj_put
+from ui_values import arg, call_method, get, arr, num, str, truthy, seq
+from ui_values import add, gt, sub, lnot, rootScope, ge, assign, new_obj
+from ui_values import object, fun, Call, invoke
 
 
-pub def sv_loadSnapshotsCallback context:i64 scopeObject:i64 parentEnv:Arc[dataValue.Object] arguments:Array[dataValue.Value] -> dataValue.Value
-  locals = dataValue.childScope parentEnv
-  _ = (dataValue.set (dataValue.lookup context scopeObject locals "sv") "loading" (dataValue.bool false))
-  dataValue.undefined
+pub def sv_loadSnapshotsCallback context:i64 scopeObject:i64 parentEnv:Arc[Object] arguments:Array[Value] -> Value
+  locals = childScope parentEnv
+  set (lookup context scopeObject locals "sv") "loading" (bool false)
+  undefined
 
-pub def sv_loadSnapshotsCallback2 context:i64 scopeObject:i64 parentEnv:Arc[dataValue.Object] arguments:Array[dataValue.Value] -> dataValue.Value
-  locals = dataValue.childScope parentEnv
-  dataValue.obj_put locals "err" (dataValue.arg arguments 0)
-  _ = (dataValue.set (dataValue.lookup context scopeObject locals "sv") "loading" (dataValue.bool false))
-  _ = (dataValue.call_method (dataValue.get (dataValue.get (dataValue.lookup context scopeObject locals "sv") "win") "toast") "show" [(dataValue.lookup context scopeObject locals "err"), (dataValue.arr []), (dataValue.bool true)])
-  dataValue.undefined
-
-pub def _q_bind_16 context:i64 scopeObject:i64 -> dataValue.Value
-  locals = dataValue.rootScope
-  (dataValue.lookup context scopeObject locals "parent")
+pub def sv_loadSnapshotsCallback2 context:i64 scopeObject:i64 parentEnv:Arc[Object] arguments:Array[Value] -> Value
+  locals = childScope parentEnv
+  obj_put locals "err" (arg arguments 0)
+  set (lookup context scopeObject locals "sv") "loading" (bool false)
+  call_method (get (get (lookup context scopeObject locals "sv") "win") "toast") "show" [(lookup context scopeObject locals "err"), (arr []), (bool true)]
+  undefined
 
 pub def buildItem_delegate buildRequest:ui_core.BuildReq -> i64
   ui.mount "" buildRequest view1
 
 def view1 -> ui.Entry
-  ui.Widget "Item"
-    ui.id "srow"
-    ui.property "modelData" "var" (dataValue.undefined)
-    ui.property "index" "int" (dataValue.num 0.0)
-    ui.readonly "sid" "string" (dataValue.str "")
-    ui.readonly "selected" "bool" (dataValue.bool false)
-    ui.live "sid" fn (s:ui.Scope) -> ui.Value
-      mut _q_t1 = (dataValue.get (ui.lookup s "modelData") "short_id")
-      if not (dataValue.truthy _q_t1)
-        mut _q_t2 = (dataValue.get (ui.lookup s "modelData") "id")
-        if not (dataValue.truthy _q_t2)
-          _q_t2 = (dataValue.str "")
-        _q_t1 = (dataValue.call_method _q_t2 "slice" [(dataValue.num 0.0), (dataValue.num 8.0)])
-      _q_t1
-    ui.live "selected" fn (s:ui.Scope) -> ui.Value
-      (dataValue.seq (dataValue.get (ui.lookup s "sv") "selectedSnapId") (ui.lookup s "sid"))
-    ui.explicit "width"
-    ui.live "width" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "parent") "width")
-    ui.explicit "height"
-    ui.live "height" fn (s:ui.Scope) -> ui.Value
-      (dataValue.call_method (ui.lookup s "Math") "max" [(dataValue.num 54.0), (dataValue.add (dataValue.get (ui.lookup s "snapRow") "implicitHeight") (dataValue.num 16.0))])
-    ui.Widget "Rectangle"
-      ui.live "visible" (fn (s:ui.Scope) -> ui.Value = dataValue.gt (ui.lookup s "index") (dataValue.num 0.0))
-      ui.num "x" 12.0
-      ui.explicit "width"
-      ui.live "width" fn (s:ui.Scope) -> ui.Value
-        (dataValue.sub (dataValue.get (ui.lookup s "parent") "width") (dataValue.num 24.0))
-      ui.explicit "height"
-      ui.num "height" 1.0
-      ui.live "color" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "separator")
-    ui.Widget "Rectangle"
-      ui.live "fill" (fn (s:ui.Scope) -> ui.Value = ui.lookup s "parent") "anchors"
-      ui.value "margins" (dataValue.num 4.0) "anchors"
-      ui.live "radius" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "radius")
-      ui.live "color" fn (s:ui.Scope) -> ui.Value
-        mut _q_t3 = dataValue.undefined
-        if dataValue.truthy (dataValue.get (ui.lookup s "srow") "selected")
-          _q_t3 = (dataValue.call_method (ui.lookup s "Qt") "rgba" [(dataValue.get (dataValue.get (ui.lookup s "Theme") "accent") "r"), (dataValue.get (dataValue.get (ui.lookup s "Theme") "accent") "g"), (dataValue.get (dataValue.get (ui.lookup s "Theme") "accent") "b"), (dataValue.num 0.16)])
+  Item
+    @id srow
+    @property modelData: var = (undefined)
+    @property index: int = (num 0.0)
+    @readonly sid: string = (str "")
+    @readonly selected: bool = (bool false)
+    sid:
+      mut value1 = (get (ui.lookup s "modelData") "short_id")
+      if not (truthy value1)
+        value2 = orDefault (get (ui.lookup s "modelData") "id") (str "")
+        value1 = (call_method value2 "slice" [(num 0.0), (num 8.0)])
+      value1
+    selected:
+      (seq (get (ui.lookup s "sv") "selectedSnapId") (ui.lookup s "sid"))
+    width: get (ui.lookup s "parent") "width"
+    height:
+      (call_method (ui.lookup s "Math") "max" [(num 54.0), (add (get (ui.lookup s "snapRow") "implicitHeight") (num 16.0))])
+    Rectangle
+      visible: gt (ui.lookup s "index") (num 0.0)
+      x: 12.0
+      width:
+        (sub (get (ui.lookup s "parent") "width") (num 24.0))
+      height: 1.0
+      color: get (ui.lookup s "Theme") "separator"
+    Rectangle
+      anchors.fill: ui.lookup s "parent"
+      ui.value "margins" (num 4.0) "anchors"
+      radius: get (ui.lookup s "Theme") "radius"
+      color:
+        mut value3 = undefined
+        if truthy (get (ui.lookup s "srow") "selected")
+          value3 = (call_method (ui.lookup s "Qt") "rgba" [(get (get (ui.lookup s "Theme") "accent") "r"), (get (get (ui.lookup s "Theme") "accent") "g"), (get (get (ui.lookup s "Theme") "accent") "b"), (num 0.16)])
         else
-          mut _q_t4 = dataValue.undefined
-          if dataValue.truthy (dataValue.get (ui.lookup s "sma") "containsMouse")
-            _q_t4 = (dataValue.get (ui.lookup s "Theme") "hover")
-          else
-            _q_t4 = (dataValue.str "transparent")
-          _q_t3 = _q_t4
-        _q_t3
-    ui.Widget "MouseArea"
-      ui.id "sma"
-      ui.live "fill" (fn (s:ui.Scope) -> ui.Value = ui.lookup s "parent") "anchors"
-      ui.flag "hoverEnabled" true
-      ui.live "cursorShape" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Qt") "PointingHandCursor")
-      ui.action "clicked" (fn (s:ui.Scope) -> ui.Value = (dataValue.set (ui.lookup s "sv") "selectedSnapId" (dataValue.get (ui.lookup s "srow") "sid")))
-    ui.Widget "RowLayout"
-      ui.id "snapRow"
+          value4 = if truthy (get (ui.lookup s "sma") "containsMouse") then (get (ui.lookup s "Theme") "hover") else (str "transparent")
+          value3 = value4
+        value3
+    MouseArea
+      @id sma
+      anchors.fill: ui.lookup s "parent"
+      hoverEnabled: true
+      cursorShape: get (ui.lookup s "Qt") "PointingHandCursor"
+      ui.action "clicked" (fn (s:ui.Scope) -> ui.Value = (set (ui.lookup s "sv") "selectedSnapId" (get (ui.lookup s "srow") "sid")))
+    RowLayout
+      @id snapRow
       ui.bind "left" cairnRow_anchors_left "anchors"
       ui.bind "right" cairnRow_anchors_right "anchors"
       ui.bind "verticalCenter" cairnRow_anchors_verticalCenter "anchors"
-      ui.value "leftMargin" (dataValue.num 16.0) "anchors"
-      ui.value "rightMargin" (dataValue.num 14.0) "anchors"
-      ui.num "spacing" 12.0
-      ui.Widget "GLabel"
-        ui.Attached "Layout"
-          ui.num "preferredWidth" 84.0
-        ui.Attached "Layout"
-          ui.num "minimumWidth" 84.0
+      ui.value "leftMargin" (num 16.0) "anchors"
+      ui.value "rightMargin" (num 14.0) "anchors"
+      spacing: 12.0
+      GLabel
+        @attached Layout
+          preferredWidth: 84.0
+        @attached Layout
+          minimumWidth: 84.0
         ui.bind "elide" GLabel_value_elide
-        ui.live "family" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "mono") "font"
-        ui.live "weight" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Font") "DemiBold") "font"
-        ui.live "color" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "accent")
-        ui.live "text" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "srow") "sid")
-      ui.Widget "ColumnLayout"
-        ui.Attached "Layout"
-          ui.flag "fillWidth" true
-        ui.Attached "Layout"
-          ui.num "minimumWidth" 0.0
-        ui.num "spacing" 2.0
-        ui.Widget "RowLayout"
-          ui.Attached "Layout"
-            ui.flag "fillWidth" true
-          ui.Attached "Layout"
-            ui.num "minimumWidth" 0.0
-          ui.num "spacing" 8.0
-          ui.Widget "GLabel"
+        font.family: get (ui.lookup s "Theme") "mono"
+        font.weight: get (ui.lookup s "Font") "DemiBold"
+        color: get (ui.lookup s "Theme") "accent"
+        text: get (ui.lookup s "srow") "sid"
+      ColumnLayout
+        @attached Layout
+          fillWidth: true
+        @attached Layout
+          minimumWidth: 0.0
+        spacing: 2.0
+        RowLayout
+          @attached Layout
+            fillWidth: true
+          @attached Layout
+            minimumWidth: 0.0
+          spacing: 8.0
+          GLabel
             ui.bind "elide" GLabel_value_elide
-            ui.live "weight" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Font") "DemiBold") "font"
-            ui.live "text" fn (s:ui.Scope) -> ui.Value
-              (dataValue.call_method (ui.lookup s "Theme") "fmtDateTime" [(dataValue.get (ui.lookup s "modelData") "time")])
-          ui.Widget "GLabel"
-            ui.Attached "Layout"
-              ui.value "fillWidth" (dataValue.bool true)
+            font.weight: get (ui.lookup s "Font") "DemiBold"
+            text:
+              (call_method (ui.lookup s "Theme") "fmtDateTime" [(get (ui.lookup s "modelData") "time")])
+          GLabel
+            @attached Layout
+              ui.value "fillWidth" (bool true)
             ui.bind "wrapMode" GLabel_value_wrapMode
             ui.bind "elide" GLabel_value_elide
-            ui.live "pixelSize" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "small") "font"
-            ui.live "color" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "fgSecondary")
-            ui.live "text" fn (s:ui.Scope) -> ui.Value
-              mut _q_t6 = (dataValue.get (ui.lookup s "modelData") "hostname")
-              if not (dataValue.truthy _q_t6)
-                _q_t6 = (dataValue.str "")
-              (dataValue.add (dataValue.add (dataValue.add (dataValue.str "(") (dataValue.call_method (ui.lookup s "Theme") "fmtRelTime" [(dataValue.get (ui.lookup s "modelData") "time")])) (dataValue.str ")  ·  ")) _q_t6)
-        ui.Widget "GLabel"
-          ui.Attached "Layout"
-            ui.flag "fillWidth" true
+            font.pixelSize: get (ui.lookup s "Theme") "small"
+            color: get (ui.lookup s "Theme") "fgSecondary"
+            text:
+              value6 = orDefault (get (ui.lookup s "modelData") "hostname") (str "")
+              (add (add (add (str "(") (call_method (ui.lookup s "Theme") "fmtRelTime" [(get (ui.lookup s "modelData") "time")])) (str ")  ·  ")) value6)
+        GLabel
+          @attached Layout
+            fillWidth: true
           ui.bind "wrapMode" GLabel_value_wrapMode2
           ui.bind "elide" GLabel_value_elide
-          ui.live "pixelSize" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "caption") "font"
-          ui.live "color" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "fgTertiary")
-          ui.live "text" fn (s:ui.Scope) -> ui.Value
-            mut _q_t8 = (dataValue.get (ui.lookup s "modelData") "paths")
-            if not (dataValue.truthy _q_t8)
-              _q_t8 = (dataValue.arr [])
-            mut _q_t9 = (dataValue.get (ui.lookup s "modelData") "tags")
-            if dataValue.truthy _q_t9
-              _q_t9 = (dataValue.get (dataValue.get (ui.lookup s "modelData") "tags") "length")
-            mut _q_t10 = dataValue.undefined
-            if dataValue.truthy _q_t9
-              _q_t10 = (dataValue.add (dataValue.add (dataValue.str "  [") (dataValue.call_method (dataValue.get (ui.lookup s "modelData") "tags") "join" [(dataValue.str ", ")])) (dataValue.str "]"))
-            else
-              _q_t10 = (dataValue.str "")
-            (dataValue.add (dataValue.call_method _q_t8 "join" [(dataValue.str ", ")]) _q_t10)
-      ui.Widget "PushButton"
-        ui.text "text" "Mount"
-        ui.live "enabled" fn (s:ui.Scope) -> ui.Value
-          (dataValue.lnot (dataValue.get (dataValue.get (dataValue.get (ui.lookup s "sv") "win") "runState") "mount_active"))
-        ui.action "clicked" (fn (s:ui.Scope) -> ui.Value = (dataValue.call_method (dataValue.get (ui.lookup s "sv") "win") "mountSnapshot" [(dataValue.get (ui.lookup s "srow") "sid")]))
+          font.pixelSize: get (ui.lookup s "Theme") "caption"
+          color: get (ui.lookup s "Theme") "fgTertiary"
+          text:
+            mut value8 = (get (ui.lookup s "modelData") "paths")
+            if not (truthy value8)
+              value8 = (arr [])
+            mut value9 = (get (ui.lookup s "modelData") "tags")
+            if truthy value9
+              value9 = (get (get (ui.lookup s "modelData") "tags") "length")
+            value10 = if truthy value9 then (add (add (str "  [") (call_method (get (ui.lookup s "modelData") "tags") "join" [(str ", ")])) (str "]")) else (str "")
+            (add (call_method value8 "join" [(str ", ")]) value10)
+      PushButton
+        text: "Mount"
+        enabled:
+          (lnot (get (get (get (ui.lookup s "sv") "win") "runState") "mount_active"))
+        ui.action "clicked" (fn (s:ui.Scope) -> ui.Value = (call_method (get (ui.lookup s "sv") "win") "mountSnapshot" [(get (ui.lookup s "srow") "sid")]))
 
-pub def GLabel_value_wrapMode context:i64 scopeObject:i64 -> dataValue.Value
-  locals = dataValue.rootScope
-  (dataValue.get (dataValue.lookup context scopeObject locals "Text") "Wrap")
+pub def GLabel_value_wrapMode context:i64 scopeObject:i64 -> Value
+  locals = rootScope
+  (get (lookup context scopeObject locals "Text") "Wrap")
 
-pub def GLabel_value_wrapMode2 context:i64 scopeObject:i64 -> dataValue.Value
-  locals = dataValue.rootScope
-  (dataValue.get (dataValue.lookup context scopeObject locals "Text") "WrapAnywhere")
+pub def GLabel_value_wrapMode2 context:i64 scopeObject:i64 -> Value
+  locals = rootScope
+  (get (lookup context scopeObject locals "Text") "WrapAnywhere")
 
-pub def ColumnLayout_value_width context:i64 scopeObject:i64 -> dataValue.Value
-  locals = dataValue.rootScope
-  bw = dataValue.get (dataValue.lookup context scopeObject locals "body") "width"
-  cw = dataValue.get (dataValue.lookup context scopeObject locals "ctrlRow") "implicitWidth"
-  rem = dataValue.sub (dataValue.sub bw cw) (dataValue.num 12.0)
-  if dataValue.truthy (dataValue.ge rem (dataValue.num 240.0))
+pub def ColumnLayout_value_width context:i64 scopeObject:i64 -> Value
+  locals = rootScope
+  bw = get (lookup context scopeObject locals "body") "width"
+  cw = get (lookup context scopeObject locals "ctrlRow") "implicitWidth"
+  rem = sub (sub bw cw) (num 12.0)
+  if truthy (ge rem (num 240.0))
     return rem
   bw
 
-pub def GLabel_value_elide context:i64 scopeObject:i64 -> dataValue.Value
-  locals = dataValue.rootScope
-  (dataValue.get (dataValue.lookup context scopeObject locals "Text") "ElideNone")
+pub def GLabel_value_elide context:i64 scopeObject:i64 -> Value
+  locals = rootScope
+  (get (lookup context scopeObject locals "Text") "ElideNone")
 
-pub def cairnRow_anchors_left context:i64 scopeObject:i64 -> dataValue.Value
-  locals = dataValue.rootScope
-  (dataValue.get (dataValue.lookup context scopeObject locals "parent") "left")
+pub def cairnRow_anchors_left context:i64 scopeObject:i64 -> Value
+  locals = rootScope
+  (get (lookup context scopeObject locals "parent") "left")
 
-pub def cairnRow_anchors_right context:i64 scopeObject:i64 -> dataValue.Value
-  locals = dataValue.rootScope
-  (dataValue.get (dataValue.lookup context scopeObject locals "parent") "right")
+pub def cairnRow_anchors_right context:i64 scopeObject:i64 -> Value
+  locals = rootScope
+  (get (lookup context scopeObject locals "parent") "right")
 
-pub def cairnRow_anchors_verticalCenter context:i64 scopeObject:i64 -> dataValue.Value
-  locals = dataValue.rootScope
-  (dataValue.get (dataValue.lookup context scopeObject locals "parent") "verticalCenter")
+pub def cairnRow_anchors_verticalCenter context:i64 scopeObject:i64 -> Value
+  locals = rootScope
+  (get (lookup context scopeObject locals "parent") "verticalCenter")
 
-pub def Rectangle_border_color context:i64 scopeObject:i64 -> dataValue.Value
-  locals = dataValue.rootScope
-  mut _q_t28 = dataValue.undefined
-  if dataValue.truthy (dataValue.get (dataValue.get (dataValue.get (dataValue.lookup context scopeObject locals "sv") "win") "runState") "mount_active")
-    _q_t28 = (dataValue.call_method (dataValue.lookup context scopeObject locals "Qt") "rgba" [(dataValue.get (dataValue.get (dataValue.lookup context scopeObject locals "Theme") "good") "r"), (dataValue.get (dataValue.get (dataValue.lookup context scopeObject locals "Theme") "good") "g"), (dataValue.get (dataValue.get (dataValue.lookup context scopeObject locals "Theme") "good") "b"), (dataValue.num 0.5)])
-  else
-    _q_t28 = (dataValue.get (dataValue.lookup context scopeObject locals "Theme") "separator")
-  _q_t28
+pub def Rectangle_border_color context:i64 scopeObject:i64 -> Value
+  locals = rootScope
+  value28 = if truthy (get (get (get (lookup context scopeObject locals "sv") "win") "runState") "mount_active") then (call_method (lookup context scopeObject locals "Qt") "rgba" [(get (get (lookup context scopeObject locals "Theme") "good") "r"), (get (get (lookup context scopeObject locals "Theme") "good") "g"), (get (get (lookup context scopeObject locals "Theme") "good") "b"), (num 0.5)]) else (get (lookup context scopeObject locals "Theme") "separator")
+  value28
 
-pub def _q_bind_55 context:i64 scopeObject:i64 -> dataValue.Value
-  locals = dataValue.rootScope
-  (dataValue.lookup context scopeObject locals "parent")
-
-pub def Rectangle_border_color2 context:i64 scopeObject:i64 -> dataValue.Value
-  locals = dataValue.rootScope
-  mut _q_t38 = dataValue.undefined
-  if dataValue.truthy (dataValue.get (dataValue.get (dataValue.lookup context scopeObject locals "sv") "win") "usingCairn")
-    _q_t38 = (dataValue.call_method (dataValue.lookup context scopeObject locals "Qt") "rgba" [(dataValue.get (dataValue.get (dataValue.lookup context scopeObject locals "Theme") "accent") "r"), (dataValue.get (dataValue.get (dataValue.lookup context scopeObject locals "Theme") "accent") "g"), (dataValue.get (dataValue.get (dataValue.lookup context scopeObject locals "Theme") "accent") "b"), (dataValue.num 0.45)])
-  else
-    _q_t38 = (dataValue.get (dataValue.lookup context scopeObject locals "Theme") "separator")
-  _q_t38
-
-pub def _q_bind_67 context:i64 scopeObject:i64 -> dataValue.Value
-  locals = dataValue.rootScope
-  (dataValue.lookup context scopeObject locals "parent")
+pub def Rectangle_border_color2 context:i64 scopeObject:i64 -> Value
+  locals = rootScope
+  value38 = if truthy (get (get (lookup context scopeObject locals "sv") "win") "usingCairn") then (call_method (lookup context scopeObject locals "Qt") "rgba" [(get (get (lookup context scopeObject locals "Theme") "accent") "r"), (get (get (lookup context scopeObject locals "Theme") "accent") "g"), (get (get (lookup context scopeObject locals "Theme") "accent") "b"), (num 0.45)]) else (get (lookup context scopeObject locals "Theme") "separator")
+  value38
 
 pub def build_SnapshotsView buildRequest:ui_core.BuildReq -> i64
   ui.mount "SnapshotsView" buildRequest view2
 
 def view2 -> ui.Entry
-  ui.Widget "Item"
-    ui.id "sv"
-    ui.property "win" "var" (dataValue.undefined)
-    ui.property "loading" "bool" (dataValue.bool false)
-    ui.property "showAll" "bool" (dataValue.bool false)
-    ui.property "selectedSnapId" "string" (dataValue.str "")
+  Item
+    @id sv
+    @property win: var = (undefined)
+    @property loading: bool = (bool false)
+    @property showAll: bool = (bool false)
+    @property selectedSnapId: string = (str "")
     ui.method "loadSnapshots" fn (context:i64, scopeObject:i64, arguments:Array[ui.Value]) -> ui.Value
-      locals = dataValue.rootScope
-      _ = (dataValue.assign context scopeObject locals "loading" (dataValue.bool true))
-      _q_t0 = dataValue.new_obj
-      dataValue.obj_put _q_t0 "all" (dataValue.get (dataValue.lookup context scopeObject locals "sv") "showAll")
-      _ = (dataValue.call_method (dataValue.get (dataValue.lookup context scopeObject locals "sv") "win") "api" [(dataValue.str "list_snapshots"), (dataValue.object _q_t0), (dataValue.fun "" (fn (invocation:dataValue.Call) -> dataValue.Value = sv_loadSnapshotsCallback context scopeObject locals invocation.args)), (dataValue.fun "" (fn (invocation:dataValue.Call) -> dataValue.Value = sv_loadSnapshotsCallback2 context scopeObject locals invocation.args))])
-      dataValue.undefined
+      locals = rootScope
+      assign context scopeObject locals "loading" (bool true)
+      value0 = new_obj
+      obj_put value0 "all" (get (lookup context scopeObject locals "sv") "showAll")
+      call_method (get (lookup context scopeObject locals "sv") "win") "api" [(str "list_snapshots"), (object value0), (fun "" (fn (invocation:Call) -> Value = sv_loadSnapshotsCallback context scopeObject locals invocation.args)), (fun "" (fn (invocation:Call) -> Value = sv_loadSnapshotsCallback2 context scopeObject locals invocation.args))]
+      undefined
     ui.factoryId "srow" "Item" buildItem_delegate
-    ui.flag "loading" false
-    ui.flag "showAll" false
-    ui.text "selectedSnapId" ""
+    loading: false
+    showAll: false
+    selectedSnapId: ""
     ui.on "visibleChanged" fn (context:i64, scopeObject:i64, arguments:Array[ui.Value]) -> ui.Value
-      locals = dataValue.rootScope
-      mut _q_t14 = (dataValue.lookup context scopeObject locals "visible")
-      if dataValue.truthy _q_t14
-        _q_t14 = (dataValue.lnot (dataValue.get (dataValue.get (dataValue.lookup context scopeObject locals "sv") "win") "testing"))
-      mut _q_t13 = _q_t14
-      if dataValue.truthy _q_t13
-        _q_t13 = (dataValue.seq (dataValue.get (dataValue.get (dataValue.get (dataValue.lookup context scopeObject locals "sv") "win") "snapshots") "length") (dataValue.num 0.0))
-      mut _q_t12 = _q_t13
-      if dataValue.truthy _q_t12
-        _q_t12 = (dataValue.lnot (dataValue.lookup context scopeObject locals "loading"))
-      mut _q_t11 = _q_t12
-      if dataValue.truthy _q_t11
-        mut _q_t15 = (dataValue.get (dataValue.get (dataValue.lookup context scopeObject locals "sv") "win") "usingCairn")
-        if not (dataValue.truthy _q_t15)
-          _q_t15 = (dataValue.get (dataValue.get (dataValue.get (dataValue.lookup context scopeObject locals "sv") "win") "envInfo") "restic_configured")
-        _q_t11 = _q_t15
-      if dataValue.truthy _q_t11
-        _ = (dataValue.invoke context scopeObject locals "loadSnapshots" [])
-      dataValue.undefined
-    ui.Widget "Flickable"
-      ui.id "flick"
-      ui.live "fill" (fn (s:ui.Scope) -> ui.Value = ui.lookup s "parent") "anchors"
-      ui.live "contentWidth" (fn (s:ui.Scope) -> ui.Value = ui.lookup s "width")
-      ui.live "contentHeight" fn (s:ui.Scope) -> ui.Value
-        (dataValue.add (dataValue.get (ui.lookup s "body") "implicitHeight") (dataValue.num 36.0))
-      ui.flag "clip" true
-      ui.Attached "ScrollBar"
+      locals = rootScope
+      mut value14 = (lookup context scopeObject locals "visible")
+      if truthy value14
+        value14 = (lnot (get (get (lookup context scopeObject locals "sv") "win") "testing"))
+      mut value13 = value14
+      if truthy value13
+        value13 = (seq (get (get (get (lookup context scopeObject locals "sv") "win") "snapshots") "length") (num 0.0))
+      mut value12 = value13
+      if truthy value12
+        value12 = (lnot (lookup context scopeObject locals "loading"))
+      mut value11 = value12
+      if truthy value11
+        mut value15 = (get (get (lookup context scopeObject locals "sv") "win") "usingCairn")
+        if not (truthy value15)
+          value15 = (get (get (get (lookup context scopeObject locals "sv") "win") "envInfo") "restic_configured")
+        value11 = value15
+      if truthy value11
+        invoke context scopeObject locals "loadSnapshots" []
+      undefined
+    Flickable
+      @id flick
+      anchors.fill: ui.lookup s "parent"
+      contentWidth: ui.lookup s "width"
+      contentHeight:
+        (add (get (ui.lookup s "body") "implicitHeight") (num 36.0))
+      clip: true
+      @attached ScrollBar
         ui.reference "vertical" 2
       ui.leaf "GScrollBar"
-      ui.Widget "KineticWheel"
-        ui.live "flickable" (fn (s:ui.Scope) -> ui.Value = ui.lookup s "flick")
-      ui.Widget "ColumnLayout"
-        ui.id "body"
-        ui.num "x" 24.0
-        ui.num "y" 18.0
-        ui.explicit "width"
-        ui.live "width" fn (s:ui.Scope) -> ui.Value
-          (dataValue.call_method (ui.lookup s "Math") "max" [(dataValue.num 360.0), (dataValue.sub (dataValue.get (ui.lookup s "flick") "width") (dataValue.num 48.0))])
-        ui.num "spacing" 16.0
-        ui.Widget "Flow"
-          ui.Attached "Layout"
-            ui.flag "fillWidth" true
-          ui.num "spacing" 10.0
-          ui.Widget "ColumnLayout"
-            ui.explicit "width"
+      KineticWheel
+        flickable: ui.lookup s "flick"
+      ColumnLayout
+        @id body
+        x: 24.0
+        y: 18.0
+        width:
+          (call_method (ui.lookup s "Math") "max" [(num 360.0), (sub (get (ui.lookup s "flick") "width") (num 48.0))])
+        spacing: 16.0
+        Flow
+          @attached Layout
+            fillWidth: true
+          spacing: 10.0
+          ColumnLayout
             ui.bind "width" ColumnLayout_value_width
-            ui.num "spacing" 2.0
-            ui.Widget "GLabel"
-              ui.Attached "Layout"
-                ui.value "fillWidth" (dataValue.bool true)
-              ui.live "wrapMode" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Text") "WordWrap")
+            spacing: 2.0
+            GLabel
+              @attached Layout
+                ui.value "fillWidth" (bool true)
+              wrapMode: get (ui.lookup s "Text") "WordWrap"
               ui.bind "elide" GLabel_value_elide
-              ui.text "text" "Restic Snapshots"
-              ui.live "pixelSize" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "large") "font"
-              ui.live "weight" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Font") "DemiBold") "font"
-            ui.Widget "GLabel"
-              ui.Attached "Layout"
-                ui.flag "fillWidth" true
-              ui.Attached "Layout"
-                ui.num "minimumWidth" 0.0
+              text: "Restic Snapshots"
+              font.pixelSize: get (ui.lookup s "Theme") "large"
+              font.weight: get (ui.lookup s "Font") "DemiBold"
+            GLabel
+              @attached Layout
+                fillWidth: true
+              @attached Layout
+                minimumWidth: 0.0
               ui.bind "wrapMode" GLabel_value_wrapMode2
-              ui.live "elide" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Text") "ElideNone")
-              ui.live "pixelSize" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "small") "font"
-              ui.live "color" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "fgSecondary")
-              ui.live "text" fn (s:ui.Scope) -> ui.Value
-                mut _q_t20 = dataValue.undefined
-                if dataValue.truthy (dataValue.get (dataValue.get (ui.lookup s "sv") "win") "usingCairn")
-                  mut _q_t21 = (dataValue.get (dataValue.get (dataValue.get (ui.lookup s "sv") "win") "cairnInfo") "effective_repo_name")
-                  if not (dataValue.truthy _q_t21)
-                    _q_t21 = (dataValue.get (dataValue.get (dataValue.get (ui.lookup s "sv") "win") "cairnInfo") "effective_repo_id")
-                  mut _q_t22 = (dataValue.get (dataValue.get (dataValue.get (ui.lookup s "sv") "win") "cairnInfo") "effective_repo_uri")
-                  if not (dataValue.truthy _q_t22)
-                    _q_t22 = (dataValue.str "")
-                  _q_t20 = (dataValue.add (dataValue.add (dataValue.add (dataValue.add (dataValue.str "Cairn · ") _q_t21) (dataValue.str "  (")) _q_t22) (dataValue.str ")"))
+              elide: get (ui.lookup s "Text") "ElideNone"
+              font.pixelSize: get (ui.lookup s "Theme") "small"
+              color: get (ui.lookup s "Theme") "fgSecondary"
+              text:
+                mut value20 = undefined
+                if truthy (get (get (ui.lookup s "sv") "win") "usingCairn")
+                  mut value21 = (get (get (get (ui.lookup s "sv") "win") "cairnInfo") "effective_repo_name")
+                  if not (truthy value21)
+                    value21 = (get (get (get (ui.lookup s "sv") "win") "cairnInfo") "effective_repo_id")
+                  value22 = orDefault (get (get (get (ui.lookup s "sv") "win") "cairnInfo") "effective_repo_uri") (str "")
+                  value20 = (add (add (add (add (str "Cairn · ") value21) (str "  (")) value22) (str ")"))
                 else
-                  mut _q_t23 = (dataValue.get (dataValue.get (dataValue.get (ui.lookup s "sv") "win") "cfg") "restic_repo")
-                  if not (dataValue.truthy _q_t23)
-                    _q_t23 = (dataValue.str "Link a Cairn repository or restic repo in Configuration")
-                  _q_t20 = _q_t23
-                _q_t20
-          ui.Widget "Row"
-            ui.id "ctrlRow"
-            ui.num "spacing" 8.0
-            ui.Widget "GCheck"
+                  value23 = orDefault (get (get (get (ui.lookup s "sv") "win") "cfg") "restic_repo") (str "Link a Cairn repository or restic repo in Configuration")
+                  value20 = value23
+                value20
+          Row
+            @id ctrlRow
+            spacing: 8.0
+            GCheck
               ui.bind "verticalCenter" cairnRow_anchors_verticalCenter "anchors"
-              ui.text "text" "All tags"
-              ui.live "checked" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "sv") "showAll")
-              ui.text "tip" "Show all snapshots in the repo, not just autotakeout-tagged ones"
+              text: "All tags"
+              checked: get (ui.lookup s "sv") "showAll"
+              tip: "Show all snapshots in the repo, not just autotakeout-tagged ones"
               ui.on "toggled" fn (context:i64, scopeObject:i64, arguments:Array[ui.Value]) -> ui.Value
-                locals = dataValue.rootScope
-                _ = (dataValue.set (dataValue.lookup context scopeObject locals "sv") "showAll" (dataValue.lookup context scopeObject locals "checked"))
-                _ = (dataValue.call_method (dataValue.lookup context scopeObject locals "sv") "loadSnapshots" [])
-                dataValue.undefined
-            ui.Widget "PushButton"
-              ui.live "text" fn (s:ui.Scope) -> ui.Value
-                mut _q_t24 = dataValue.undefined
-                if dataValue.truthy (dataValue.get (ui.lookup s "sv") "loading")
-                  _q_t24 = (dataValue.str "Loading…")
-                else
-                  _q_t24 = (dataValue.str "Refresh")
-                _q_t24
-              ui.live "enabled" (fn (s:ui.Scope) -> ui.Value = dataValue.lnot (dataValue.get (ui.lookup s "sv") "loading"))
-              ui.action "clicked" (fn (s:ui.Scope) -> ui.Value = (dataValue.call_method (ui.lookup s "sv") "loadSnapshots" []))
-            ui.Widget "PushButton"
-              ui.text "text" "Prune Old…"
-              ui.live "enabled" fn (s:ui.Scope) -> ui.Value
-                (dataValue.lnot (dataValue.get (dataValue.get (dataValue.get (ui.lookup s "sv") "win") "runState") "active"))
-              ui.action "clicked" (fn (s:ui.Scope) -> ui.Value = (dataValue.call_method (dataValue.get (ui.lookup s "sv") "win") "openPruneSheet" []))
-            ui.Widget "PushButton"
-              ui.text "text" "Verify Backup"
-              ui.flag "primary" true
-              ui.live "enabled" fn (s:ui.Scope) -> ui.Value
-                (dataValue.lnot (dataValue.get (dataValue.get (dataValue.get (ui.lookup s "sv") "win") "runState") "active"))
-              ui.action "clicked" (fn (s:ui.Scope) -> ui.Value = (dataValue.call_method (dataValue.get (ui.lookup s "sv") "win") "startVerify" [(dataValue.bool false)]))
-        ui.Widget "RowLayout"
-          ui.Attached "Layout"
-            ui.flag "fillWidth" true
-          ui.num "spacing" 12.0
-          ui.Widget "Rectangle"
-            ui.Attached "Layout"
-              ui.flag "fillWidth" true
-            ui.Attached "Layout"
-              ui.num "preferredWidth" 1.0
-            ui.Attached "Layout"
-              ui.flag "fillHeight" true
-            ui.live "implicitHeight" fn (s:ui.Scope) -> ui.Value
-              (dataValue.call_method (ui.lookup s "Math") "max" [(dataValue.num 74.0), (dataValue.add (dataValue.get (ui.lookup s "fuseRow") "implicitHeight") (dataValue.num 28.0))])
-            ui.live "radius" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "glassRadius")
-            ui.live "color" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "field")
+                locals = rootScope
+                set (lookup context scopeObject locals "sv") "showAll" (lookup context scopeObject locals "checked")
+                call_method (lookup context scopeObject locals "sv") "loadSnapshots" []
+                undefined
+            PushButton
+              text:
+                value24 = if truthy (get (ui.lookup s "sv") "loading") then (str "Loading…") else (str "Refresh")
+                value24
+              enabled: lnot (get (ui.lookup s "sv") "loading")
+              ui.action "clicked" (fn (s:ui.Scope) -> ui.Value = (call_method (ui.lookup s "sv") "loadSnapshots" []))
+            PushButton
+              text: "Prune Old…"
+              enabled:
+                (lnot (get (get (get (ui.lookup s "sv") "win") "runState") "active"))
+              ui.action "clicked" (fn (s:ui.Scope) -> ui.Value = (call_method (get (ui.lookup s "sv") "win") "openPruneSheet" []))
+            PushButton
+              text: "Verify Backup"
+              primary: true
+              enabled:
+                (lnot (get (get (get (ui.lookup s "sv") "win") "runState") "active"))
+              ui.action "clicked" (fn (s:ui.Scope) -> ui.Value = (call_method (get (ui.lookup s "sv") "win") "startVerify" [(bool false)]))
+        RowLayout
+          @attached Layout
+            fillWidth: true
+          spacing: 12.0
+          Rectangle
+            @attached Layout
+              fillWidth: true
+            @attached Layout
+              preferredWidth: 1.0
+            @attached Layout
+              fillHeight: true
+            implicitHeight:
+              (call_method (ui.lookup s "Math") "max" [(num 74.0), (add (get (ui.lookup s "fuseRow") "implicitHeight") (num 28.0))])
+            radius: get (ui.lookup s "Theme") "glassRadius"
+            color: get (ui.lookup s "Theme") "field"
             ui.bind "color" Rectangle_border_color "border"
-            ui.Widget "RowLayout"
-              ui.id "fuseRow"
+            RowLayout
+              @id fuseRow
               ui.bind "left" cairnRow_anchors_left "anchors"
               ui.bind "right" cairnRow_anchors_right "anchors"
               ui.bind "verticalCenter" cairnRow_anchors_verticalCenter "anchors"
-              ui.value "leftMargin" (dataValue.num 14.0) "anchors"
-              ui.value "rightMargin" (dataValue.num 14.0) "anchors"
-              ui.num "spacing" 10.0
-              ui.Widget "Rectangle"
-                ui.explicit "width"
-                ui.num "width" 9.0
-                ui.explicit "height"
-                ui.num "height" 9.0
-                ui.num "radius" 4.5
-                ui.live "color" fn (s:ui.Scope) -> ui.Value
-                  mut _q_t29 = dataValue.undefined
-                  if dataValue.truthy (dataValue.get (dataValue.get (dataValue.get (ui.lookup s "sv") "win") "runState") "mount_active")
-                    _q_t29 = (dataValue.get (ui.lookup s "Theme") "good")
-                  else
-                    _q_t29 = (dataValue.get (ui.lookup s "Theme") "fgTertiary")
-                  _q_t29
-              ui.Widget "ColumnLayout"
-                ui.Attached "Layout"
-                  ui.flag "fillWidth" true
-                ui.Attached "Layout"
-                  ui.num "minimumWidth" 0.0
-                ui.num "spacing" 2.0
-                ui.Widget "GLabel"
-                  ui.Attached "Layout"
-                    ui.flag "fillWidth" true
+              ui.value "leftMargin" (num 14.0) "anchors"
+              ui.value "rightMargin" (num 14.0) "anchors"
+              spacing: 10.0
+              Rectangle
+                width: 9.0
+                height: 9.0
+                radius: 4.5
+                color:
+                  value29 = if truthy (get (get (get (ui.lookup s "sv") "win") "runState") "mount_active") then (get (ui.lookup s "Theme") "good") else (get (ui.lookup s "Theme") "fgTertiary")
+                  value29
+              ColumnLayout
+                @attached Layout
+                  fillWidth: true
+                @attached Layout
+                  minimumWidth: 0.0
+                spacing: 2.0
+                GLabel
+                  @attached Layout
+                    fillWidth: true
                   ui.bind "wrapMode" GLabel_value_wrapMode
                   ui.bind "elide" GLabel_value_elide
-                  ui.text "text" "FUSE Snapshot Mount"
-                  ui.live "weight" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Font") "DemiBold") "font"
-                ui.Widget "GLabel"
-                  ui.Attached "Layout"
-                    ui.flag "fillWidth" true
+                  text: "FUSE Snapshot Mount"
+                  font.weight: get (ui.lookup s "Font") "DemiBold"
+                GLabel
+                  @attached Layout
+                    fillWidth: true
                   ui.bind "wrapMode" GLabel_value_wrapMode
                   ui.bind "elide" GLabel_value_elide
-                  ui.live "pixelSize" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "small") "font"
-                  ui.live "color" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "fgSecondary")
-                  ui.live "text" fn (s:ui.Scope) -> ui.Value
-                    mut _q_t33 = dataValue.undefined
-                    if dataValue.truthy (dataValue.get (dataValue.get (dataValue.get (ui.lookup s "sv") "win") "runState") "mount_active")
-                      _q_t33 = (dataValue.add (dataValue.str "Mounted: ") (dataValue.get (dataValue.get (dataValue.get (ui.lookup s "sv") "win") "runState") "mount_snapshot"))
-                    else
-                      _q_t33 = (dataValue.str "Mount snapshot in Files")
-                    _q_t33
-              ui.Widget "PushButton"
-                ui.live "text" fn (s:ui.Scope) -> ui.Value
-                  mut _q_t34 = dataValue.undefined
-                  if dataValue.truthy (dataValue.get (dataValue.get (dataValue.get (ui.lookup s "sv") "win") "runState") "mount_active")
-                    _q_t34 = (dataValue.str "Unmount")
-                  else
-                    _q_t34 = (dataValue.str "Mount")
-                  _q_t34
-                ui.live "destructive" fn (s:ui.Scope) -> ui.Value
-                  (dataValue.seq (dataValue.get (dataValue.get (dataValue.get (ui.lookup s "sv") "win") "runState") "mount_active") (dataValue.bool true))
+                  font.pixelSize: get (ui.lookup s "Theme") "small"
+                  color: get (ui.lookup s "Theme") "fgSecondary"
+                  text:
+                    value33 = if truthy (get (get (get (ui.lookup s "sv") "win") "runState") "mount_active") then (add (str "Mounted: ") (get (get (get (ui.lookup s "sv") "win") "runState") "mount_snapshot")) else (str "Mount snapshot in Files")
+                    value33
+              PushButton
+                text:
+                  value34 = if truthy (get (get (get (ui.lookup s "sv") "win") "runState") "mount_active") then (str "Unmount") else (str "Mount")
+                  value34
+                destructive:
+                  (seq (get (get (get (ui.lookup s "sv") "win") "runState") "mount_active") (bool true))
                 ui.on "clicked" fn (context:i64, scopeObject:i64, arguments:Array[ui.Value]) -> ui.Value
-                  locals = dataValue.rootScope
-                  mut _q_t35 = dataValue.undefined
-                  if dataValue.truthy (dataValue.get (dataValue.get (dataValue.get (dataValue.lookup context scopeObject locals "sv") "win") "runState") "mount_active")
-                    _q_t35 = (dataValue.call_method (dataValue.get (dataValue.lookup context scopeObject locals "sv") "win") "unmountSnapshot" [])
-                  else
-                    _q_t35 = (dataValue.call_method (dataValue.get (dataValue.lookup context scopeObject locals "sv") "win") "mountSnapshot" [(dataValue.get (dataValue.lookup context scopeObject locals "sv") "selectedSnapId")])
-                  _ = _q_t35
-                  dataValue.undefined
-          ui.Widget "Rectangle"
-            ui.Attached "Layout"
-              ui.flag "fillWidth" true
-            ui.Attached "Layout"
-              ui.num "preferredWidth" 1.0
-            ui.Attached "Layout"
-              ui.flag "fillHeight" true
-            ui.live "implicitHeight" fn (s:ui.Scope) -> ui.Value
-              (dataValue.call_method (ui.lookup s "Math") "max" [(dataValue.num 74.0), (dataValue.add (dataValue.get (ui.lookup s "cairnRow") "implicitHeight") (dataValue.num 28.0))])
-            ui.live "radius" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "glassRadius")
-            ui.live "color" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "field")
+                  locals = rootScope
+                  value35 = if truthy (get (get (get (lookup context scopeObject locals "sv") "win") "runState") "mount_active") then (call_method (get (lookup context scopeObject locals "sv") "win") "unmountSnapshot" []) else (call_method (get (lookup context scopeObject locals "sv") "win") "mountSnapshot" [(get (lookup context scopeObject locals "sv") "selectedSnapId")])
+                  undefined
+          Rectangle
+            @attached Layout
+              fillWidth: true
+            @attached Layout
+              preferredWidth: 1.0
+            @attached Layout
+              fillHeight: true
+            implicitHeight:
+              (call_method (ui.lookup s "Math") "max" [(num 74.0), (add (get (ui.lookup s "cairnRow") "implicitHeight") (num 28.0))])
+            radius: get (ui.lookup s "Theme") "glassRadius"
+            color: get (ui.lookup s "Theme") "field"
             ui.bind "color" Rectangle_border_color2 "border"
-            ui.Widget "RowLayout"
-              ui.id "cairnRow"
+            RowLayout
+              @id cairnRow
               ui.bind "left" cairnRow_anchors_left "anchors"
               ui.bind "right" cairnRow_anchors_right "anchors"
               ui.bind "verticalCenter" cairnRow_anchors_verticalCenter "anchors"
-              ui.value "leftMargin" (dataValue.num 14.0) "anchors"
-              ui.value "rightMargin" (dataValue.num 14.0) "anchors"
-              ui.num "spacing" 10.0
-              ui.Widget "Rectangle"
-                ui.explicit "width"
-                ui.num "width" 9.0
-                ui.explicit "height"
-                ui.num "height" 9.0
-                ui.num "radius" 4.5
-                ui.live "color" fn (s:ui.Scope) -> ui.Value
-                  mut _q_t39 = dataValue.undefined
-                  if dataValue.truthy (dataValue.get (dataValue.get (ui.lookup s "sv") "win") "usingCairn")
-                    _q_t39 = (dataValue.get (ui.lookup s "Theme") "good")
-                  else
-                    _q_t39 = (dataValue.get (ui.lookup s "Theme") "fgTertiary")
-                  _q_t39
-              ui.Widget "ColumnLayout"
-                ui.Attached "Layout"
-                  ui.flag "fillWidth" true
-                ui.Attached "Layout"
-                  ui.num "minimumWidth" 0.0
-                ui.num "spacing" 2.0
-                ui.Widget "GLabel"
-                  ui.Attached "Layout"
-                    ui.flag "fillWidth" true
+              ui.value "leftMargin" (num 14.0) "anchors"
+              ui.value "rightMargin" (num 14.0) "anchors"
+              spacing: 10.0
+              Rectangle
+                width: 9.0
+                height: 9.0
+                radius: 4.5
+                color:
+                  value39 = if truthy (get (get (ui.lookup s "sv") "win") "usingCairn") then (get (ui.lookup s "Theme") "good") else (get (ui.lookup s "Theme") "fgTertiary")
+                  value39
+              ColumnLayout
+                @attached Layout
+                  fillWidth: true
+                @attached Layout
+                  minimumWidth: 0.0
+                spacing: 2.0
+                GLabel
+                  @attached Layout
+                    fillWidth: true
                   ui.bind "wrapMode" GLabel_value_wrapMode
                   ui.bind "elide" GLabel_value_elide
-                  ui.text "text" "Cairn Backup Manager"
-                  ui.live "weight" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Font") "DemiBold") "font"
-                ui.Widget "GLabel"
-                  ui.Attached "Layout"
-                    ui.flag "fillWidth" true
+                  text: "Cairn Backup Manager"
+                  font.weight: get (ui.lookup s "Font") "DemiBold"
+                GLabel
+                  @attached Layout
+                    fillWidth: true
                   ui.bind "wrapMode" GLabel_value_wrapMode
                   ui.bind "elide" GLabel_value_elide
-                  ui.live "pixelSize" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "small") "font"
-                  ui.live "color" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "fgSecondary")
-                  ui.live "text" fn (s:ui.Scope) -> ui.Value
-                    mut _q_t43 = dataValue.undefined
-                    if dataValue.truthy (dataValue.get (dataValue.get (ui.lookup s "sv") "win") "usingCairn")
-                      mut _q_t44 = (dataValue.get (dataValue.get (dataValue.get (ui.lookup s "sv") "win") "cairnInfo") "effective_repo_name")
-                      if not (dataValue.truthy _q_t44)
-                        _q_t44 = (dataValue.get (dataValue.get (dataValue.get (ui.lookup s "sv") "win") "cairnInfo") "effective_repo_id")
-                      mut _q_t45 = dataValue.undefined
-                      if dataValue.truthy (dataValue.get (dataValue.get (dataValue.get (ui.lookup s "sv") "win") "cairnInfo") "effective_plan_name")
-                        _q_t45 = (dataValue.add (dataValue.str " · ") (dataValue.get (dataValue.get (dataValue.get (ui.lookup s "sv") "win") "cairnInfo") "effective_plan_name"))
-                      else
-                        _q_t45 = (dataValue.str " · Browse & restore")
-                      _q_t43 = (dataValue.add _q_t44 _q_t45)
+                  font.pixelSize: get (ui.lookup s "Theme") "small"
+                  color: get (ui.lookup s "Theme") "fgSecondary"
+                  text:
+                    mut value43 = undefined
+                    if truthy (get (get (ui.lookup s "sv") "win") "usingCairn")
+                      mut value44 = (get (get (get (ui.lookup s "sv") "win") "cairnInfo") "effective_repo_name")
+                      if not (truthy value44)
+                        value44 = (get (get (get (ui.lookup s "sv") "win") "cairnInfo") "effective_repo_id")
+                      value45 = if truthy (get (get (get (ui.lookup s "sv") "win") "cairnInfo") "effective_plan_name") then (add (str " · ") (get (get (get (ui.lookup s "sv") "win") "cairnInfo") "effective_plan_name")) else (str " · Browse & restore")
+                      value43 = (add value44 value45)
                     else
-                      _q_t43 = (dataValue.str "Browse snapshots & restore")
-                    _q_t43
-              ui.Widget "PushButton"
-                ui.live "visible" fn (s:ui.Scope) -> ui.Value
-                  mut _q_t46 = (dataValue.get (dataValue.get (ui.lookup s "sv") "win") "usingCairn")
-                  if dataValue.truthy _q_t46
-                    _q_t46 = (dataValue.lnot (dataValue.get (dataValue.get (dataValue.get (ui.lookup s "sv") "win") "cairnInfo") "effective_plan_id"))
-                  _q_t46
-                ui.text "text" "Link Plan"
-                ui.text "tip" "Create a manual \"Google Takeout\" backup plan in Cairn"
-                ui.action "clicked" (fn (s:ui.Scope) -> ui.Value = (dataValue.call_method (dataValue.get (ui.lookup s "sv") "win") "setupCairnPlan" [(dataValue.str "")]))
-              ui.Widget "PushButton"
-                ui.text "text" "Open Cairn"
-                ui.flag "primary" true
-                ui.live "enabled" fn (s:ui.Scope) -> ui.Value
-                  (dataValue.seq (dataValue.get (dataValue.get (dataValue.get (ui.lookup s "sv") "win") "cairnInfo") "available") (dataValue.bool true))
+                      value43 = (str "Browse snapshots & restore")
+                    value43
+              PushButton
+                visible:
+                  mut value46 = (get (get (ui.lookup s "sv") "win") "usingCairn")
+                  if truthy value46
+                    value46 = (lnot (get (get (get (ui.lookup s "sv") "win") "cairnInfo") "effective_plan_id"))
+                  value46
+                text: "Link Plan"
+                tip: "Create a manual \"Google Takeout\" backup plan in Cairn"
+                ui.action "clicked" (fn (s:ui.Scope) -> ui.Value = (call_method (get (ui.lookup s "sv") "win") "setupCairnPlan" [(str "")]))
+              PushButton
+                text: "Open Cairn"
+                primary: true
+                enabled:
+                  (seq (get (get (get (ui.lookup s "sv") "win") "cairnInfo") "available") (bool true))
                 ui.on "clicked" fn (context:i64, scopeObject:i64, arguments:Array[ui.Value]) -> ui.Value
-                  locals = dataValue.rootScope
-                  mut _q_t47 = (dataValue.get (dataValue.get (dataValue.get (dataValue.lookup context scopeObject locals "sv") "win") "cairnInfo") "effective_repo_id")
-                  if not (dataValue.truthy _q_t47)
-                    _q_t47 = (dataValue.str "")
-                  _ = (dataValue.call_method (dataValue.get (dataValue.lookup context scopeObject locals "sv") "win") "openCairn" [(dataValue.str "repo"), _q_t47])
-                  dataValue.undefined
-        ui.Widget "Rectangle"
-          ui.Attached "Layout"
-            ui.flag "fillWidth" true
-          ui.live "implicitHeight" fn (s:ui.Scope) -> ui.Value
-            (dataValue.call_method (ui.lookup s "Math") "max" [(dataValue.num 120.0), (dataValue.add (dataValue.get (ui.lookup s "snapCol") "implicitHeight") (dataValue.num 12.0))])
-          ui.live "radius" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "glassRadius")
-          ui.live "color" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "field")
-          ui.live "color" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "separator") "border"
-          ui.Widget "Column"
-            ui.id "snapCol"
-            ui.live "left" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "parent") "left") "anchors"
-            ui.live "right" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "parent") "right") "anchors"
-            ui.num "y" 6.0
-            ui.Widget "Item"
-              ui.live "visible" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "sv") "loading")
-              ui.explicit "width"
-              ui.live "width" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "parent") "width")
-              ui.explicit "height"
-              ui.num "height" 96.0
-              ui.Widget "Row"
-                ui.live "centerIn" (fn (s:ui.Scope) -> ui.Value = ui.lookup s "parent") "anchors"
-                ui.num "spacing" 8.0
-                ui.Widget "BusyDots"
-                  ui.flag "running" true
-                  ui.live "verticalCenter" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "parent") "verticalCenter") "anchors"
-                ui.Widget "GLabel"
-                  ui.text "text" "Fetching snapshots from restic…"
-                  ui.live "color" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "fgSecondary")
-                  ui.live "verticalCenter" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "parent") "verticalCenter") "anchors"
-            ui.Widget "Item"
-              ui.live "visible" fn (s:ui.Scope) -> ui.Value
-                mut _q_t49 = (dataValue.lnot (dataValue.get (ui.lookup s "sv") "loading"))
-                if dataValue.truthy _q_t49
-                  _q_t49 = (dataValue.seq (dataValue.get (dataValue.get (dataValue.get (ui.lookup s "sv") "win") "snapshots") "length") (dataValue.num 0.0))
-                _q_t49
-              ui.explicit "width"
-              ui.live "width" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "parent") "width")
-              ui.explicit "height"
-              ui.num "height" 96.0
-              ui.Widget "Column"
-                ui.live "centerIn" (fn (s:ui.Scope) -> ui.Value = ui.lookup s "parent") "anchors"
-                ui.num "spacing" 8.0
-                ui.Widget "GLabel"
-                  ui.live "horizontalCenter" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "parent") "horizontalCenter") "anchors"
-                  ui.live "color" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "fgSecondary")
-                  ui.text "text" "No snapshots loaded yet."
-                ui.Widget "PushButton"
-                  ui.live "horizontalCenter" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "parent") "horizontalCenter") "anchors"
-                  ui.text "text" "Load Snapshots"
-                  ui.action "clicked" (fn (s:ui.Scope) -> ui.Value = (dataValue.call_method (ui.lookup s "sv") "loadSnapshots" []))
-            ui.Widget "Repeater"
-              ui.live "model" fn (s:ui.Scope) -> ui.Value
-                mut _q_t50 = dataValue.undefined
-                if dataValue.truthy (dataValue.get (ui.lookup s "sv") "loading")
-                  _q_t50 = (dataValue.arr [])
-                else
-                  _q_t50 = (dataValue.call_method (dataValue.call_method (dataValue.get (dataValue.get (ui.lookup s "sv") "win") "snapshots") "slice" []) "reverse" [])
-                _q_t50
+                  locals = rootScope
+                  value47 = orDefault (get (get (get (lookup context scopeObject locals "sv") "win") "cairnInfo") "effective_repo_id") (str "")
+                  call_method (get (lookup context scopeObject locals "sv") "win") "openCairn" [(str "repo"), value47]
+                  undefined
+        Rectangle
+          @attached Layout
+            fillWidth: true
+          implicitHeight:
+            (call_method (ui.lookup s "Math") "max" [(num 120.0), (add (get (ui.lookup s "snapCol") "implicitHeight") (num 12.0))])
+          radius: get (ui.lookup s "Theme") "glassRadius"
+          color: get (ui.lookup s "Theme") "field"
+          border.color: get (ui.lookup s "Theme") "separator"
+          Column
+            @id snapCol
+            anchors.left: get (ui.lookup s "parent") "left"
+            anchors.right: get (ui.lookup s "parent") "right"
+            y: 6.0
+            Item
+              visible: get (ui.lookup s "sv") "loading"
+              width: get (ui.lookup s "parent") "width"
+              height: 96.0
+              Row
+                anchors.centerIn: ui.lookup s "parent"
+                spacing: 8.0
+                BusyDots
+                  running: true
+                  anchors.verticalCenter: get (ui.lookup s "parent") "verticalCenter"
+                GLabel
+                  text: "Fetching snapshots from restic…"
+                  color: get (ui.lookup s "Theme") "fgSecondary"
+                  anchors.verticalCenter: get (ui.lookup s "parent") "verticalCenter"
+            Item
+              visible:
+                mut value49 = (lnot (get (ui.lookup s "sv") "loading"))
+                if truthy value49
+                  value49 = (seq (get (get (get (ui.lookup s "sv") "win") "snapshots") "length") (num 0.0))
+                value49
+              width: get (ui.lookup s "parent") "width"
+              height: 96.0
+              Column
+                anchors.centerIn: ui.lookup s "parent"
+                spacing: 8.0
+                GLabel
+                  anchors.horizontalCenter: get (ui.lookup s "parent") "horizontalCenter"
+                  color: get (ui.lookup s "Theme") "fgSecondary"
+                  text: "No snapshots loaded yet."
+                PushButton
+                  anchors.horizontalCenter: get (ui.lookup s "parent") "horizontalCenter"
+                  text: "Load Snapshots"
+                  ui.action "clicked" (fn (s:ui.Scope) -> ui.Value = (call_method (ui.lookup s "sv") "loadSnapshots" []))
+            Repeater
+              model:
+                value50 = if truthy (get (ui.lookup s "sv") "loading") then (arr []) else (call_method (call_method (get (get (ui.lookup s "sv") "win") "snapshots") "slice" []) "reverse" [])
+                value50
               ui.delegate "delegate" "Item" buildItem_delegate
 
 pub def register -> ()

@@ -1,95 +1,83 @@
+from ui_values import orDefault
 import ui_component as ui
 import ui_core
 import ui_items
-import ui_values as dataValue
+from ui_values import Object, Value, childScope, call_method, get, lookup, bool, undefined
+from ui_values import rootScope, set, str, invoke, truthy, sub, num, mul
+from ui_values import obj_put, seq, add, fun, Call
 
 
-pub def PushButton_clickedCallback context:i64 scopeObject:i64 parentEnv:Arc[dataValue.Object] arguments:Array[dataValue.Value] -> dataValue.Value
-  locals = dataValue.childScope parentEnv
-  (dataValue.call_method (dataValue.get (dataValue.lookup context scopeObject locals "sh") "win") "startPrune" [(dataValue.lookup context scopeObject locals "k"), (dataValue.bool false)])
+pub def PushButton_clickedCallback context:i64 scopeObject:i64 parentEnv:Arc[Object] arguments:Array[Value] -> Value
+  locals = childScope parentEnv
+  (call_method (get (lookup context scopeObject locals "sh") "win") "startPrune" [(lookup context scopeObject locals "k"), (bool false)])
 
 pub def build_PruneSheet buildRequest:ui_core.BuildReq -> i64
   ui.mount "PruneSheet" buildRequest view1
 
 def view1 -> ui.Entry
-  ui.Widget "Sheet"
-    ui.id "sh"
-    ui.property "win" "var" (dataValue.undefined)
+  Sheet
+    @id sh
+    @property win: var = (undefined)
     ui.method "openSheet" fn (context:i64, scopeObject:i64, arguments:Array[ui.Value]) -> ui.Value
-      locals = dataValue.rootScope
-      _ = (dataValue.set (dataValue.lookup context scopeObject locals "keepField") "text" (dataValue.str "1"))
-      _ = (dataValue.invoke context scopeObject locals "open" [])
-      dataValue.undefined
-    ui.text "title" "Prune Old Snapshots"
-    ui.text "message" "Keep the most recent N autotakeout snapshots and reclaim space from older snapshots in your restic repository."
-    ui.explicit "width"
-    ui.live "width" fn (s:ui.Scope) -> ui.Value
-      mut _q_t0 = dataValue.undefined
-      if dataValue.truthy (ui.lookup s "parent")
-        _q_t0 = (dataValue.sub (dataValue.get (ui.lookup s "parent") "width") (dataValue.num 40.0))
-      else
-        _q_t0 = (dataValue.num 480.0)
-      (dataValue.call_method (ui.lookup s "Math") "min" [_q_t0, (dataValue.call_method (ui.lookup s "Math") "round" [(dataValue.mul (dataValue.num 440.0) (dataValue.get (ui.lookup s "Theme") "pt"))])])
-    ui.Widget "ColumnLayout"
-      ui.explicit "width"
-      ui.live "width" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "parent") "width")
-      ui.num "spacing" 12.0
-      ui.Widget "RowLayout"
-        ui.Attached "Layout"
-          ui.flag "fillWidth" true
-        ui.num "spacing" 10.0
-        ui.Widget "GLabel"
-          ui.Attached "Layout"
-            ui.flag "fillWidth" true
-          ui.live "wrapMode" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Text") "Wrap")
-          ui.live "elide" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Text") "ElideNone")
-          ui.text "text" "Snapshots to keep (--keep-last):"
-          ui.live "weight" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Font") "DemiBold") "font"
-        ui.Widget "GField"
-          ui.id "keepField"
-          ui.explicit "width"
-          ui.num "width" 64.0
-          ui.live "horizontalAlignment" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Text") "AlignHCenter")
-          ui.text "text" "1"
-      ui.Widget "RowLayout"
-        ui.Attached "Layout"
-          ui.flag "fillWidth" true
-        ui.num "spacing" 8.0
-        ui.Widget "Item"
-          ui.Attached "Layout"
-            ui.flag "fillWidth" true
-        ui.Widget "PushButton"
-          ui.text "text" "Cancel"
-          ui.action "clicked" (fn (s:ui.Scope) -> ui.Value = (dataValue.call_method (ui.lookup s "sh") "close" []))
-        ui.Widget "PushButton"
-          ui.text "text" "Dry Run Preview"
-          ui.text "tip" "See which snapshots would be removed without making any changes"
+      locals = rootScope
+      set (lookup context scopeObject locals "keepField") "text" (str "1")
+      invoke context scopeObject locals "open" []
+      undefined
+    title: "Prune Old Snapshots"
+    message: "Keep the most recent N autotakeout snapshots and reclaim space from older snapshots in your restic repository."
+    width:
+      value0 = if truthy (ui.lookup s "parent") then (sub (get (ui.lookup s "parent") "width") (num 40.0)) else (num 480.0)
+      (call_method (ui.lookup s "Math") "min" [value0, (call_method (ui.lookup s "Math") "round" [(mul (num 440.0) (get (ui.lookup s "Theme") "pt"))])])
+    ColumnLayout
+      width: get (ui.lookup s "parent") "width"
+      spacing: 12.0
+      RowLayout
+        @attached Layout
+          fillWidth: true
+        spacing: 10.0
+        GLabel
+          @attached Layout
+            fillWidth: true
+          wrapMode: get (ui.lookup s "Text") "Wrap"
+          elide: get (ui.lookup s "Text") "ElideNone"
+          text: "Snapshots to keep (--keep-last):"
+          font.weight: get (ui.lookup s "Font") "DemiBold"
+        GField
+          @id keepField
+          width: 64.0
+          horizontalAlignment: get (ui.lookup s "Text") "AlignHCenter"
+          text: "1"
+      RowLayout
+        @attached Layout
+          fillWidth: true
+        spacing: 8.0
+        Item
+          @attached Layout
+            fillWidth: true
+        PushButton
+          text: "Cancel"
+          ui.action "clicked" (fn (s:ui.Scope) -> ui.Value = (call_method (ui.lookup s "sh") "close" []))
+        PushButton
+          text: "Dry Run Preview"
+          tip: "See which snapshots would be removed without making any changes"
           ui.on "clicked" fn (context:i64, scopeObject:i64, arguments:Array[ui.Value]) -> ui.Value
-            locals = dataValue.rootScope
-            mut _q_t5 = (dataValue.invoke context scopeObject locals "parseInt" [(dataValue.get (dataValue.lookup context scopeObject locals "keepField") "text")])
-            if not (dataValue.truthy _q_t5)
-              _q_t5 = (dataValue.num 1.0)
-            dataValue.obj_put locals "k" (dataValue.call_method (dataValue.lookup context scopeObject locals "Math") "max" [(dataValue.num 1.0), _q_t5])
-            _ = (dataValue.call_method (dataValue.lookup context scopeObject locals "sh") "close" [])
-            _ = (dataValue.call_method (dataValue.get (dataValue.lookup context scopeObject locals "sh") "win") "startPrune" [(dataValue.lookup context scopeObject locals "k"), (dataValue.bool true)])
-            dataValue.undefined
-        ui.Widget "PushButton"
-          ui.text "text" "Prune Now"
-          ui.flag "destructive" true
+            locals = rootScope
+            value5 = orDefault (invoke context scopeObject locals "parseInt" [(get (lookup context scopeObject locals "keepField") "text")]) (num 1.0)
+            obj_put locals "k" (call_method (lookup context scopeObject locals "Math") "max" [(num 1.0), value5])
+            call_method (lookup context scopeObject locals "sh") "close" []
+            call_method (get (lookup context scopeObject locals "sh") "win") "startPrune" [(lookup context scopeObject locals "k"), (bool true)]
+            undefined
+        PushButton
+          text: "Prune Now"
+          destructive: true
           ui.on "clicked" fn (context:i64, scopeObject:i64, arguments:Array[ui.Value]) -> ui.Value
-            locals = dataValue.rootScope
-            mut _q_t6 = (dataValue.invoke context scopeObject locals "parseInt" [(dataValue.get (dataValue.lookup context scopeObject locals "keepField") "text")])
-            if not (dataValue.truthy _q_t6)
-              _q_t6 = (dataValue.num 1.0)
-            dataValue.obj_put locals "k" (dataValue.call_method (dataValue.lookup context scopeObject locals "Math") "max" [(dataValue.num 1.0), _q_t6])
-            _ = (dataValue.call_method (dataValue.lookup context scopeObject locals "sh") "close" [])
-            mut _q_t7 = dataValue.undefined
-            if dataValue.truthy (dataValue.seq (dataValue.lookup context scopeObject locals "k") (dataValue.num 1.0))
-              _q_t7 = (dataValue.str "")
-            else
-              _q_t7 = (dataValue.str "s")
-            _ = (dataValue.call_method (dataValue.get (dataValue.lookup context scopeObject locals "sh") "win") "confirmSheet" [(dataValue.str "Permanently Prune Old Snapshots?"), (dataValue.add (dataValue.add (dataValue.add (dataValue.add (dataValue.str "This keeps the latest ") (dataValue.lookup context scopeObject locals "k")) (dataValue.str " snapshot")) _q_t7) (dataValue.str " and permanently deletes older snapshots and their unique data from the restic repository.")), (dataValue.str "Prune Permanently"), (dataValue.fun "" (fn (invocation:dataValue.Call) -> dataValue.Value = PushButton_clickedCallback context scopeObject locals invocation.args))])
-            dataValue.undefined
+            locals = rootScope
+            value6 = orDefault (invoke context scopeObject locals "parseInt" [(get (lookup context scopeObject locals "keepField") "text")]) (num 1.0)
+            obj_put locals "k" (call_method (lookup context scopeObject locals "Math") "max" [(num 1.0), value6])
+            call_method (lookup context scopeObject locals "sh") "close" []
+            value7 = if truthy (seq (lookup context scopeObject locals "k") (num 1.0)) then (str "") else (str "s")
+            call_method (get (lookup context scopeObject locals "sh") "win") "confirmSheet" [(str "Permanently Prune Old Snapshots?"), (add (add (add (add (str "This keeps the latest ") (lookup context scopeObject locals "k")) (str " snapshot")) value7) (str " and permanently deletes older snapshots and their unique data from the restic repository.")), (str "Prune Permanently"), (fun "" (fn (invocation:Call) -> Value = PushButton_clickedCallback context scopeObject locals invocation.args))]
+            undefined
 
 pub def register -> ()
   ui_items.init

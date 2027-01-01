@@ -1,21 +1,21 @@
 import ui_component as ui
 import ui_core
 import ui_items
-import ui_values as dataValue
+from ui_values import get
 
 
 pub def build_GLabel buildRequest:ui_core.BuildReq -> i64
   ui.mount "GLabel" buildRequest view1
 
 def view1 -> ui.Entry
-  ui.Widget "Text"
-    ui.live "color" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "fg")
-    ui.live "family" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "family") "font"
-    ui.live "pixelSize" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "body") "font"
-    ui.live "renderType" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Text") "NativeRendering")
-    ui.live "elide" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Text") "ElideNone")
-    ui.live "verticalAlignment" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Text") "AlignVCenter")
-    ui.live "textFormat" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Text") "PlainText")
+  Text
+    color: get (ui.lookup s "Theme") "fg"
+    font.family: get (ui.lookup s "Theme") "family"
+    font.pixelSize: get (ui.lookup s "Theme") "body"
+    renderType: get (ui.lookup s "Text") "NativeRendering"
+    elide: get (ui.lookup s "Text") "ElideNone"
+    verticalAlignment: get (ui.lookup s "Text") "AlignVCenter"
+    textFormat: get (ui.lookup s "Text") "PlainText"
 
 pub def register -> ()
   ui_items.init

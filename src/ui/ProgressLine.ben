@@ -1,80 +1,78 @@
 import ui_component as ui
 import ui_core
 import ui_items
-import ui_values as dataValue
+from ui_values import Value, rootScope, undefined, truthy, get, lookup, str, num
+from ui_values import bool, neg, lt, mul, gt, call_method, lnot
 
 
-pub def GLabel_font_family context:i64 scopeObject:i64 -> dataValue.Value
-  locals = dataValue.rootScope
-  mut _q_t2 = dataValue.undefined
-  if dataValue.truthy (dataValue.get (dataValue.lookup context scopeObject locals "pl") "mono")
-    _q_t2 = (dataValue.get (dataValue.lookup context scopeObject locals "Theme") "mono")
+pub def GLabel_font_family context:i64 scopeObject:i64 -> Value
+  locals = rootScope
+  mut value2 = undefined
+  if truthy (get (lookup context scopeObject locals "pl") "mono")
+    value2 = (get (lookup context scopeObject locals "Theme") "mono")
   else
-    _q_t2 = (dataValue.get (dataValue.lookup context scopeObject locals "font") "family")
-  _q_t2
+    value2 = (get (lookup context scopeObject locals "font") "family")
+  value2
 
 pub def build_ProgressLine buildRequest:ui_core.BuildReq -> i64
   ui.mount "ProgressLine" buildRequest view1
 
 def view1 -> ui.Entry
-  ui.Widget "ColumnLayout"
-    ui.id "pl"
-    ui.property "label" "string" (dataValue.str "")
-    ui.property "status" "string" (dataValue.str "")
-    ui.property "fraction" "real" (dataValue.num 0.0)
-    ui.property "mono" "bool" (dataValue.bool false)
-    ui.text "label" ""
-    ui.text "status" ""
-    ui.live "fraction" (fn (s:ui.Scope) -> ui.Value = dataValue.neg (dataValue.num 1.0))
-    ui.flag "mono" false
-    ui.num "spacing" 5.0
-    ui.Widget "RowLayout"
-      ui.Attached "Layout"
-        ui.flag "fillWidth" true
-      ui.Widget "GLabel"
-        ui.Attached "Layout"
-          ui.flag "fillWidth" true
-        ui.live "pixelSize" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "small") "font"
+  ColumnLayout
+    @id pl
+    @property label: string = (str "")
+    @property status: string = (str "")
+    @property fraction: real = (num 0.0)
+    @property mono: bool = (bool false)
+    label: ""
+    status: ""
+    fraction: neg (num 1.0)
+    mono: false
+    spacing: 5.0
+    RowLayout
+      @attached Layout
+        fillWidth: true
+      GLabel
+        @attached Layout
+          fillWidth: true
+        font.pixelSize: get (ui.lookup s "Theme") "small"
         ui.bind "family" GLabel_font_family "font"
-        ui.live "wrapMode" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Text") "WrapAnywhere")
-        ui.live "elide" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Text") "ElideNone")
-        ui.live "text" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "pl") "label")
-      ui.Widget "GLabel"
-        ui.live "pixelSize" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "small") "font"
-        ui.live "color" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "fgSecondary")
-        ui.live "text" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "pl") "status")
-    ui.Widget "Rectangle"
-      ui.Attached "Layout"
-        ui.flag "fillWidth" true
-      ui.explicit "height"
-      ui.num "height" 6.0
-      ui.num "radius" 3.0
-      ui.live "color" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "separator")
-      ui.Widget "Rectangle"
-        ui.explicit "height"
-        ui.live "height" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "parent") "height")
-        ui.num "radius" 3.0
-        ui.live "color" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "accent")
-        ui.explicit "width"
-        ui.live "width" fn (s:ui.Scope) -> ui.Value
-          mut _q_t4 = dataValue.undefined
-          if dataValue.truthy (dataValue.lt (dataValue.get (ui.lookup s "pl") "fraction") (dataValue.num 0.0))
-            _q_t4 = (dataValue.mul (dataValue.get (ui.lookup s "parent") "width") (dataValue.num 0.25))
+        wrapMode: get (ui.lookup s "Text") "WrapAnywhere"
+        elide: get (ui.lookup s "Text") "ElideNone"
+        text: get (ui.lookup s "pl") "label"
+      GLabel
+        font.pixelSize: get (ui.lookup s "Theme") "small"
+        color: get (ui.lookup s "Theme") "fgSecondary"
+        text: get (ui.lookup s "pl") "status"
+    Rectangle
+      @attached Layout
+        fillWidth: true
+      height: 6.0
+      radius: 3.0
+      color: get (ui.lookup s "Theme") "separator"
+      Rectangle
+        height: get (ui.lookup s "parent") "height"
+        radius: 3.0
+        color: get (ui.lookup s "Theme") "accent"
+        width:
+          mut value4 = undefined
+          if truthy (lt (get (ui.lookup s "pl") "fraction") (num 0.0))
+            value4 = (mul (get (ui.lookup s "parent") "width") (num 0.25))
           else
-            mut _q_t5 = dataValue.undefined
-            if dataValue.truthy (dataValue.gt (dataValue.get (ui.lookup s "pl") "fraction") (dataValue.num 0.0))
-              _q_t5 = (dataValue.num 8.0)
+            mut value5 = undefined
+            if truthy (gt (get (ui.lookup s "pl") "fraction") (num 0.0))
+              value5 = (num 8.0)
             else
-              _q_t5 = (dataValue.num 0.0)
-            _q_t4 = (dataValue.call_method (ui.lookup s "Math") "max" [_q_t5, (dataValue.mul (dataValue.get (ui.lookup s "parent") "width") (dataValue.call_method (ui.lookup s "Math") "min" [(dataValue.num 1.0), (dataValue.get (ui.lookup s "pl") "fraction")]))])
-          _q_t4
-        ui.Widget "Behavior"
-          ui.live "enabled" (fn (s:ui.Scope) -> ui.Value = dataValue.lnot (dataValue.get (ui.lookup s "Theme") "reduceMotion"))
+              value5 = (num 0.0)
+            value4 = (call_method (ui.lookup s "Math") "max" [value5, (mul (get (ui.lookup s "parent") "width") (call_method (ui.lookup s "Math") "min" [(num 1.0), (get (ui.lookup s "pl") "fraction")]))])
+          value4
+        Behavior
+          enabled: lnot (get (ui.lookup s "Theme") "reduceMotion")
           ui.reference "animation" 7
-          ui.Widget "NumberAnimation"
-            ui.num "duration" 180.0
+          NumberAnimation
+            duration: 180.0
             ui.reference "target" 5
-            ui.text "property" "width"
+            property: "width"
 
 pub def register -> ()
   ui_items.init

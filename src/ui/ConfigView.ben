@@ -1,1100 +1,983 @@
+from ui_values import objectOrEmpty
+from ui_values import orDefault
 import ui_component as ui
 import ui_core
 import ui_items
-import ui_values as dataValue
+from ui_values import Value, rootScope, get, lookup, truthy, new_obj, object, obj_put
+from ui_values import arr, str, set, ge, call_method, num, sne, bool
+from ui_values import seq, undefined, invoke, Call, childScope, arg, fun, assign
+from ui_values import get_idx, add, sub, lnot, gt, Object
 
 
-pub def syncFields context:i64 scopeObject:i64 arguments:Array[dataValue.Value] -> dataValue.Value
-  locals = dataValue.rootScope
-  mut _q_t0 = (dataValue.get (dataValue.get (dataValue.lookup context scopeObject locals "cv") "win") "cfg")
-  if not (dataValue.truthy _q_t0)
-    _q_t1 = dataValue.new_obj
-    _q_t0 = (dataValue.object _q_t1)
-  dataValue.obj_put locals "c" _q_t0
-  mut _q_t2 = (dataValue.get (dataValue.get (dataValue.lookup context scopeObject locals "cv") "win") "appSettings")
-  if not (dataValue.truthy _q_t2)
-    _q_t3 = dataValue.new_obj
-    _q_t2 = (dataValue.object _q_t3)
-  dataValue.obj_put locals "s" _q_t2
-  mut _q_t4 = (dataValue.get (dataValue.lookup context scopeObject locals "c") "products")
-  if not (dataValue.truthy _q_t4)
-    _q_t4 = (dataValue.arr [(dataValue.str "Google Photos"), (dataValue.str "Mail"), (dataValue.str "Drive")])
-  dataValue.obj_put locals "prods" _q_t4
-  _ = (dataValue.set (dataValue.lookup context scopeObject locals "photosCheck") "checked" (dataValue.ge (dataValue.call_method (dataValue.lookup context scopeObject locals "prods") "indexOf" [(dataValue.str "Google Photos")]) (dataValue.num 0.0)))
-  _ = (dataValue.set (dataValue.lookup context scopeObject locals "mailCheck") "checked" (dataValue.ge (dataValue.call_method (dataValue.lookup context scopeObject locals "prods") "indexOf" [(dataValue.str "Mail")]) (dataValue.num 0.0)))
-  _ = (dataValue.set (dataValue.lookup context scopeObject locals "driveCheck") "checked" (dataValue.ge (dataValue.call_method (dataValue.lookup context scopeObject locals "prods") "indexOf" [(dataValue.str "Drive")]) (dataValue.num 0.0)))
-  mut _q_t5 = (dataValue.get (dataValue.lookup context scopeObject locals "c") "credentials")
-  if not (dataValue.truthy _q_t5)
-    _q_t5 = (dataValue.str "")
-  _ = (dataValue.set (dataValue.lookup context scopeObject locals "credField") "text" _q_t5)
-  mut _q_t6 = (dataValue.get (dataValue.lookup context scopeObject locals "c") "browser")
-  if not (dataValue.truthy _q_t6)
-    _q_t6 = (dataValue.str "")
-  _ = (dataValue.set (dataValue.lookup context scopeObject locals "browserField") "text" _q_t6)
-  mut _q_t7 = (dataValue.get (dataValue.lookup context scopeObject locals "c") "profile")
-  if not (dataValue.truthy _q_t7)
-    _q_t7 = (dataValue.str "")
-  _ = (dataValue.set (dataValue.lookup context scopeObject locals "profileField") "text" _q_t7)
-  mut _q_t8 = (dataValue.get (dataValue.lookup context scopeObject locals "c") "raw")
-  if not (dataValue.truthy _q_t8)
-    _q_t8 = (dataValue.str "data/raw")
-  _ = (dataValue.set (dataValue.lookup context scopeObject locals "rawField") "text" _q_t8)
-  mut _q_t9 = (dataValue.get (dataValue.lookup context scopeObject locals "c") "merged")
-  if not (dataValue.truthy _q_t9)
-    _q_t9 = (dataValue.str "data/merged")
-  _ = (dataValue.set (dataValue.lookup context scopeObject locals "mergedField") "text" _q_t9)
-  mut _q_t10 = (dataValue.get (dataValue.lookup context scopeObject locals "c") "b2_bucket")
-  if not (dataValue.truthy _q_t10)
-    _q_t10 = (dataValue.str "")
-  _ = (dataValue.set (dataValue.lookup context scopeObject locals "b2BucketField") "text" _q_t10)
-  mut _q_t11 = (dataValue.get (dataValue.lookup context scopeObject locals "c") "b2_prefix")
-  if not (dataValue.truthy _q_t11)
-    _q_t11 = (dataValue.str "autotakeout-restic")
-  _ = (dataValue.set (dataValue.lookup context scopeObject locals "b2PrefixField") "text" _q_t11)
-  mut _q_t12 = (dataValue.get (dataValue.lookup context scopeObject locals "c") "restic_repo")
-  if not (dataValue.truthy _q_t12)
-    _q_t12 = (dataValue.str "")
-  _ = (dataValue.set (dataValue.lookup context scopeObject locals "resticRepoField") "text" _q_t12)
-  mut _q_t13 = (dataValue.get (dataValue.lookup context scopeObject locals "c") "restic_password_file")
-  if not (dataValue.truthy _q_t13)
-    _q_t13 = (dataValue.str "")
-  _ = (dataValue.set (dataValue.lookup context scopeObject locals "resticPwField") "text" _q_t13)
-  _ = (dataValue.set (dataValue.lookup context scopeObject locals "resticSwitch") "checked" (dataValue.sne (dataValue.get (dataValue.lookup context scopeObject locals "s") "restic_enabled") (dataValue.bool false)))
-  _ = (dataValue.set (dataValue.lookup context scopeObject locals "verifySwitch") "checked" (dataValue.sne (dataValue.get (dataValue.lookup context scopeObject locals "s") "verify_restic") (dataValue.bool false)))
-  _ = (dataValue.set (dataValue.lookup context scopeObject locals "fullCheckSwitch") "checked" (dataValue.seq (dataValue.get (dataValue.lookup context scopeObject locals "s") "restic_full_check") (dataValue.bool true)))
-  mut _q_t14 = (dataValue.get (dataValue.lookup context scopeObject locals "s") "restic_check_subset")
-  if not (dataValue.truthy _q_t14)
-    _q_t14 = (dataValue.str "1%")
-  _ = (dataValue.set (dataValue.lookup context scopeObject locals "subsetField") "text" _q_t14)
-  mut _q_t15 = dataValue.undefined
-  if dataValue.truthy (dataValue.sne (dataValue.get (dataValue.lookup context scopeObject locals "s") "restic_sample_count") dataValue.undefined)
-    _q_t15 = (dataValue.get (dataValue.lookup context scopeObject locals "s") "restic_sample_count")
-  else
-    _q_t15 = (dataValue.num 5.0)
-  _ = (dataValue.set (dataValue.lookup context scopeObject locals "sampleField") "text" (dataValue.invoke context scopeObject locals "String" [_q_t15]))
-  mut _q_t16 = (dataValue.get (dataValue.lookup context scopeObject locals "s") "backup_backend")
-  if not (dataValue.truthy _q_t16)
-    _q_t16 = (dataValue.str "auto")
-  dataValue.obj_put locals "bk" _q_t16
-  mut _q_t17 = dataValue.undefined
-  if dataValue.truthy (dataValue.seq (dataValue.lookup context scopeObject locals "bk") (dataValue.str "direct"))
-    _q_t17 = (dataValue.num 1.0)
-  else
-    _q_t17 = (dataValue.num 0.0)
-  _ = (dataValue.set (dataValue.lookup context scopeObject locals "backendSeg") "current" _q_t17)
-  mut _q_t18 = (dataValue.get (dataValue.get (dataValue.lookup context scopeObject locals "cv") "win") "cairnInfo")
-  if dataValue.truthy _q_t18
-    _q_t18 = (dataValue.get (dataValue.get (dataValue.get (dataValue.lookup context scopeObject locals "cv") "win") "cairnInfo") "repos")
-  mut _q_t19 = dataValue.undefined
-  if dataValue.truthy _q_t18
-    _q_t19 = (dataValue.get (dataValue.get (dataValue.get (dataValue.lookup context scopeObject locals "cv") "win") "cairnInfo") "repos")
-  else
-    _q_t19 = (dataValue.arr [])
-  dataValue.obj_put locals "repos" _q_t19
-  mut _q_t21 = (dataValue.get (dataValue.lookup context scopeObject locals "s") "cairn_repo_id")
-  if not (dataValue.truthy _q_t21)
-    mut _q_t22 = dataValue.undefined
-    if dataValue.truthy (dataValue.get (dataValue.get (dataValue.lookup context scopeObject locals "cv") "win") "cairnInfo")
-      _q_t22 = (dataValue.get (dataValue.get (dataValue.get (dataValue.lookup context scopeObject locals "cv") "win") "cairnInfo") "effective_repo_id")
-    else
-      _q_t22 = (dataValue.str "")
-    _q_t21 = _q_t22
-  mut _q_t20 = _q_t21
-  if not (dataValue.truthy _q_t20)
-    _q_t20 = (dataValue.str "")
-  dataValue.obj_put locals "wantRepo" _q_t20
-  onResult1 = fn (inputs1:dataValue.Call) -> dataValue.Value
-    callbackScope1 = dataValue.childScope locals
-    dataValue.obj_put callbackScope1 "r" (dataValue.arg inputs1.args 0)
-    (dataValue.seq (dataValue.get (dataValue.lookup context scopeObject callbackScope1 "r") "id") (dataValue.lookup context scopeObject callbackScope1 "wantRepo"))
-  dataValue.obj_put locals "rIdx" (dataValue.call_method (dataValue.lookup context scopeObject locals "repos") "findIndex" [(dataValue.fun "" onResult1)])
-  mut _q_t23 = dataValue.undefined
-  if dataValue.truthy (dataValue.ge (dataValue.lookup context scopeObject locals "rIdx") (dataValue.num 0.0))
-    _q_t23 = (dataValue.lookup context scopeObject locals "rIdx")
-  else
-    _q_t23 = (dataValue.num 0.0)
-  _ = (dataValue.set (dataValue.lookup context scopeObject locals "cairnRepoCombo") "currentIndex" _q_t23)
-  mut _q_t24 = (dataValue.get (dataValue.lookup context scopeObject locals "s") "poll_seconds")
-  if not (dataValue.truthy _q_t24)
-    _q_t24 = (dataValue.num 300.0)
-  _ = (dataValue.set (dataValue.lookup context scopeObject locals "pollField") "text" (dataValue.invoke context scopeObject locals "String" [_q_t24]))
-  _ = (dataValue.set (dataValue.lookup context scopeObject locals "createExportSwitch") "checked" (dataValue.sne (dataValue.get (dataValue.lookup context scopeObject locals "s") "create_export") (dataValue.bool false)))
-  dataValue.obj_put locals "dlModes" (dataValue.arr [(dataValue.str "auto"), (dataValue.str "browser"), (dataValue.str "aria2c"), (dataValue.str "curl")])
-  mut _q_t25 = (dataValue.get (dataValue.lookup context scopeObject locals "s") "downloader")
-  if not (dataValue.truthy _q_t25)
-    _q_t25 = (dataValue.str "auto")
-  dataValue.obj_put locals "idx" (dataValue.call_method (dataValue.lookup context scopeObject locals "dlModes") "indexOf" [_q_t25])
-  mut _q_t26 = dataValue.undefined
-  if dataValue.truthy (dataValue.ge (dataValue.lookup context scopeObject locals "idx") (dataValue.num 0.0))
-    _q_t26 = (dataValue.lookup context scopeObject locals "idx")
-  else
-    _q_t26 = (dataValue.num 0.0)
-  _ = (dataValue.set (dataValue.lookup context scopeObject locals "dlCombo") "currentIndex" _q_t26)
-  dataValue.undefined
+pub def syncFields context:i64 scopeObject:i64 arguments:Array[Value] -> Value
+  locals = rootScope
+  value0 = objectOrEmpty (get (get (lookup context scopeObject locals "cv") "win") "cfg")
+  obj_put locals "c" value0
+  value2 = objectOrEmpty (get (get (lookup context scopeObject locals "cv") "win") "appSettings")
+  obj_put locals "s" value2
+  mut value4 = (get (lookup context scopeObject locals "c") "products")
+  if not (truthy value4)
+    value4 = (arr [(str "Google Photos"), (str "Mail"), (str "Drive")])
+  obj_put locals "prods" value4
+  set (lookup context scopeObject locals "photosCheck") "checked" (ge (call_method (lookup context scopeObject locals "prods") "indexOf" [(str "Google Photos")]) (num 0.0))
+  set (lookup context scopeObject locals "mailCheck") "checked" (ge (call_method (lookup context scopeObject locals "prods") "indexOf" [(str "Mail")]) (num 0.0))
+  set (lookup context scopeObject locals "driveCheck") "checked" (ge (call_method (lookup context scopeObject locals "prods") "indexOf" [(str "Drive")]) (num 0.0))
+  value5 = orDefault (get (lookup context scopeObject locals "c") "credentials") (str "")
+  set (lookup context scopeObject locals "credField") "text" value5
+  value6 = orDefault (get (lookup context scopeObject locals "c") "browser") (str "")
+  set (lookup context scopeObject locals "browserField") "text" value6
+  value7 = orDefault (get (lookup context scopeObject locals "c") "profile") (str "")
+  set (lookup context scopeObject locals "profileField") "text" value7
+  value8 = orDefault (get (lookup context scopeObject locals "c") "raw") (str "data/raw")
+  set (lookup context scopeObject locals "rawField") "text" value8
+  value9 = orDefault (get (lookup context scopeObject locals "c") "merged") (str "data/merged")
+  set (lookup context scopeObject locals "mergedField") "text" value9
+  value10 = orDefault (get (lookup context scopeObject locals "c") "b2_bucket") (str "")
+  set (lookup context scopeObject locals "b2BucketField") "text" value10
+  value11 = orDefault (get (lookup context scopeObject locals "c") "b2_prefix") (str "autotakeout-restic")
+  set (lookup context scopeObject locals "b2PrefixField") "text" value11
+  value12 = orDefault (get (lookup context scopeObject locals "c") "restic_repo") (str "")
+  set (lookup context scopeObject locals "resticRepoField") "text" value12
+  value13 = orDefault (get (lookup context scopeObject locals "c") "restic_password_file") (str "")
+  set (lookup context scopeObject locals "resticPwField") "text" value13
+  set (lookup context scopeObject locals "resticSwitch") "checked" (sne (get (lookup context scopeObject locals "s") "restic_enabled") (bool false))
+  set (lookup context scopeObject locals "verifySwitch") "checked" (sne (get (lookup context scopeObject locals "s") "verify_restic") (bool false))
+  set (lookup context scopeObject locals "fullCheckSwitch") "checked" (seq (get (lookup context scopeObject locals "s") "restic_full_check") (bool true))
+  value14 = orDefault (get (lookup context scopeObject locals "s") "restic_check_subset") (str "1%")
+  set (lookup context scopeObject locals "subsetField") "text" value14
+  value15 = if truthy (sne (get (lookup context scopeObject locals "s") "restic_sample_count") undefined) then (get (lookup context scopeObject locals "s") "restic_sample_count") else (num 5.0)
+  set (lookup context scopeObject locals "sampleField") "text" (invoke context scopeObject locals "String" [value15])
+  value16 = orDefault (get (lookup context scopeObject locals "s") "backup_backend") (str "auto")
+  obj_put locals "bk" value16
+  value17 = if truthy (seq (lookup context scopeObject locals "bk") (str "direct")) then (num 1.0) else (num 0.0)
+  set (lookup context scopeObject locals "backendSeg") "current" value17
+  mut value18 = (get (get (lookup context scopeObject locals "cv") "win") "cairnInfo")
+  if truthy value18
+    value18 = (get (get (get (lookup context scopeObject locals "cv") "win") "cairnInfo") "repos")
+  value19 = if truthy value18 then (get (get (get (lookup context scopeObject locals "cv") "win") "cairnInfo") "repos") else (arr [])
+  obj_put locals "repos" value19
+  mut value21 = (get (lookup context scopeObject locals "s") "cairn_repo_id")
+  if not (truthy value21)
+    value22 = if truthy (get (get (lookup context scopeObject locals "cv") "win") "cairnInfo") then (get (get (get (lookup context scopeObject locals "cv") "win") "cairnInfo") "effective_repo_id") else (str "")
+    value21 = value22
+  value20 = orDefault value21 (str "")
+  obj_put locals "wantRepo" value20
+  onResult1 = fn (inputs1:Call) -> Value
+    callbackScope1 = childScope locals
+    obj_put callbackScope1 "r" (arg inputs1.args 0)
+    (seq (get (lookup context scopeObject callbackScope1 "r") "id") (lookup context scopeObject callbackScope1 "wantRepo"))
+  obj_put locals "rIdx" (call_method (lookup context scopeObject locals "repos") "findIndex" [(fun "" onResult1)])
+  value23 = if truthy (ge (lookup context scopeObject locals "rIdx") (num 0.0)) then (lookup context scopeObject locals "rIdx") else (num 0.0)
+  set (lookup context scopeObject locals "cairnRepoCombo") "currentIndex" value23
+  value24 = orDefault (get (lookup context scopeObject locals "s") "poll_seconds") (num 300.0)
+  set (lookup context scopeObject locals "pollField") "text" (invoke context scopeObject locals "String" [value24])
+  set (lookup context scopeObject locals "createExportSwitch") "checked" (sne (get (lookup context scopeObject locals "s") "create_export") (bool false))
+  obj_put locals "dlModes" (arr [(str "auto"), (str "browser"), (str "aria2c"), (str "curl")])
+  value25 = orDefault (get (lookup context scopeObject locals "s") "downloader") (str "auto")
+  obj_put locals "idx" (call_method (lookup context scopeObject locals "dlModes") "indexOf" [value25])
+  value26 = if truthy (ge (lookup context scopeObject locals "idx") (num 0.0)) then (lookup context scopeObject locals "idx") else (num 0.0)
+  set (lookup context scopeObject locals "dlCombo") "currentIndex" value26
+  undefined
 
-pub def _q_fn_3 context:i64 scopeObject:i64 parentEnv:Arc[dataValue.Object] arguments:Array[dataValue.Value] -> dataValue.Value
-  locals = dataValue.childScope parentEnv
-  _q_t47 = dataValue.new_obj
-  dataValue.obj_put _q_t47 "settings" (dataValue.lookup context scopeObject locals "settingsPayload")
-  onResult2 = fn (inputs2:dataValue.Call) -> dataValue.Value
-    callbackScope2 = dataValue.childScope locals
-    _ = (dataValue.set (dataValue.lookup context scopeObject callbackScope2 "cv") "saving" (dataValue.bool false))
-    _ = (dataValue.call_method (dataValue.get (dataValue.get (dataValue.lookup context scopeObject callbackScope2 "cv") "win") "toast") "show" [(dataValue.str "Configuration saved")])
-    dataValue.undefined
-  onResult3 = fn (inputs3:dataValue.Call) -> dataValue.Value
-    callbackScope3 = dataValue.childScope locals
-    dataValue.obj_put callbackScope3 "err" (dataValue.arg inputs3.args 0)
-    _ = (dataValue.set (dataValue.lookup context scopeObject callbackScope3 "cv") "saving" (dataValue.bool false))
-    _ = (dataValue.call_method (dataValue.get (dataValue.get (dataValue.lookup context scopeObject callbackScope3 "cv") "win") "toast") "show" [(dataValue.lookup context scopeObject callbackScope3 "err"), (dataValue.arr []), (dataValue.bool true)])
-    dataValue.undefined
-  _ = (dataValue.call_method (dataValue.get (dataValue.lookup context scopeObject locals "cv") "win") "api" [(dataValue.str "save_settings"), (dataValue.object _q_t47), (dataValue.fun "" onResult2), (dataValue.fun "" onResult3)])
-  dataValue.undefined
+pub def saveAll context:i64 scopeObject:i64 arguments:Array[Value] -> Value
+  locals = rootScope
+  obj_put locals "products" (arr [])
+  if truthy (get (lookup context scopeObject locals "photosCheck") "checked")
+    call_method (lookup context scopeObject locals "products") "push" [(str "Google Photos")]
+  if truthy (get (lookup context scopeObject locals "mailCheck") "checked")
+    call_method (lookup context scopeObject locals "products") "push" [(str "Mail")]
+  if truthy (get (lookup context scopeObject locals "driveCheck") "checked")
+    call_method (lookup context scopeObject locals "products") "push" [(str "Drive")]
+  if truthy (seq (get (lookup context scopeObject locals "products") "length") (num 0.0))
+    call_method (get (get (lookup context scopeObject locals "cv") "win") "toast") "show" [(str "Select at least one Google Takeout product"), (arr []), (bool true)]
+    return undefined
+  assign context scopeObject locals "saving" (bool true)
+  value27 = new_obj
+  obj_put value27 "credentials" (call_method (get (lookup context scopeObject locals "credField") "text") "trim" [])
+  value29 = objectOrEmpty (get (get (lookup context scopeObject locals "cv") "win") "cfg")
+  value28 = orDefault (get value29 "token") (str "")
+  obj_put value27 "token" value28
+  obj_put value27 "browser" (call_method (get (lookup context scopeObject locals "browserField") "text") "trim" [])
+  obj_put value27 "profile" (call_method (get (lookup context scopeObject locals "profileField") "text") "trim" [])
+  value31 = orDefault (call_method (get (lookup context scopeObject locals "rawField") "text") "trim" []) (str "data/raw")
+  obj_put value27 "raw" value31
+  value32 = orDefault (call_method (get (lookup context scopeObject locals "mergedField") "text") "trim" []) (str "data/merged")
+  obj_put value27 "merged" value32
+  obj_put value27 "products" (lookup context scopeObject locals "products")
+  obj_put value27 "restic_repo" (call_method (get (lookup context scopeObject locals "resticRepoField") "text") "trim" [])
+  obj_put value27 "restic_password_file" (call_method (get (lookup context scopeObject locals "resticPwField") "text") "trim" [])
+  obj_put value27 "b2_bucket" (call_method (get (lookup context scopeObject locals "b2BucketField") "text") "trim" [])
+  value33 = orDefault (call_method (get (lookup context scopeObject locals "b2PrefixField") "text") "trim" []) (str "autotakeout-restic")
+  obj_put value27 "b2_prefix" value33
+  obj_put locals "cfgPayload" (object value27)
+  obj_put locals "dlModes" (arr [(str "auto"), (str "browser"), (str "aria2c"), (str "curl")])
+  mut value34 = (get (get (lookup context scopeObject locals "cv") "win") "cairnInfo")
+  if truthy value34
+    value34 = (get (get (get (lookup context scopeObject locals "cv") "win") "cairnInfo") "repos")
+  value35 = if truthy value34 then (get (get (get (lookup context scopeObject locals "cv") "win") "cairnInfo") "repos") else (arr [])
+  obj_put locals "repos" value35
+  value37 = objectOrEmpty (get_idx (lookup context scopeObject locals "repos") (get (lookup context scopeObject locals "cairnRepoCombo") "currentIndex"))
+  value36 = orDefault (get value37 "id") (str "")
+  obj_put locals "pickedRepo" value36
+  value39 = new_obj
+  value40 = new_obj
+  obj_put value40 "restic_enabled" (get (lookup context scopeObject locals "resticSwitch") "checked")
+  obj_put value40 "verify_restic" (get (lookup context scopeObject locals "verifySwitch") "checked")
+  obj_put value40 "restic_full_check" (get (lookup context scopeObject locals "fullCheckSwitch") "checked")
+  value41 = orDefault (call_method (get (lookup context scopeObject locals "subsetField") "text") "trim" []) (str "1%")
+  obj_put value40 "restic_check_subset" value41
+  value42 = orDefault (invoke context scopeObject locals "parseInt" [(get (lookup context scopeObject locals "sampleField") "text")]) (num 5.0)
+  obj_put value40 "restic_sample_count" (call_method (lookup context scopeObject locals "Math") "max" [(num 0.0), value42])
+  value43 = if truthy (seq (get (lookup context scopeObject locals "backendSeg") "current") (num 1.0)) then (str "direct") else (str "cairn")
+  obj_put value40 "backup_backend" value43
+  obj_put value40 "cairn_repo_id" (lookup context scopeObject locals "pickedRepo")
+  value44 = orDefault (invoke context scopeObject locals "parseInt" [(get (lookup context scopeObject locals "pollField") "text")]) (num 300.0)
+  obj_put value40 "poll_seconds" (call_method (lookup context scopeObject locals "Math") "max" [(num 30.0), value44])
+  obj_put value40 "create_export" (get (lookup context scopeObject locals "createExportSwitch") "checked")
+  value45 = orDefault (get_idx (lookup context scopeObject locals "dlModes") (get (lookup context scopeObject locals "dlCombo") "currentIndex")) (str "auto")
+  obj_put value40 "downloader" value45
+  obj_put locals "settingsPayload" (call_method (lookup context scopeObject locals "Object") "assign" [(object value39), (get (get (lookup context scopeObject locals "cv") "win") "appSettings"), (object value40)])
+  value46 = new_obj
+  obj_put value46 "config" (lookup context scopeObject locals "cfgPayload")
+  onResult4 = fn (inputs4:Call) -> Value
+    callbackScope4 = childScope locals
+    obj_put callbackScope4 "err" (arg inputs4.args 0)
+    set (lookup context scopeObject callbackScope4 "cv") "saving" (bool false)
+    call_method (get (get (lookup context scopeObject callbackScope4 "cv") "win") "toast") "show" [(lookup context scopeObject callbackScope4 "err"), (arr []), (bool true)]
+    undefined
+  onResultStage11 = fn (replyStage11:Call) -> Value
+    replyScopeStage11 = childScope locals
+    value47 = new_obj
+    obj_put value47 "settings" (lookup context scopeObject replyScopeStage11 "settingsPayload")
+    onResult2 = fn (inputs2:Call) -> Value
+      callbackScope2 = childScope replyScopeStage11
+      set (lookup context scopeObject callbackScope2 "cv") "saving" (bool false)
+      call_method (get (get (lookup context scopeObject callbackScope2 "cv") "win") "toast") "show" [(str "Configuration saved")]
+      undefined
+    onResult3 = fn (inputs3:Call) -> Value
+      callbackScope3 = childScope replyScopeStage11
+      obj_put callbackScope3 "err" (arg inputs3.args 0)
+      set (lookup context scopeObject callbackScope3 "cv") "saving" (bool false)
+      call_method (get (get (lookup context scopeObject callbackScope3 "cv") "win") "toast") "show" [(lookup context scopeObject callbackScope3 "err"), (arr []), (bool true)]
+      undefined
+    call_method (get (lookup context scopeObject replyScopeStage11 "cv") "win") "api" [(str "save_settings"), (object value47), (fun "" onResult2), (fun "" onResult3)]
+    undefined
+  call_method (get (lookup context scopeObject locals "cv") "win") "api" [(str "save_config"), (object value46), (fun "" onResultStage11), (fun "" onResult4)]
+  undefined
 
-pub def saveAll context:i64 scopeObject:i64 arguments:Array[dataValue.Value] -> dataValue.Value
-  locals = dataValue.rootScope
-  dataValue.obj_put locals "products" (dataValue.arr [])
-  if dataValue.truthy (dataValue.get (dataValue.lookup context scopeObject locals "photosCheck") "checked")
-    _ = (dataValue.call_method (dataValue.lookup context scopeObject locals "products") "push" [(dataValue.str "Google Photos")])
-  if dataValue.truthy (dataValue.get (dataValue.lookup context scopeObject locals "mailCheck") "checked")
-    _ = (dataValue.call_method (dataValue.lookup context scopeObject locals "products") "push" [(dataValue.str "Mail")])
-  if dataValue.truthy (dataValue.get (dataValue.lookup context scopeObject locals "driveCheck") "checked")
-    _ = (dataValue.call_method (dataValue.lookup context scopeObject locals "products") "push" [(dataValue.str "Drive")])
-  if dataValue.truthy (dataValue.seq (dataValue.get (dataValue.lookup context scopeObject locals "products") "length") (dataValue.num 0.0))
-    _ = (dataValue.call_method (dataValue.get (dataValue.get (dataValue.lookup context scopeObject locals "cv") "win") "toast") "show" [(dataValue.str "Select at least one Google Takeout product"), (dataValue.arr []), (dataValue.bool true)])
-    return dataValue.undefined
-  _ = (dataValue.assign context scopeObject locals "saving" (dataValue.bool true))
-  _q_t27 = dataValue.new_obj
-  dataValue.obj_put _q_t27 "credentials" (dataValue.call_method (dataValue.get (dataValue.lookup context scopeObject locals "credField") "text") "trim" [])
-  mut _q_t29 = (dataValue.get (dataValue.get (dataValue.lookup context scopeObject locals "cv") "win") "cfg")
-  if not (dataValue.truthy _q_t29)
-    _q_t30 = dataValue.new_obj
-    _q_t29 = (dataValue.object _q_t30)
-  mut _q_t28 = (dataValue.get _q_t29 "token")
-  if not (dataValue.truthy _q_t28)
-    _q_t28 = (dataValue.str "")
-  dataValue.obj_put _q_t27 "token" _q_t28
-  dataValue.obj_put _q_t27 "browser" (dataValue.call_method (dataValue.get (dataValue.lookup context scopeObject locals "browserField") "text") "trim" [])
-  dataValue.obj_put _q_t27 "profile" (dataValue.call_method (dataValue.get (dataValue.lookup context scopeObject locals "profileField") "text") "trim" [])
-  mut _q_t31 = (dataValue.call_method (dataValue.get (dataValue.lookup context scopeObject locals "rawField") "text") "trim" [])
-  if not (dataValue.truthy _q_t31)
-    _q_t31 = (dataValue.str "data/raw")
-  dataValue.obj_put _q_t27 "raw" _q_t31
-  mut _q_t32 = (dataValue.call_method (dataValue.get (dataValue.lookup context scopeObject locals "mergedField") "text") "trim" [])
-  if not (dataValue.truthy _q_t32)
-    _q_t32 = (dataValue.str "data/merged")
-  dataValue.obj_put _q_t27 "merged" _q_t32
-  dataValue.obj_put _q_t27 "products" (dataValue.lookup context scopeObject locals "products")
-  dataValue.obj_put _q_t27 "restic_repo" (dataValue.call_method (dataValue.get (dataValue.lookup context scopeObject locals "resticRepoField") "text") "trim" [])
-  dataValue.obj_put _q_t27 "restic_password_file" (dataValue.call_method (dataValue.get (dataValue.lookup context scopeObject locals "resticPwField") "text") "trim" [])
-  dataValue.obj_put _q_t27 "b2_bucket" (dataValue.call_method (dataValue.get (dataValue.lookup context scopeObject locals "b2BucketField") "text") "trim" [])
-  mut _q_t33 = (dataValue.call_method (dataValue.get (dataValue.lookup context scopeObject locals "b2PrefixField") "text") "trim" [])
-  if not (dataValue.truthy _q_t33)
-    _q_t33 = (dataValue.str "autotakeout-restic")
-  dataValue.obj_put _q_t27 "b2_prefix" _q_t33
-  dataValue.obj_put locals "cfgPayload" (dataValue.object _q_t27)
-  dataValue.obj_put locals "dlModes" (dataValue.arr [(dataValue.str "auto"), (dataValue.str "browser"), (dataValue.str "aria2c"), (dataValue.str "curl")])
-  mut _q_t34 = (dataValue.get (dataValue.get (dataValue.lookup context scopeObject locals "cv") "win") "cairnInfo")
-  if dataValue.truthy _q_t34
-    _q_t34 = (dataValue.get (dataValue.get (dataValue.get (dataValue.lookup context scopeObject locals "cv") "win") "cairnInfo") "repos")
-  mut _q_t35 = dataValue.undefined
-  if dataValue.truthy _q_t34
-    _q_t35 = (dataValue.get (dataValue.get (dataValue.get (dataValue.lookup context scopeObject locals "cv") "win") "cairnInfo") "repos")
-  else
-    _q_t35 = (dataValue.arr [])
-  dataValue.obj_put locals "repos" _q_t35
-  mut _q_t37 = (dataValue.get_idx (dataValue.lookup context scopeObject locals "repos") (dataValue.get (dataValue.lookup context scopeObject locals "cairnRepoCombo") "currentIndex"))
-  if not (dataValue.truthy _q_t37)
-    _q_t38 = dataValue.new_obj
-    _q_t37 = (dataValue.object _q_t38)
-  mut _q_t36 = (dataValue.get _q_t37 "id")
-  if not (dataValue.truthy _q_t36)
-    _q_t36 = (dataValue.str "")
-  dataValue.obj_put locals "pickedRepo" _q_t36
-  _q_t39 = dataValue.new_obj
-  _q_t40 = dataValue.new_obj
-  dataValue.obj_put _q_t40 "restic_enabled" (dataValue.get (dataValue.lookup context scopeObject locals "resticSwitch") "checked")
-  dataValue.obj_put _q_t40 "verify_restic" (dataValue.get (dataValue.lookup context scopeObject locals "verifySwitch") "checked")
-  dataValue.obj_put _q_t40 "restic_full_check" (dataValue.get (dataValue.lookup context scopeObject locals "fullCheckSwitch") "checked")
-  mut _q_t41 = (dataValue.call_method (dataValue.get (dataValue.lookup context scopeObject locals "subsetField") "text") "trim" [])
-  if not (dataValue.truthy _q_t41)
-    _q_t41 = (dataValue.str "1%")
-  dataValue.obj_put _q_t40 "restic_check_subset" _q_t41
-  mut _q_t42 = (dataValue.invoke context scopeObject locals "parseInt" [(dataValue.get (dataValue.lookup context scopeObject locals "sampleField") "text")])
-  if not (dataValue.truthy _q_t42)
-    _q_t42 = (dataValue.num 5.0)
-  dataValue.obj_put _q_t40 "restic_sample_count" (dataValue.call_method (dataValue.lookup context scopeObject locals "Math") "max" [(dataValue.num 0.0), _q_t42])
-  mut _q_t43 = dataValue.undefined
-  if dataValue.truthy (dataValue.seq (dataValue.get (dataValue.lookup context scopeObject locals "backendSeg") "current") (dataValue.num 1.0))
-    _q_t43 = (dataValue.str "direct")
-  else
-    _q_t43 = (dataValue.str "cairn")
-  dataValue.obj_put _q_t40 "backup_backend" _q_t43
-  dataValue.obj_put _q_t40 "cairn_repo_id" (dataValue.lookup context scopeObject locals "pickedRepo")
-  mut _q_t44 = (dataValue.invoke context scopeObject locals "parseInt" [(dataValue.get (dataValue.lookup context scopeObject locals "pollField") "text")])
-  if not (dataValue.truthy _q_t44)
-    _q_t44 = (dataValue.num 300.0)
-  dataValue.obj_put _q_t40 "poll_seconds" (dataValue.call_method (dataValue.lookup context scopeObject locals "Math") "max" [(dataValue.num 30.0), _q_t44])
-  dataValue.obj_put _q_t40 "create_export" (dataValue.get (dataValue.lookup context scopeObject locals "createExportSwitch") "checked")
-  mut _q_t45 = (dataValue.get_idx (dataValue.lookup context scopeObject locals "dlModes") (dataValue.get (dataValue.lookup context scopeObject locals "dlCombo") "currentIndex"))
-  if not (dataValue.truthy _q_t45)
-    _q_t45 = (dataValue.str "auto")
-  dataValue.obj_put _q_t40 "downloader" _q_t45
-  dataValue.obj_put locals "settingsPayload" (dataValue.call_method (dataValue.lookup context scopeObject locals "Object") "assign" [(dataValue.object _q_t39), (dataValue.get (dataValue.get (dataValue.lookup context scopeObject locals "cv") "win") "appSettings"), (dataValue.object _q_t40)])
-  _q_t46 = dataValue.new_obj
-  dataValue.obj_put _q_t46 "config" (dataValue.lookup context scopeObject locals "cfgPayload")
-  onResult4 = fn (inputs4:dataValue.Call) -> dataValue.Value
-    callbackScope4 = dataValue.childScope locals
-    dataValue.obj_put callbackScope4 "err" (dataValue.arg inputs4.args 0)
-    _ = (dataValue.set (dataValue.lookup context scopeObject callbackScope4 "cv") "saving" (dataValue.bool false))
-    _ = (dataValue.call_method (dataValue.get (dataValue.get (dataValue.lookup context scopeObject callbackScope4 "cv") "win") "toast") "show" [(dataValue.lookup context scopeObject callbackScope4 "err"), (dataValue.arr []), (dataValue.bool true)])
-    dataValue.undefined
-  _ = (dataValue.call_method (dataValue.get (dataValue.lookup context scopeObject locals "cv") "win") "api" [(dataValue.str "save_config"), (dataValue.object _q_t46), (dataValue.fun "" (fn (invocation:dataValue.Call) -> dataValue.Value = _q_fn_3 context scopeObject locals invocation.args)), (dataValue.fun "" onResult4)])
-  dataValue.undefined
-
-pub def GButton_value_text context:i64 scopeObject:i64 -> dataValue.Value
-  locals = dataValue.rootScope
-  (dataValue.call_method (dataValue.call_method (dataValue.lookup context scopeObject locals "modelData") "split" [(dataValue.str "/")]) "pop" [])
+pub def GButton_value_text context:i64 scopeObject:i64 -> Value
+  locals = rootScope
+  (call_method (call_method (lookup context scopeObject locals "modelData") "split" [(str "/")]) "pop" [])
 
 pub def buildGButton_delegate buildRequest:ui_core.BuildReq -> i64
   ui.mount "" buildRequest view1
 
 def view1 -> ui.Entry
-  ui.Widget "GButton"
-    ui.property "modelData" "var" (dataValue.undefined)
+  GButton
+    @property modelData: var = (undefined)
     ui.bind "text" GButton_value_text
-    ui.live "tip" (fn (s:ui.Scope) -> ui.Value = ui.lookup s "modelData")
-    ui.action "clicked" (fn (s:ui.Scope) -> ui.Value = (dataValue.set (ui.lookup s "credField") "text" (ui.lookup s "modelData")))
+    tip: ui.lookup s "modelData"
+    ui.action "clicked" (fn (s:ui.Scope) -> ui.Value = (set (ui.lookup s "credField") "text" (ui.lookup s "modelData")))
 
-pub def cv_visibleChanged context:i64 scopeObject:i64 arguments:Array[dataValue.Value] -> dataValue.Value
-  locals = dataValue.rootScope
-  if dataValue.truthy (dataValue.lookup context scopeObject locals "visible")
-    _ = (dataValue.invoke context scopeObject locals "syncFields" [])
-  dataValue.undefined
+pub def cv_visibleChanged context:i64 scopeObject:i64 arguments:Array[Value] -> Value
+  locals = rootScope
+  if truthy (lookup context scopeObject locals "visible")
+    invoke context scopeObject locals "syncFields" []
+  undefined
 
-pub def flick_value_contentHeight context:i64 scopeObject:i64 -> dataValue.Value
-  locals = dataValue.rootScope
-  (dataValue.add (dataValue.get (dataValue.lookup context scopeObject locals "body") "implicitHeight") (dataValue.num 36.0))
+pub def flick_value_contentHeight context:i64 scopeObject:i64 -> Value
+  locals = rootScope
+  (add (get (lookup context scopeObject locals "body") "implicitHeight") (num 36.0))
 
-pub def body_value_width context:i64 scopeObject:i64 -> dataValue.Value
-  locals = dataValue.rootScope
-  (dataValue.call_method (dataValue.lookup context scopeObject locals "Math") "max" [(dataValue.num 360.0), (dataValue.sub (dataValue.get (dataValue.lookup context scopeObject locals "flick") "width") (dataValue.num 48.0))])
+pub def body_value_width context:i64 scopeObject:i64 -> Value
+  locals = rootScope
+  (call_method (lookup context scopeObject locals "Math") "max" [(num 360.0), (sub (get (lookup context scopeObject locals "flick") "width") (num 48.0))])
 
-pub def GLabel_value_text context:i64 scopeObject:i64 -> dataValue.Value
-  locals = dataValue.rootScope
-  mut _q_t52 = (dataValue.get (dataValue.get (dataValue.get (dataValue.lookup context scopeObject locals "cv") "win") "envInfo") "config_file")
-  if not (dataValue.truthy _q_t52)
-    _q_t52 = (dataValue.str "~/.config/autotakeout/config.json")
-  (dataValue.add (dataValue.str "Shared with autotakeout.py at ") _q_t52)
+pub def GLabel_value_text context:i64 scopeObject:i64 -> Value
+  locals = rootScope
+  value52 = orDefault (get (get (get (lookup context scopeObject locals "cv") "win") "envInfo") "config_file") (str "~/.config/autotakeout/config.json")
+  (add (str "Shared with autotakeout.py at ") value52)
 
-pub def PushButton_clicked context:i64 scopeObject:i64 arguments:Array[dataValue.Value] -> dataValue.Value
-  locals = dataValue.rootScope
-  _ = (dataValue.call_method (dataValue.get (dataValue.get (dataValue.lookup context scopeObject locals "cv") "win") "at") "refresh" [])
-  _ = (dataValue.call_method (dataValue.lookup context scopeObject locals "cv") "syncFields" [])
-  dataValue.undefined
+pub def PushButton_clicked context:i64 scopeObject:i64 arguments:Array[Value] -> Value
+  locals = rootScope
+  call_method (get (get (lookup context scopeObject locals "cv") "win") "at") "refresh" []
+  call_method (lookup context scopeObject locals "cv") "syncFields" []
+  undefined
 
-pub def PushButton_value_text context:i64 scopeObject:i64 -> dataValue.Value
-  locals = dataValue.rootScope
-  mut _q_t53 = dataValue.undefined
-  if dataValue.truthy (dataValue.get (dataValue.lookup context scopeObject locals "cv") "saving")
-    _q_t53 = (dataValue.str "Saving…")
+pub def PushButton_value_text context:i64 scopeObject:i64 -> Value
+  locals = rootScope
+  value53 = if truthy (get (lookup context scopeObject locals "cv") "saving") then (str "Saving…") else (str "Save Changes")
+  value53
+
+pub def Rectangle_value_implicitHeight context:i64 scopeObject:i64 -> Value
+  locals = rootScope
+  (add (get (lookup context scopeObject locals "prodCol") "implicitHeight") (num 24.0))
+
+pub def dlCombo_value_model context:i64 scopeObject:i64 -> Value
+  locals = rootScope
+  (arr [(str "auto"), (str "browser"), (str "aria2c"), (str "curl")])
+
+pub def Rectangle_value_implicitHeight2 context:i64 scopeObject:i64 -> Value
+  locals = rootScope
+  (add (get (lookup context scopeObject locals "authCol") "implicitHeight") (num 24.0))
+
+pub def PushButton_value_enabled context:i64 scopeObject:i64 -> Value
+  locals = rootScope
+  (lnot (get (get (get (lookup context scopeObject locals "cv") "win") "runState") "active"))
+
+pub def PushButton_clicked2 context:i64 scopeObject:i64 arguments:Array[Value] -> Value
+  locals = rootScope
+  onResult5 = fn (inputs5:Call) -> Value
+    callbackScope5 = childScope locals
+    obj_put callbackScope5 "p" (arg inputs5.args 0)
+    (set (lookup context scopeObject callbackScope5 "credField") "text" (lookup context scopeObject callbackScope5 "p"))
+  call_method (get (lookup context scopeObject locals "cv") "win") "pickFile" [(get (lookup context scopeObject locals "credField") "text"), (str "Choose Gmail OAuth Client Secret JSON"), (fun "" onResult5)]
+  undefined
+
+pub def Flow_value_visible context:i64 scopeObject:i64 -> Value
+  locals = rootScope
+  mut value72 = (get (get (get (lookup context scopeObject locals "cv") "win") "envInfo") "discovered_credentials")
+  if not (truthy value72)
+    value72 = (arr [])
+  mut value71 = (gt (get value72 "length") (num 0.0))
+  if truthy value71
+    value71 = (seq (get (lookup context scopeObject locals "credField") "text") (str ""))
+  value71
+
+pub def Repeater_value_model context:i64 scopeObject:i64 -> Value
+  locals = rootScope
+  mut value74 = (get (get (get (lookup context scopeObject locals "cv") "win") "envInfo") "discovered_credentials")
+  if not (truthy value74)
+    value74 = (arr [])
+  value74
+
+pub def PushButton_clicked3 context:i64 scopeObject:i64 arguments:Array[Value] -> Value
+  locals = rootScope
+  onResult6 = fn (inputs6:Call) -> Value
+    callbackScope6 = childScope locals
+    obj_put callbackScope6 "p" (arg inputs6.args 0)
+    (set (lookup context scopeObject callbackScope6 "browserField") "text" (lookup context scopeObject callbackScope6 "p"))
+  call_method (get (lookup context scopeObject locals "cv") "win") "pickFile" [(get (lookup context scopeObject locals "browserField") "text"), (str "Choose Browser Executable"), (fun "" onResult6)]
+  undefined
+
+pub def PushButton_clicked4 context:i64 scopeObject:i64 arguments:Array[Value] -> Value
+  locals = rootScope
+  onResult7 = fn (inputs7:Call) -> Value
+    callbackScope7 = childScope locals
+    obj_put callbackScope7 "p" (arg inputs7.args 0)
+    (set (lookup context scopeObject callbackScope7 "profileField") "text" (lookup context scopeObject callbackScope7 "p"))
+  call_method (get (lookup context scopeObject locals "cv") "win") "pickFolder" [(get (lookup context scopeObject locals "profileField") "text"), (fun "" onResult7)]
+  undefined
+
+pub def Rectangle_value_implicitHeight3 context:i64 scopeObject:i64 -> Value
+  locals = rootScope
+  (add (get (lookup context scopeObject locals "storeCol") "implicitHeight") (num 24.0))
+
+pub def PushButton_clicked5 context:i64 scopeObject:i64 arguments:Array[Value] -> Value
+  locals = rootScope
+  onResult8 = fn (inputs8:Call) -> Value
+    callbackScope8 = childScope locals
+    obj_put callbackScope8 "p" (arg inputs8.args 0)
+    (set (lookup context scopeObject callbackScope8 "rawField") "text" (lookup context scopeObject callbackScope8 "p"))
+  call_method (get (lookup context scopeObject locals "cv") "win") "pickFolder" [(get (lookup context scopeObject locals "rawField") "text"), (fun "" onResult8)]
+  undefined
+
+pub def GButton_clicked context:i64 scopeObject:i64 arguments:Array[Value] -> Value
+  locals = rootScope
+  if truthy (get (get (get (lookup context scopeObject locals "cv") "win") "envInfo") "raw_dir")
+    call_method (get (get (lookup context scopeObject locals "cv") "win") "at") "openPath" [(get (get (get (lookup context scopeObject locals "cv") "win") "envInfo") "raw_dir")]
+  undefined
+
+pub def PushButton_clicked6 context:i64 scopeObject:i64 arguments:Array[Value] -> Value
+  locals = rootScope
+  onResult9 = fn (inputs9:Call) -> Value
+    callbackScope9 = childScope locals
+    obj_put callbackScope9 "p" (arg inputs9.args 0)
+    (set (lookup context scopeObject callbackScope9 "mergedField") "text" (lookup context scopeObject callbackScope9 "p"))
+  call_method (get (lookup context scopeObject locals "cv") "win") "pickFolder" [(get (lookup context scopeObject locals "mergedField") "text"), (fun "" onResult9)]
+  undefined
+
+pub def GButton_clicked2 context:i64 scopeObject:i64 arguments:Array[Value] -> Value
+  locals = rootScope
+  if truthy (get (get (get (lookup context scopeObject locals "cv") "win") "envInfo") "merged_dir")
+    call_method (get (get (lookup context scopeObject locals "cv") "win") "at") "openPath" [(get (get (get (lookup context scopeObject locals "cv") "win") "envInfo") "merged_dir")]
+  undefined
+
+pub def Rectangle_value_implicitHeight4 context:i64 scopeObject:i64 -> Value
+  locals = rootScope
+  (add (get (lookup context scopeObject locals "b2Col") "implicitHeight") (num 24.0))
+
+pub def GLabel_value_text2 context:i64 scopeObject:i64 -> Value
+  locals = rootScope
+  mut value93 = undefined
+  if truthy (seq (get (lookup context scopeObject locals "backendSeg") "current") (num 0.0))
+    value93 = (str "Runs backups, integrity checks, and snapshot browsing natively through Cairn.")
   else
-    _q_t53 = (dataValue.str "Save Changes")
-  _q_t53
+    value94 = if truthy (get (get (get (lookup context scopeObject locals "cv") "win") "envInfo") "b2_secrets_ok") then (str "Direct restic mode · B2 keys stored in ~/.local/state/autotakeout/secrets.json (0600)") else (str "Direct restic mode · No B2 application keys stored yet")
+    value93 = value94
+  value93
 
-pub def Rectangle_value_implicitHeight context:i64 scopeObject:i64 -> dataValue.Value
-  locals = dataValue.rootScope
-  (dataValue.add (dataValue.get (dataValue.lookup context scopeObject locals "prodCol") "implicitHeight") (dataValue.num 24.0))
+pub def backendSeg_value_model context:i64 scopeObject:i64 -> Value
+  locals = rootScope
+  value97 = new_obj
+  obj_put value97 "text" (str "Cairn")
+  obj_put value97 "tip" (str "Delegate backup, verification & snapshots to Cairn (Recommended)")
+  value98 = new_obj
+  obj_put value98 "text" (str "Direct Restic")
+  obj_put value98 "tip" (str "Run restic directly inside autotakeout.py")
+  (arr [(object value97), (object value98)])
 
-pub def dlCombo_value_model context:i64 scopeObject:i64 -> dataValue.Value
-  locals = dataValue.rootScope
-  (dataValue.arr [(dataValue.str "auto"), (dataValue.str "browser"), (dataValue.str "aria2c"), (dataValue.str "curl")])
+pub def backendSeg_picked context:i64 scopeObject:i64 arguments:Array[Value] -> Value
+  locals = rootScope
+  obj_put locals "i" (arg arguments 0)
+  (set (lookup context scopeObject locals "backendSeg") "current" (lookup context scopeObject locals "i"))
 
-pub def Rectangle_value_implicitHeight2 context:i64 scopeObject:i64 -> dataValue.Value
-  locals = dataValue.rootScope
-  (dataValue.add (dataValue.get (dataValue.lookup context scopeObject locals "authCol") "implicitHeight") (dataValue.num 24.0))
+pub def ColumnLayout_value_visible context:i64 scopeObject:i64 -> Value
+  locals = rootScope
+  (seq (get (lookup context scopeObject locals "backendSeg") "current") (num 0.0))
 
-pub def PushButton_value_enabled context:i64 scopeObject:i64 -> dataValue.Value
-  locals = dataValue.rootScope
-  (dataValue.lnot (dataValue.get (dataValue.get (dataValue.get (dataValue.lookup context scopeObject locals "cv") "win") "runState") "active"))
+pub def bind_model_102Callback context:i64 scopeObject:i64 parentEnv:Arc[Object] arguments:Array[Value] -> Value
+  locals = childScope parentEnv
+  obj_put locals "r" (arg arguments 0)
+  mut value105 = (get (lookup context scopeObject locals "r") "name")
+  if not (truthy value105)
+    value105 = (get (lookup context scopeObject locals "r") "id")
+  (add (add (add value105 (str "  (")) (get (lookup context scopeObject locals "r") "uri")) (str ")"))
 
-pub def PushButton_clicked2 context:i64 scopeObject:i64 arguments:Array[dataValue.Value] -> dataValue.Value
-  locals = dataValue.rootScope
-  onResult5 = fn (inputs5:dataValue.Call) -> dataValue.Value
-    callbackScope5 = dataValue.childScope locals
-    dataValue.obj_put callbackScope5 "p" (dataValue.arg inputs5.args 0)
-    (dataValue.set (dataValue.lookup context scopeObject callbackScope5 "credField") "text" (dataValue.lookup context scopeObject callbackScope5 "p"))
-  _ = (dataValue.call_method (dataValue.get (dataValue.lookup context scopeObject locals "cv") "win") "pickFile" [(dataValue.get (dataValue.lookup context scopeObject locals "credField") "text"), (dataValue.str "Choose Gmail OAuth Client Secret JSON"), (dataValue.fun "" onResult5)])
-  dataValue.undefined
+pub def cairnRepoCombo_value_model context:i64 scopeObject:i64 -> Value
+  locals = rootScope
+  mut value104 = (get (get (lookup context scopeObject locals "cv") "win") "cairnInfo")
+  if truthy value104
+    value104 = (get (get (get (lookup context scopeObject locals "cv") "win") "cairnInfo") "repos")
+  mut value103 = value104
+  if not (truthy value103)
+    value103 = (arr [])
+  (call_method value103 "map" [(fun "" (fn (invocation:Call) -> Value = bind_model_102Callback context scopeObject locals invocation.args))])
 
-pub def Flow_value_visible context:i64 scopeObject:i64 -> dataValue.Value
-  locals = dataValue.rootScope
-  mut _q_t72 = (dataValue.get (dataValue.get (dataValue.get (dataValue.lookup context scopeObject locals "cv") "win") "envInfo") "discovered_credentials")
-  if not (dataValue.truthy _q_t72)
-    _q_t72 = (dataValue.arr [])
-  mut _q_t71 = (dataValue.gt (dataValue.get _q_t72 "length") (dataValue.num 0.0))
-  if dataValue.truthy _q_t71
-    _q_t71 = (dataValue.seq (dataValue.get (dataValue.lookup context scopeObject locals "credField") "text") (dataValue.str ""))
-  _q_t71
+pub def PushButton_value_enabled2 context:i64 scopeObject:i64 -> Value
+  locals = rootScope
+  (seq (get (get (get (lookup context scopeObject locals "cv") "win") "cairnInfo") "available") (bool true))
 
-pub def Repeater_value_model context:i64 scopeObject:i64 -> dataValue.Value
-  locals = dataValue.rootScope
-  mut _q_t74 = (dataValue.get (dataValue.get (dataValue.get (dataValue.lookup context scopeObject locals "cv") "win") "envInfo") "discovered_credentials")
-  if not (dataValue.truthy _q_t74)
-    _q_t74 = (dataValue.arr [])
-  _q_t74
+pub def PushButton_clicked7 context:i64 scopeObject:i64 arguments:Array[Value] -> Value
+  locals = rootScope
+  value107 = orDefault (get (get (get (lookup context scopeObject locals "cv") "win") "cairnInfo") "effective_repo_id") (str "")
+  call_method (get (lookup context scopeObject locals "cv") "win") "openCairn" [(str "repo"), value107]
+  undefined
 
-pub def PushButton_clicked3 context:i64 scopeObject:i64 arguments:Array[dataValue.Value] -> dataValue.Value
-  locals = dataValue.rootScope
-  onResult6 = fn (inputs6:dataValue.Call) -> dataValue.Value
-    callbackScope6 = dataValue.childScope locals
-    dataValue.obj_put callbackScope6 "p" (dataValue.arg inputs6.args 0)
-    (dataValue.set (dataValue.lookup context scopeObject callbackScope6 "browserField") "text" (dataValue.lookup context scopeObject callbackScope6 "p"))
-  _ = (dataValue.call_method (dataValue.get (dataValue.lookup context scopeObject locals "cv") "win") "pickFile" [(dataValue.get (dataValue.lookup context scopeObject locals "browserField") "text"), (dataValue.str "Choose Browser Executable"), (dataValue.fun "" onResult6)])
-  dataValue.undefined
+pub def GLabel_value_text3 context:i64 scopeObject:i64 -> Value
+  locals = rootScope
+  value110 = if truthy (get (get (get (lookup context scopeObject locals "cv") "win") "cairnInfo") "effective_plan_name") then (add (add (add (add (str "Linked Cairn Plan: ") (get (get (get (lookup context scopeObject locals "cv") "win") "cairnInfo") "effective_plan_name")) (str " (")) (get (get (get (lookup context scopeObject locals "cv") "win") "cairnInfo") "effective_plan_id")) (str ")")) else (str "No \"Google Takeout\" plan in Cairn yet — click Create Plan or it will be created automatically on backup.")
+  value110
 
-pub def PushButton_clicked4 context:i64 scopeObject:i64 arguments:Array[dataValue.Value] -> dataValue.Value
-  locals = dataValue.rootScope
-  onResult7 = fn (inputs7:dataValue.Call) -> dataValue.Value
-    callbackScope7 = dataValue.childScope locals
-    dataValue.obj_put callbackScope7 "p" (dataValue.arg inputs7.args 0)
-    (dataValue.set (dataValue.lookup context scopeObject callbackScope7 "profileField") "text" (dataValue.lookup context scopeObject callbackScope7 "p"))
-  _ = (dataValue.call_method (dataValue.get (dataValue.lookup context scopeObject locals "cv") "win") "pickFolder" [(dataValue.get (dataValue.lookup context scopeObject locals "profileField") "text"), (dataValue.fun "" onResult7)])
-  dataValue.undefined
+pub def PushButton_value_visible context:i64 scopeObject:i64 -> Value
+  locals = rootScope
+  mut value111 = (lnot (get (get (get (lookup context scopeObject locals "cv") "win") "cairnInfo") "effective_plan_id"))
+  if truthy value111
+    mut value113 = (get (get (lookup context scopeObject locals "cv") "win") "cairnInfo")
+    if truthy value113
+      value113 = (get (get (get (lookup context scopeObject locals "cv") "win") "cairnInfo") "repos")
+    mut value112 = value113
+    if not (truthy value112)
+      value112 = (arr [])
+    value111 = (gt (get value112 "length") (num 0.0))
+  value111
 
-pub def Rectangle_value_implicitHeight3 context:i64 scopeObject:i64 -> dataValue.Value
-  locals = dataValue.rootScope
-  (dataValue.add (dataValue.get (dataValue.lookup context scopeObject locals "storeCol") "implicitHeight") (dataValue.num 24.0))
+pub def PushButton_clicked8 context:i64 scopeObject:i64 arguments:Array[Value] -> Value
+  locals = rootScope
+  mut value115 = (get (get (lookup context scopeObject locals "cv") "win") "cairnInfo")
+  if truthy value115
+    value115 = (get (get (get (lookup context scopeObject locals "cv") "win") "cairnInfo") "repos")
+  mut value114 = value115
+  if not (truthy value114)
+    value114 = (arr [])
+  obj_put locals "repos" value114
+  value117 = objectOrEmpty (get_idx (lookup context scopeObject locals "repos") (get (lookup context scopeObject locals "cairnRepoCombo") "currentIndex"))
+  value116 = orDefault (get value117 "id") (str "")
+  obj_put locals "rid" value116
+  call_method (get (lookup context scopeObject locals "cv") "win") "setupCairnPlan" [(lookup context scopeObject locals "rid")]
+  undefined
 
-pub def PushButton_clicked5 context:i64 scopeObject:i64 arguments:Array[dataValue.Value] -> dataValue.Value
-  locals = dataValue.rootScope
-  onResult8 = fn (inputs8:dataValue.Call) -> dataValue.Value
-    callbackScope8 = dataValue.childScope locals
-    dataValue.obj_put callbackScope8 "p" (dataValue.arg inputs8.args 0)
-    (dataValue.set (dataValue.lookup context scopeObject callbackScope8 "rawField") "text" (dataValue.lookup context scopeObject callbackScope8 "p"))
-  _ = (dataValue.call_method (dataValue.get (dataValue.lookup context scopeObject locals "cv") "win") "pickFolder" [(dataValue.get (dataValue.lookup context scopeObject locals "rawField") "text"), (dataValue.fun "" onResult8)])
-  dataValue.undefined
+pub def ColumnLayout_value_visible2 context:i64 scopeObject:i64 -> Value
+  locals = rootScope
+  (seq (get (lookup context scopeObject locals "backendSeg") "current") (num 1.0))
 
-pub def GButton_clicked context:i64 scopeObject:i64 arguments:Array[dataValue.Value] -> dataValue.Value
-  locals = dataValue.rootScope
-  if dataValue.truthy (dataValue.get (dataValue.get (dataValue.get (dataValue.lookup context scopeObject locals "cv") "win") "envInfo") "raw_dir")
-    _ = (dataValue.call_method (dataValue.get (dataValue.get (dataValue.lookup context scopeObject locals "cv") "win") "at") "openPath" [(dataValue.get (dataValue.get (dataValue.get (dataValue.lookup context scopeObject locals "cv") "win") "envInfo") "raw_dir")])
-  dataValue.undefined
+pub def PushButton_value_text2 context:i64 scopeObject:i64 -> Value
+  locals = rootScope
+  value126 = if truthy (get (get (get (lookup context scopeObject locals "cv") "win") "envInfo") "b2_secrets_ok") then (str "Update B2 Keys…") else (str "Set B2 Keys…")
+  value126
 
-pub def PushButton_clicked6 context:i64 scopeObject:i64 arguments:Array[dataValue.Value] -> dataValue.Value
-  locals = dataValue.rootScope
-  onResult9 = fn (inputs9:dataValue.Call) -> dataValue.Value
-    callbackScope9 = dataValue.childScope locals
-    dataValue.obj_put callbackScope9 "p" (dataValue.arg inputs9.args 0)
-    (dataValue.set (dataValue.lookup context scopeObject callbackScope9 "mergedField") "text" (dataValue.lookup context scopeObject callbackScope9 "p"))
-  _ = (dataValue.call_method (dataValue.get (dataValue.lookup context scopeObject locals "cv") "win") "pickFolder" [(dataValue.get (dataValue.lookup context scopeObject locals "mergedField") "text"), (dataValue.fun "" onResult9)])
-  dataValue.undefined
+pub def PushButton_clicked9 context:i64 scopeObject:i64 arguments:Array[Value] -> Value
+  locals = rootScope
+  onResult10 = fn (inputs10:Call) -> Value
+    callbackScope10 = childScope locals
+    obj_put callbackScope10 "p" (arg inputs10.args 0)
+    (set (lookup context scopeObject callbackScope10 "resticPwField") "text" (lookup context scopeObject callbackScope10 "p"))
+  call_method (get (lookup context scopeObject locals "cv") "win") "pickFile" [(get (lookup context scopeObject locals "resticPwField") "text"), (str "Choose Restic Password File"), (fun "" onResult10)]
+  undefined
 
-pub def GButton_clicked2 context:i64 scopeObject:i64 arguments:Array[dataValue.Value] -> dataValue.Value
-  locals = dataValue.rootScope
-  if dataValue.truthy (dataValue.get (dataValue.get (dataValue.get (dataValue.lookup context scopeObject locals "cv") "win") "envInfo") "merged_dir")
-    _ = (dataValue.call_method (dataValue.get (dataValue.get (dataValue.lookup context scopeObject locals "cv") "win") "at") "openPath" [(dataValue.get (dataValue.get (dataValue.get (dataValue.lookup context scopeObject locals "cv") "win") "envInfo") "merged_dir")])
-  dataValue.undefined
+pub def GLabel_value_visible context:i64 scopeObject:i64 -> Value
+  locals = rootScope
+  (seq (get (lookup context scopeObject locals "backendSeg") "current") (num 1.0))
 
-pub def Rectangle_value_implicitHeight4 context:i64 scopeObject:i64 -> dataValue.Value
-  locals = dataValue.rootScope
-  (dataValue.add (dataValue.get (dataValue.lookup context scopeObject locals "b2Col") "implicitHeight") (dataValue.num 24.0))
+pub def sampleField_value_visible context:i64 scopeObject:i64 -> Value
+  locals = rootScope
+  (seq (get (lookup context scopeObject locals "backendSeg") "current") (num 1.0))
 
-pub def GLabel_value_text2 context:i64 scopeObject:i64 -> dataValue.Value
-  locals = dataValue.rootScope
-  mut _q_t93 = dataValue.undefined
-  if dataValue.truthy (dataValue.seq (dataValue.get (dataValue.lookup context scopeObject locals "backendSeg") "current") (dataValue.num 0.0))
-    _q_t93 = (dataValue.str "Runs backups, integrity checks, and snapshot browsing natively through Cairn.")
-  else
-    mut _q_t94 = dataValue.undefined
-    if dataValue.truthy (dataValue.get (dataValue.get (dataValue.get (dataValue.lookup context scopeObject locals "cv") "win") "envInfo") "b2_secrets_ok")
-      _q_t94 = (dataValue.str "Direct restic mode · B2 keys stored in ~/.local/state/autotakeout/secrets.json (0600)")
-    else
-      _q_t94 = (dataValue.str "Direct restic mode · No B2 application keys stored yet")
-    _q_t93 = _q_t94
-  _q_t93
+pub def GLabel_value_wrapMode context:i64 scopeObject:i64 -> Value
+  locals = rootScope
+  (get (lookup context scopeObject locals "Text") "Wrap")
 
-pub def backendSeg_value_model context:i64 scopeObject:i64 -> dataValue.Value
-  locals = dataValue.rootScope
-  _q_t97 = dataValue.new_obj
-  dataValue.obj_put _q_t97 "text" (dataValue.str "Cairn")
-  dataValue.obj_put _q_t97 "tip" (dataValue.str "Delegate backup, verification & snapshots to Cairn (Recommended)")
-  _q_t98 = dataValue.new_obj
-  dataValue.obj_put _q_t98 "text" (dataValue.str "Direct Restic")
-  dataValue.obj_put _q_t98 "tip" (dataValue.str "Run restic directly inside autotakeout.py")
-  (dataValue.arr [(dataValue.object _q_t97), (dataValue.object _q_t98)])
-
-pub def backendSeg_picked context:i64 scopeObject:i64 arguments:Array[dataValue.Value] -> dataValue.Value
-  locals = dataValue.rootScope
-  dataValue.obj_put locals "i" (dataValue.arg arguments 0)
-  (dataValue.set (dataValue.lookup context scopeObject locals "backendSeg") "current" (dataValue.lookup context scopeObject locals "i"))
-
-pub def ColumnLayout_value_visible context:i64 scopeObject:i64 -> dataValue.Value
-  locals = dataValue.rootScope
-  (dataValue.seq (dataValue.get (dataValue.lookup context scopeObject locals "backendSeg") "current") (dataValue.num 0.0))
-
-pub def bind_model_102Callback context:i64 scopeObject:i64 parentEnv:Arc[dataValue.Object] arguments:Array[dataValue.Value] -> dataValue.Value
-  locals = dataValue.childScope parentEnv
-  dataValue.obj_put locals "r" (dataValue.arg arguments 0)
-  mut _q_t105 = (dataValue.get (dataValue.lookup context scopeObject locals "r") "name")
-  if not (dataValue.truthy _q_t105)
-    _q_t105 = (dataValue.get (dataValue.lookup context scopeObject locals "r") "id")
-  (dataValue.add (dataValue.add (dataValue.add _q_t105 (dataValue.str "  (")) (dataValue.get (dataValue.lookup context scopeObject locals "r") "uri")) (dataValue.str ")"))
-
-pub def cairnRepoCombo_value_model context:i64 scopeObject:i64 -> dataValue.Value
-  locals = dataValue.rootScope
-  mut _q_t104 = (dataValue.get (dataValue.get (dataValue.lookup context scopeObject locals "cv") "win") "cairnInfo")
-  if dataValue.truthy _q_t104
-    _q_t104 = (dataValue.get (dataValue.get (dataValue.get (dataValue.lookup context scopeObject locals "cv") "win") "cairnInfo") "repos")
-  mut _q_t103 = _q_t104
-  if not (dataValue.truthy _q_t103)
-    _q_t103 = (dataValue.arr [])
-  (dataValue.call_method _q_t103 "map" [(dataValue.fun "" (fn (invocation:dataValue.Call) -> dataValue.Value = bind_model_102Callback context scopeObject locals invocation.args))])
-
-pub def PushButton_value_enabled2 context:i64 scopeObject:i64 -> dataValue.Value
-  locals = dataValue.rootScope
-  (dataValue.seq (dataValue.get (dataValue.get (dataValue.get (dataValue.lookup context scopeObject locals "cv") "win") "cairnInfo") "available") (dataValue.bool true))
-
-pub def PushButton_clicked7 context:i64 scopeObject:i64 arguments:Array[dataValue.Value] -> dataValue.Value
-  locals = dataValue.rootScope
-  mut _q_t107 = (dataValue.get (dataValue.get (dataValue.get (dataValue.lookup context scopeObject locals "cv") "win") "cairnInfo") "effective_repo_id")
-  if not (dataValue.truthy _q_t107)
-    _q_t107 = (dataValue.str "")
-  _ = (dataValue.call_method (dataValue.get (dataValue.lookup context scopeObject locals "cv") "win") "openCairn" [(dataValue.str "repo"), _q_t107])
-  dataValue.undefined
-
-pub def GLabel_value_text3 context:i64 scopeObject:i64 -> dataValue.Value
-  locals = dataValue.rootScope
-  mut _q_t110 = dataValue.undefined
-  if dataValue.truthy (dataValue.get (dataValue.get (dataValue.get (dataValue.lookup context scopeObject locals "cv") "win") "cairnInfo") "effective_plan_name")
-    _q_t110 = (dataValue.add (dataValue.add (dataValue.add (dataValue.add (dataValue.str "Linked Cairn Plan: ") (dataValue.get (dataValue.get (dataValue.get (dataValue.lookup context scopeObject locals "cv") "win") "cairnInfo") "effective_plan_name")) (dataValue.str " (")) (dataValue.get (dataValue.get (dataValue.get (dataValue.lookup context scopeObject locals "cv") "win") "cairnInfo") "effective_plan_id")) (dataValue.str ")"))
-  else
-    _q_t110 = (dataValue.str "No \"Google Takeout\" plan in Cairn yet — click Create Plan or it will be created automatically on backup.")
-  _q_t110
-
-pub def PushButton_value_visible context:i64 scopeObject:i64 -> dataValue.Value
-  locals = dataValue.rootScope
-  mut _q_t111 = (dataValue.lnot (dataValue.get (dataValue.get (dataValue.get (dataValue.lookup context scopeObject locals "cv") "win") "cairnInfo") "effective_plan_id"))
-  if dataValue.truthy _q_t111
-    mut _q_t113 = (dataValue.get (dataValue.get (dataValue.lookup context scopeObject locals "cv") "win") "cairnInfo")
-    if dataValue.truthy _q_t113
-      _q_t113 = (dataValue.get (dataValue.get (dataValue.get (dataValue.lookup context scopeObject locals "cv") "win") "cairnInfo") "repos")
-    mut _q_t112 = _q_t113
-    if not (dataValue.truthy _q_t112)
-      _q_t112 = (dataValue.arr [])
-    _q_t111 = (dataValue.gt (dataValue.get _q_t112 "length") (dataValue.num 0.0))
-  _q_t111
-
-pub def PushButton_clicked8 context:i64 scopeObject:i64 arguments:Array[dataValue.Value] -> dataValue.Value
-  locals = dataValue.rootScope
-  mut _q_t115 = (dataValue.get (dataValue.get (dataValue.lookup context scopeObject locals "cv") "win") "cairnInfo")
-  if dataValue.truthy _q_t115
-    _q_t115 = (dataValue.get (dataValue.get (dataValue.get (dataValue.lookup context scopeObject locals "cv") "win") "cairnInfo") "repos")
-  mut _q_t114 = _q_t115
-  if not (dataValue.truthy _q_t114)
-    _q_t114 = (dataValue.arr [])
-  dataValue.obj_put locals "repos" _q_t114
-  mut _q_t117 = (dataValue.get_idx (dataValue.lookup context scopeObject locals "repos") (dataValue.get (dataValue.lookup context scopeObject locals "cairnRepoCombo") "currentIndex"))
-  if not (dataValue.truthy _q_t117)
-    _q_t118 = dataValue.new_obj
-    _q_t117 = (dataValue.object _q_t118)
-  mut _q_t116 = (dataValue.get _q_t117 "id")
-  if not (dataValue.truthy _q_t116)
-    _q_t116 = (dataValue.str "")
-  dataValue.obj_put locals "rid" _q_t116
-  _ = (dataValue.call_method (dataValue.get (dataValue.lookup context scopeObject locals "cv") "win") "setupCairnPlan" [(dataValue.lookup context scopeObject locals "rid")])
-  dataValue.undefined
-
-pub def ColumnLayout_value_visible2 context:i64 scopeObject:i64 -> dataValue.Value
-  locals = dataValue.rootScope
-  (dataValue.seq (dataValue.get (dataValue.lookup context scopeObject locals "backendSeg") "current") (dataValue.num 1.0))
-
-pub def PushButton_value_text2 context:i64 scopeObject:i64 -> dataValue.Value
-  locals = dataValue.rootScope
-  mut _q_t126 = dataValue.undefined
-  if dataValue.truthy (dataValue.get (dataValue.get (dataValue.get (dataValue.lookup context scopeObject locals "cv") "win") "envInfo") "b2_secrets_ok")
-    _q_t126 = (dataValue.str "Update B2 Keys…")
-  else
-    _q_t126 = (dataValue.str "Set B2 Keys…")
-  _q_t126
-
-pub def PushButton_clicked9 context:i64 scopeObject:i64 arguments:Array[dataValue.Value] -> dataValue.Value
-  locals = dataValue.rootScope
-  onResult10 = fn (inputs10:dataValue.Call) -> dataValue.Value
-    callbackScope10 = dataValue.childScope locals
-    dataValue.obj_put callbackScope10 "p" (dataValue.arg inputs10.args 0)
-    (dataValue.set (dataValue.lookup context scopeObject callbackScope10 "resticPwField") "text" (dataValue.lookup context scopeObject callbackScope10 "p"))
-  _ = (dataValue.call_method (dataValue.get (dataValue.lookup context scopeObject locals "cv") "win") "pickFile" [(dataValue.get (dataValue.lookup context scopeObject locals "resticPwField") "text"), (dataValue.str "Choose Restic Password File"), (dataValue.fun "" onResult10)])
-  dataValue.undefined
-
-pub def GLabel_value_visible context:i64 scopeObject:i64 -> dataValue.Value
-  locals = dataValue.rootScope
-  (dataValue.seq (dataValue.get (dataValue.lookup context scopeObject locals "backendSeg") "current") (dataValue.num 1.0))
-
-pub def sampleField_value_visible context:i64 scopeObject:i64 -> dataValue.Value
-  locals = dataValue.rootScope
-  (dataValue.seq (dataValue.get (dataValue.lookup context scopeObject locals "backendSeg") "current") (dataValue.num 1.0))
-
-pub def GLabel_value_wrapMode context:i64 scopeObject:i64 -> dataValue.Value
-  locals = dataValue.rootScope
-  (dataValue.get (dataValue.lookup context scopeObject locals "Text") "Wrap")
-
-pub def GLabel_value_elide context:i64 scopeObject:i64 -> dataValue.Value
-  locals = dataValue.rootScope
-  (dataValue.get (dataValue.lookup context scopeObject locals "Text") "ElideNone")
+pub def GLabel_value_elide context:i64 scopeObject:i64 -> Value
+  locals = rootScope
+  (get (lookup context scopeObject locals "Text") "ElideNone")
 
 pub def build_ConfigView buildRequest:ui_core.BuildReq -> i64
   ui.mount "ConfigView" buildRequest view2
 
 def view2 -> ui.Entry
-  ui.Widget "Item"
-    ui.id "cv"
-    ui.property "win" "var" (dataValue.undefined)
-    ui.property "saving" "bool" (dataValue.bool false)
+  Item
+    @id cv
+    @property win: var = (undefined)
+    @property saving: bool = (bool false)
     ui.method "syncFields" syncFields
     ui.method "saveAll" saveAll
-    ui.flag "saving" false
+    saving: false
     ui.on "visibleChanged" cv_visibleChanged
-    ui.Widget "Connections"
-      ui.live "target" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "cv") "win")
-      ui.connection "statusChanged" fn (context:i64, scopeObject:i64, arguments:Array[dataValue.Value]) -> ui.Value
-        locals = dataValue.rootScope
-        mut _q_t48 = (dataValue.get (dataValue.lookup context scopeObject locals "cv") "visible")
-        if dataValue.truthy _q_t48
-          _q_t48 = (dataValue.lnot (dataValue.get (dataValue.lookup context scopeObject locals "cv") "saving"))
-        if dataValue.truthy _q_t48
-          _ = (dataValue.call_method (dataValue.lookup context scopeObject locals "cv") "syncFields" [])
-        dataValue.undefined
-    ui.Widget "Flickable"
-      ui.id "flick"
-      ui.live "fill" (fn (s:ui.Scope) -> ui.Value = ui.lookup s "parent") "anchors"
-      ui.live "contentWidth" (fn (s:ui.Scope) -> ui.Value = ui.lookup s "width")
+    Connections
+      target: get (ui.lookup s "cv") "win"
+      ui.connection "statusChanged" fn (context:i64, scopeObject:i64, arguments:Array[Value]) -> ui.Value
+        locals = rootScope
+        mut value48 = (get (lookup context scopeObject locals "cv") "visible")
+        if truthy value48
+          value48 = (lnot (get (lookup context scopeObject locals "cv") "saving"))
+        if truthy value48
+          call_method (lookup context scopeObject locals "cv") "syncFields" []
+        undefined
+    Flickable
+      @id flick
+      anchors.fill: ui.lookup s "parent"
+      contentWidth: ui.lookup s "width"
       ui.bind "contentHeight" flick_value_contentHeight
-      ui.flag "clip" true
-      ui.Attached "ScrollBar"
+      clip: true
+      @attached ScrollBar
         ui.reference "vertical" 3
       ui.leaf "GScrollBar"
-      ui.Widget "KineticWheel"
-        ui.live "flickable" (fn (s:ui.Scope) -> ui.Value = ui.lookup s "flick")
-      ui.Widget "ColumnLayout"
-        ui.id "body"
-        ui.num "x" 24.0
-        ui.num "y" 18.0
-        ui.explicit "width"
+      KineticWheel
+        flickable: ui.lookup s "flick"
+      ColumnLayout
+        @id body
+        x: 24.0
+        y: 18.0
         ui.bind "width" body_value_width
-        ui.num "spacing" 18.0
-        ui.Widget "RowLayout"
-          ui.Attached "Layout"
-            ui.flag "fillWidth" true
-          ui.num "spacing" 10.0
-          ui.Widget "ColumnLayout"
-            ui.Attached "Layout"
-              ui.flag "fillWidth" true
-            ui.Attached "Layout"
-              ui.num "minimumWidth" 0.0
-            ui.num "spacing" 2.0
-            ui.Widget "GLabel"
-              ui.Attached "Layout"
-                ui.value "fillWidth" (dataValue.bool true)
-              ui.text "text" "Configuration"
-              ui.live "pixelSize" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "large") "font"
-              ui.live "weight" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Font") "DemiBold") "font"
-            ui.Widget "GLabel"
-              ui.Attached "Layout"
-                ui.value "fillWidth" (dataValue.bool true)
+        spacing: 18.0
+        RowLayout
+          @attached Layout
+            fillWidth: true
+          spacing: 10.0
+          ColumnLayout
+            @attached Layout
+              fillWidth: true
+            @attached Layout
+              minimumWidth: 0.0
+            spacing: 2.0
+            GLabel
+              @attached Layout
+                ui.value "fillWidth" (bool true)
+              text: "Configuration"
+              font.pixelSize: get (ui.lookup s "Theme") "large"
+              font.weight: get (ui.lookup s "Font") "DemiBold"
+            GLabel
+              @attached Layout
+                ui.value "fillWidth" (bool true)
               ui.bind "wrapMode" GLabel_value_wrapMode
               ui.bind "elide" GLabel_value_elide
-              ui.live "pixelSize" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "small") "font"
-              ui.live "color" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "fgSecondary")
+              font.pixelSize: get (ui.lookup s "Theme") "small"
+              color: get (ui.lookup s "Theme") "fgSecondary"
               ui.bind "text" GLabel_value_text
-          ui.Widget "PushButton"
-            ui.text "text" "Reload"
+          PushButton
+            text: "Reload"
             ui.on "clicked" PushButton_clicked
-          ui.Widget "PushButton"
+          PushButton
             ui.bind "text" PushButton_value_text
-            ui.flag "primary" true
-            ui.live "enabled" (fn (s:ui.Scope) -> ui.Value = dataValue.lnot (dataValue.get (ui.lookup s "cv") "saving"))
-            ui.action "clicked" (fn (s:ui.Scope) -> ui.Value = (dataValue.call_method (ui.lookup s "cv") "saveAll" []))
-        ui.Widget "Rectangle"
-          ui.Attached "Layout"
-            ui.flag "fillWidth" true
+            primary: true
+            enabled: lnot (get (ui.lookup s "cv") "saving")
+            ui.action "clicked" (fn (s:ui.Scope) -> ui.Value = (call_method (ui.lookup s "cv") "saveAll" []))
+        Rectangle
+          @attached Layout
+            fillWidth: true
           ui.bind "implicitHeight" Rectangle_value_implicitHeight
-          ui.live "radius" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "glassRadius")
-          ui.live "color" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "field")
-          ui.live "color" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "separator") "border"
-          ui.Widget "ColumnLayout"
-            ui.id "prodCol"
-            ui.live "fill" (fn (s:ui.Scope) -> ui.Value = ui.lookup s "parent") "anchors"
-            ui.value "margins" (dataValue.num 14.0) "anchors"
-            ui.num "spacing" 10.0
-            ui.Widget "GLabel"
-              ui.text "text" "Google Takeout Products"
-              ui.live "weight" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Font") "DemiBold") "font"
-            ui.Widget "RowLayout"
-              ui.Attached "Layout"
-                ui.flag "fillWidth" true
-              ui.num "spacing" 24.0
-              ui.Widget "GCheck"
-                ui.id "photosCheck"
-                ui.text "text" "Google Photos"
-              ui.Widget "GCheck"
-                ui.id "mailCheck"
-                ui.text "text" "Gmail / Mail"
-              ui.Widget "GCheck"
-                ui.id "driveCheck"
-                ui.text "text" "Google Drive"
-              ui.Widget "Item"
-                ui.Attached "Layout"
-                  ui.flag "fillWidth" true
-            ui.Widget "Rectangle"
-              ui.Attached "Layout"
-                ui.flag "fillWidth" true
-              ui.explicit "height"
-              ui.num "height" 1.0
-              ui.live "color" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "separator")
-            ui.Widget "RowLayout"
-              ui.Attached "Layout"
-                ui.flag "fillWidth" true
-              ui.num "spacing" 12.0
-              ui.Widget "ColumnLayout"
-                ui.Attached "Layout"
-                  ui.flag "fillWidth" true
-                ui.Attached "Layout"
-                  ui.num "minimumWidth" 0.0
-                ui.num "spacing" 1.0
-                ui.Widget "GLabel"
-                  ui.Attached "Layout"
-                    ui.value "fillWidth" (dataValue.bool true)
-                  ui.text "text" "Auto-create Takeout Export"
-                  ui.live "weight" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Font") "DemiBold") "font"
-                ui.Widget "GLabel"
-                  ui.Attached "Layout"
-                    ui.value "fillWidth" (dataValue.bool true)
+          radius: get (ui.lookup s "Theme") "glassRadius"
+          color: get (ui.lookup s "Theme") "field"
+          border.color: get (ui.lookup s "Theme") "separator"
+          ColumnLayout
+            @id prodCol
+            anchors.fill: ui.lookup s "parent"
+            ui.value "margins" (num 14.0) "anchors"
+            spacing: 10.0
+            GLabel
+              text: "Google Takeout Products"
+              font.weight: get (ui.lookup s "Font") "DemiBold"
+            RowLayout
+              @attached Layout
+                fillWidth: true
+              spacing: 24.0
+              GCheck
+                @id photosCheck
+                text: "Google Photos"
+              GCheck
+                @id mailCheck
+                text: "Gmail / Mail"
+              GCheck
+                @id driveCheck
+                text: "Google Drive"
+              Item
+                @attached Layout
+                  fillWidth: true
+            Rectangle
+              @attached Layout
+                fillWidth: true
+              height: 1.0
+              color: get (ui.lookup s "Theme") "separator"
+            RowLayout
+              @attached Layout
+                fillWidth: true
+              spacing: 12.0
+              ColumnLayout
+                @attached Layout
+                  fillWidth: true
+                @attached Layout
+                  minimumWidth: 0.0
+                spacing: 1.0
+                GLabel
+                  @attached Layout
+                    ui.value "fillWidth" (bool true)
+                  text: "Auto-create Takeout Export"
+                  font.weight: get (ui.lookup s "Font") "DemiBold"
+                GLabel
+                  @attached Layout
+                    ui.value "fillWidth" (bool true)
                   ui.bind "wrapMode" GLabel_value_wrapMode
                   ui.bind "elide" GLabel_value_elide
-                  ui.live "pixelSize" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "small") "font"
-                  ui.live "color" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "fgSecondary")
-                  ui.text "text" "Automatically select products, choose .tgz + 50 GB, and create an export if none is ready."
-              ui.Widget "GSwitch"
-                ui.id "createExportSwitch"
-            ui.Widget "RowLayout"
-              ui.Attached "Layout"
-                ui.flag "fillWidth" true
-              ui.num "spacing" 12.0
-              ui.Widget "ColumnLayout"
-                ui.Attached "Layout"
-                  ui.flag "fillWidth" true
-                ui.num "spacing" 2.0
-                ui.Widget "GLabel"
-                  ui.text "text" "Gmail Poll Interval (seconds)"
-                  ui.live "pixelSize" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "small") "font"
-                  ui.live "color" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "fgSecondary")
-                ui.Widget "GField"
-                  ui.id "pollField"
-                  ui.Attached "Layout"
-                    ui.flag "fillWidth" true
-                  ui.text "placeholderText" "300"
-              ui.Widget "ColumnLayout"
-                ui.Attached "Layout"
-                  ui.flag "fillWidth" true
-                ui.num "spacing" 2.0
-                ui.Widget "GLabel"
-                  ui.text "text" "Downloader Backend"
-                  ui.live "pixelSize" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "small") "font"
-                  ui.live "color" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "fgSecondary")
-                ui.Widget "GCombo"
-                  ui.id "dlCombo"
-                  ui.Attached "Layout"
-                    ui.flag "fillWidth" true
+                  font.pixelSize: get (ui.lookup s "Theme") "small"
+                  color: get (ui.lookup s "Theme") "fgSecondary"
+                  text: "Automatically select products, choose .tgz + 50 GB, and create an export if none is ready."
+              GSwitch
+                @id createExportSwitch
+            RowLayout
+              @attached Layout
+                fillWidth: true
+              spacing: 12.0
+              ColumnLayout
+                @attached Layout
+                  fillWidth: true
+                spacing: 2.0
+                GLabel
+                  text: "Gmail Poll Interval (seconds)"
+                  font.pixelSize: get (ui.lookup s "Theme") "small"
+                  color: get (ui.lookup s "Theme") "fgSecondary"
+                GField
+                  @id pollField
+                  @attached Layout
+                    fillWidth: true
+                  placeholderText: "300"
+              ColumnLayout
+                @attached Layout
+                  fillWidth: true
+                spacing: 2.0
+                GLabel
+                  text: "Downloader Backend"
+                  font.pixelSize: get (ui.lookup s "Theme") "small"
+                  color: get (ui.lookup s "Theme") "fgSecondary"
+                GCombo
+                  @id dlCombo
+                  @attached Layout
+                    fillWidth: true
                   ui.bind "model" dlCombo_value_model
-        ui.Widget "Rectangle"
-          ui.Attached "Layout"
-            ui.flag "fillWidth" true
+        Rectangle
+          @attached Layout
+            fillWidth: true
           ui.bind "implicitHeight" Rectangle_value_implicitHeight2
-          ui.live "radius" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "glassRadius")
-          ui.live "color" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "field")
-          ui.live "color" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "separator") "border"
-          ui.Widget "ColumnLayout"
-            ui.id "authCol"
-            ui.live "fill" (fn (s:ui.Scope) -> ui.Value = ui.lookup s "parent") "anchors"
-            ui.value "margins" (dataValue.num 14.0) "anchors"
-            ui.num "spacing" 10.0
-            ui.Widget "RowLayout"
-              ui.Attached "Layout"
-                ui.flag "fillWidth" true
-              ui.Widget "GLabel"
-                ui.Attached "Layout"
-                  ui.flag "fillWidth" true
-                ui.text "text" "Gmail OAuth & Browser"
-                ui.live "weight" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Font") "DemiBold") "font"
-              ui.Widget "PushButton"
-                ui.text "text" "Log In to Google…"
+          radius: get (ui.lookup s "Theme") "glassRadius"
+          color: get (ui.lookup s "Theme") "field"
+          border.color: get (ui.lookup s "Theme") "separator"
+          ColumnLayout
+            @id authCol
+            anchors.fill: ui.lookup s "parent"
+            ui.value "margins" (num 14.0) "anchors"
+            spacing: 10.0
+            RowLayout
+              @attached Layout
+                fillWidth: true
+              GLabel
+                @attached Layout
+                  fillWidth: true
+                text: "Gmail OAuth & Browser"
+                font.weight: get (ui.lookup s "Font") "DemiBold"
+              PushButton
+                text: "Log In to Google…"
                 ui.bind "enabled" PushButton_value_enabled
-                ui.action "clicked" (fn (s:ui.Scope) -> ui.Value = (dataValue.call_method (dataValue.get (ui.lookup s "cv") "win") "startLogin" []))
-            ui.Widget "ColumnLayout"
-              ui.Attached "Layout"
-                ui.flag "fillWidth" true
-              ui.num "spacing" 4.0
-              ui.Widget "GLabel"
-                ui.Attached "Layout"
-                  ui.value "fillWidth" (dataValue.bool true)
+                ui.action "clicked" (fn (s:ui.Scope) -> ui.Value = (call_method (get (ui.lookup s "cv") "win") "startLogin" []))
+            ColumnLayout
+              @attached Layout
+                fillWidth: true
+              spacing: 4.0
+              GLabel
+                @attached Layout
+                  ui.value "fillWidth" (bool true)
                 ui.bind "wrapMode" GLabel_value_wrapMode
                 ui.bind "elide" GLabel_value_elide
-                ui.text "text" "Gmail OAuth Client Secret JSON (client_secret_*.json)"
-                ui.live "pixelSize" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "small") "font"
-                ui.live "color" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "fgSecondary")
-              ui.Widget "RowLayout"
-                ui.Attached "Layout"
-                  ui.flag "fillWidth" true
-                ui.num "spacing" 8.0
-                ui.Widget "GField"
-                  ui.id "credField"
-                  ui.Attached "Layout"
-                    ui.flag "fillWidth" true
-                  ui.text "placeholderText" "~/Downloads/client_secret_....json"
-                ui.Widget "PushButton"
-                  ui.text "text" "Browse…"
+                text: "Gmail OAuth Client Secret JSON (client_secret_*.json)"
+                font.pixelSize: get (ui.lookup s "Theme") "small"
+                color: get (ui.lookup s "Theme") "fgSecondary"
+              RowLayout
+                @attached Layout
+                  fillWidth: true
+                spacing: 8.0
+                GField
+                  @id credField
+                  @attached Layout
+                    fillWidth: true
+                  placeholderText: "~/Downloads/client_secret_....json"
+                PushButton
+                  text: "Browse…"
                   ui.on "clicked" PushButton_clicked2
-              ui.Widget "Flow"
+              Flow
                 ui.bind "visible" Flow_value_visible
-                ui.Attached "Layout"
-                  ui.flag "fillWidth" true
-                ui.num "spacing" 6.0
-                ui.Widget "GLabel"
-                  ui.text "text" "Found:"
-                  ui.live "pixelSize" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "caption") "font"
-                  ui.live "color" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "fgSecondary")
-                  ui.explicit "height"
-                  ui.num "height" 22.0
-                  ui.live "verticalAlignment" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Text") "AlignVCenter")
-                ui.Widget "Repeater"
+                @attached Layout
+                  fillWidth: true
+                spacing: 6.0
+                GLabel
+                  text: "Found:"
+                  font.pixelSize: get (ui.lookup s "Theme") "caption"
+                  color: get (ui.lookup s "Theme") "fgSecondary"
+                  height: 22.0
+                  verticalAlignment: get (ui.lookup s "Text") "AlignVCenter"
+                Repeater
                   ui.bind "model" Repeater_value_model
                   ui.delegate "delegate" "GButton" buildGButton_delegate
-            ui.Widget "RowLayout"
-              ui.Attached "Layout"
-                ui.flag "fillWidth" true
-              ui.num "spacing" 8.0
-              ui.Widget "ColumnLayout"
-                ui.Attached "Layout"
-                  ui.flag "fillWidth" true
-                ui.num "spacing" 4.0
-                ui.Widget "GLabel"
-                  ui.Attached "Layout"
-                    ui.value "fillWidth" (dataValue.bool true)
+            RowLayout
+              @attached Layout
+                fillWidth: true
+              spacing: 8.0
+              ColumnLayout
+                @attached Layout
+                  fillWidth: true
+                spacing: 4.0
+                GLabel
+                  @attached Layout
+                    ui.value "fillWidth" (bool true)
                   ui.bind "wrapMode" GLabel_value_wrapMode
                   ui.bind "elide" GLabel_value_elide
-                  ui.text "text" "Browser Executable (Brave / Chrome / Chromium)"
-                  ui.live "pixelSize" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "small") "font"
-                  ui.live "color" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "fgSecondary")
-                ui.Widget "RowLayout"
-                  ui.Attached "Layout"
-                    ui.flag "fillWidth" true
-                  ui.num "spacing" 6.0
-                  ui.Widget "GField"
-                    ui.id "browserField"
-                    ui.Attached "Layout"
-                      ui.flag "fillWidth" true
-                    ui.text "placeholderText" "/usr/bin/brave"
-                  ui.Widget "PushButton"
-                    ui.text "text" "Browse…"
+                  text: "Browser Executable (Brave / Chrome / Chromium)"
+                  font.pixelSize: get (ui.lookup s "Theme") "small"
+                  color: get (ui.lookup s "Theme") "fgSecondary"
+                RowLayout
+                  @attached Layout
+                    fillWidth: true
+                  spacing: 6.0
+                  GField
+                    @id browserField
+                    @attached Layout
+                      fillWidth: true
+                    placeholderText: "/usr/bin/brave"
+                  PushButton
+                    text: "Browse…"
                     ui.on "clicked" PushButton_clicked3
-            ui.Widget "ColumnLayout"
-              ui.Attached "Layout"
-                ui.flag "fillWidth" true
-              ui.num "spacing" 4.0
-              ui.Widget "GLabel"
-                ui.text "text" "Dedicated Browser Profile Directory"
-                ui.live "pixelSize" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "small") "font"
-                ui.live "color" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "fgSecondary")
-              ui.Widget "RowLayout"
-                ui.Attached "Layout"
-                  ui.flag "fillWidth" true
-                ui.num "spacing" 6.0
-                ui.Widget "GField"
-                  ui.id "profileField"
-                  ui.Attached "Layout"
-                    ui.flag "fillWidth" true
-                  ui.text "placeholderText" "~/.local/state/autotakeout/browser-profile"
-                ui.Widget "PushButton"
-                  ui.text "text" "Browse…"
+            ColumnLayout
+              @attached Layout
+                fillWidth: true
+              spacing: 4.0
+              GLabel
+                text: "Dedicated Browser Profile Directory"
+                font.pixelSize: get (ui.lookup s "Theme") "small"
+                color: get (ui.lookup s "Theme") "fgSecondary"
+              RowLayout
+                @attached Layout
+                  fillWidth: true
+                spacing: 6.0
+                GField
+                  @id profileField
+                  @attached Layout
+                    fillWidth: true
+                  placeholderText: "~/.local/state/autotakeout/browser-profile"
+                PushButton
+                  text: "Browse…"
                   ui.on "clicked" PushButton_clicked4
-        ui.Widget "Rectangle"
-          ui.Attached "Layout"
-            ui.flag "fillWidth" true
+        Rectangle
+          @attached Layout
+            fillWidth: true
           ui.bind "implicitHeight" Rectangle_value_implicitHeight3
-          ui.live "radius" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "glassRadius")
-          ui.live "color" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "field")
-          ui.live "color" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "separator") "border"
-          ui.Widget "ColumnLayout"
-            ui.id "storeCol"
-            ui.live "fill" (fn (s:ui.Scope) -> ui.Value = ui.lookup s "parent") "anchors"
-            ui.value "margins" (dataValue.num 14.0) "anchors"
-            ui.num "spacing" 10.0
-            ui.Widget "GLabel"
-              ui.text "text" "Local Storage Directories"
-              ui.live "weight" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Font") "DemiBold") "font"
-            ui.Widget "ColumnLayout"
-              ui.Attached "Layout"
-                ui.flag "fillWidth" true
-              ui.num "spacing" 4.0
-              ui.Widget "GLabel"
-                ui.text "text" "Raw Downloaded Archives (.tgz)"
-                ui.live "pixelSize" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "small") "font"
-                ui.live "color" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "fgSecondary")
-              ui.Widget "RowLayout"
-                ui.Attached "Layout"
-                  ui.flag "fillWidth" true
-                ui.num "spacing" 6.0
-                ui.Widget "GField"
-                  ui.id "rawField"
-                  ui.Attached "Layout"
-                    ui.flag "fillWidth" true
-                  ui.text "placeholderText" "data/raw"
-                ui.Widget "PushButton"
-                  ui.text "text" "Browse…"
+          radius: get (ui.lookup s "Theme") "glassRadius"
+          color: get (ui.lookup s "Theme") "field"
+          border.color: get (ui.lookup s "Theme") "separator"
+          ColumnLayout
+            @id storeCol
+            anchors.fill: ui.lookup s "parent"
+            ui.value "margins" (num 14.0) "anchors"
+            spacing: 10.0
+            GLabel
+              text: "Local Storage Directories"
+              font.weight: get (ui.lookup s "Font") "DemiBold"
+            ColumnLayout
+              @attached Layout
+                fillWidth: true
+              spacing: 4.0
+              GLabel
+                text: "Raw Downloaded Archives (.tgz)"
+                font.pixelSize: get (ui.lookup s "Theme") "small"
+                color: get (ui.lookup s "Theme") "fgSecondary"
+              RowLayout
+                @attached Layout
+                  fillWidth: true
+                spacing: 6.0
+                GField
+                  @id rawField
+                  @attached Layout
+                    fillWidth: true
+                  placeholderText: "data/raw"
+                PushButton
+                  text: "Browse…"
                   ui.on "clicked" PushButton_clicked5
-                ui.Widget "GButton"
-                  ui.text "iconName" "folder-open"
-                  ui.text "tip" "Open in Files"
+                GButton
+                  iconName: "folder-open"
+                  tip: "Open in Files"
                   ui.on "clicked" GButton_clicked
-            ui.Widget "ColumnLayout"
-              ui.Attached "Layout"
-                ui.flag "fillWidth" true
-              ui.num "spacing" 4.0
-              ui.Widget "GLabel"
-                ui.Attached "Layout"
-                  ui.value "fillWidth" (dataValue.bool true)
+            ColumnLayout
+              @attached Layout
+                fillWidth: true
+              spacing: 4.0
+              GLabel
+                @attached Layout
+                  ui.value "fillWidth" (bool true)
                 ui.bind "wrapMode" GLabel_value_wrapMode
                 ui.bind "elide" GLabel_value_elide
-                ui.text "text" "Merged Extracted Output (Backed up by Restic)"
-                ui.live "pixelSize" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "small") "font"
-                ui.live "color" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "fgSecondary")
-              ui.Widget "RowLayout"
-                ui.Attached "Layout"
-                  ui.flag "fillWidth" true
-                ui.num "spacing" 6.0
-                ui.Widget "GField"
-                  ui.id "mergedField"
-                  ui.Attached "Layout"
-                    ui.flag "fillWidth" true
-                  ui.text "placeholderText" "data/merged"
-                ui.Widget "PushButton"
-                  ui.text "text" "Browse…"
+                text: "Merged Extracted Output (Backed up by Restic)"
+                font.pixelSize: get (ui.lookup s "Theme") "small"
+                color: get (ui.lookup s "Theme") "fgSecondary"
+              RowLayout
+                @attached Layout
+                  fillWidth: true
+                spacing: 6.0
+                GField
+                  @id mergedField
+                  @attached Layout
+                    fillWidth: true
+                  placeholderText: "data/merged"
+                PushButton
+                  text: "Browse…"
                   ui.on "clicked" PushButton_clicked6
-                ui.Widget "GButton"
-                  ui.text "iconName" "folder-open"
-                  ui.text "tip" "Open in Files"
+                GButton
+                  iconName: "folder-open"
+                  tip: "Open in Files"
                   ui.on "clicked" GButton_clicked2
-        ui.Widget "Rectangle"
-          ui.Attached "Layout"
-            ui.flag "fillWidth" true
+        Rectangle
+          @attached Layout
+            fillWidth: true
           ui.bind "implicitHeight" Rectangle_value_implicitHeight4
-          ui.live "radius" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "glassRadius")
-          ui.live "color" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "field")
-          ui.live "color" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "separator") "border"
-          ui.Widget "ColumnLayout"
-            ui.id "b2Col"
-            ui.live "fill" (fn (s:ui.Scope) -> ui.Value = ui.lookup s "parent") "anchors"
-            ui.value "margins" (dataValue.num 14.0) "anchors"
-            ui.num "spacing" 10.0
-            ui.Widget "RowLayout"
-              ui.Attached "Layout"
-                ui.flag "fillWidth" true
-              ui.Widget "ColumnLayout"
-                ui.Attached "Layout"
-                  ui.flag "fillWidth" true
-                ui.Attached "Layout"
-                  ui.num "minimumWidth" 0.0
-                ui.num "spacing" 1.0
-                ui.Widget "GLabel"
-                  ui.Attached "Layout"
-                    ui.value "fillWidth" (dataValue.bool true)
+          radius: get (ui.lookup s "Theme") "glassRadius"
+          color: get (ui.lookup s "Theme") "field"
+          border.color: get (ui.lookup s "Theme") "separator"
+          ColumnLayout
+            @id b2Col
+            anchors.fill: ui.lookup s "parent"
+            ui.value "margins" (num 14.0) "anchors"
+            spacing: 10.0
+            RowLayout
+              @attached Layout
+                fillWidth: true
+              ColumnLayout
+                @attached Layout
+                  fillWidth: true
+                @attached Layout
+                  minimumWidth: 0.0
+                spacing: 1.0
+                GLabel
+                  @attached Layout
+                    ui.value "fillWidth" (bool true)
                   ui.bind "wrapMode" GLabel_value_wrapMode
-                  ui.text "text" "Backup Destination (Cairn / Restic)"
-                  ui.live "weight" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Font") "DemiBold") "font"
-                ui.Widget "GLabel"
-                  ui.Attached "Layout"
-                    ui.flag "fillWidth" true
-                  ui.live "wrapMode" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Text") "WordWrap")
-                  ui.live "elide" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Text") "ElideNone")
-                  ui.live "pixelSize" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "small") "font"
-                  ui.live "color" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "fgSecondary")
+                  text: "Backup Destination (Cairn / Restic)"
+                  font.weight: get (ui.lookup s "Font") "DemiBold"
+                GLabel
+                  @attached Layout
+                    fillWidth: true
+                  wrapMode: get (ui.lookup s "Text") "WordWrap"
+                  elide: get (ui.lookup s "Text") "ElideNone"
+                  font.pixelSize: get (ui.lookup s "Theme") "small"
+                  color: get (ui.lookup s "Theme") "fgSecondary"
                   ui.bind "text" GLabel_value_text2
-              ui.Widget "GSwitch"
-                ui.id "resticSwitch"
-            ui.Widget "RowLayout"
-              ui.Attached "Layout"
-                ui.flag "fillWidth" true
-              ui.num "spacing" 10.0
-              ui.Widget "GLabel"
-                ui.text "text" "Backup Engine"
-                ui.live "pixelSize" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "small") "font"
-                ui.live "color" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "fgSecondary")
-              ui.Widget "Item"
-                ui.Attached "Layout"
-                  ui.flag "fillWidth" true
-              ui.Widget "Segmented"
-                ui.id "backendSeg"
+              GSwitch
+                @id resticSwitch
+            RowLayout
+              @attached Layout
+                fillWidth: true
+              spacing: 10.0
+              GLabel
+                text: "Backup Engine"
+                font.pixelSize: get (ui.lookup s "Theme") "small"
+                color: get (ui.lookup s "Theme") "fgSecondary"
+              Item
+                @attached Layout
+                  fillWidth: true
+              Segmented
+                @id backendSeg
                 ui.bind "model" backendSeg_value_model
                 ui.on "picked" backendSeg_picked
-            ui.Widget "ColumnLayout"
+            ColumnLayout
               ui.bind "visible" ColumnLayout_value_visible
-              ui.Attached "Layout"
-                ui.flag "fillWidth" true
-              ui.num "spacing" 8.0
-              ui.Widget "RowLayout"
-                ui.Attached "Layout"
-                  ui.flag "fillWidth" true
-                ui.num "spacing" 8.0
-                ui.Widget "ColumnLayout"
-                  ui.Attached "Layout"
-                    ui.flag "fillWidth" true
-                  ui.num "spacing" 4.0
-                  ui.Widget "GLabel"
-                    ui.text "text" "Linked Cairn Repository"
-                    ui.live "pixelSize" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "small") "font"
-                    ui.live "color" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "fgSecondary")
-                  ui.Widget "GCombo"
-                    ui.id "cairnRepoCombo"
-                    ui.Attached "Layout"
-                      ui.flag "fillWidth" true
+              @attached Layout
+                fillWidth: true
+              spacing: 8.0
+              RowLayout
+                @attached Layout
+                  fillWidth: true
+                spacing: 8.0
+                ColumnLayout
+                  @attached Layout
+                    fillWidth: true
+                  spacing: 4.0
+                  GLabel
+                    text: "Linked Cairn Repository"
+                    font.pixelSize: get (ui.lookup s "Theme") "small"
+                    color: get (ui.lookup s "Theme") "fgSecondary"
+                  GCombo
+                    @id cairnRepoCombo
+                    @attached Layout
+                      fillWidth: true
                     ui.bind "model" cairnRepoCombo_value_model
-                ui.Widget "PushButton"
-                  ui.Attached "Layout"
-                    ui.live "alignment" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Qt") "AlignBottom")
-                  ui.text "text" "Open in Cairn"
+                PushButton
+                  @attached Layout
+                    alignment: get (ui.lookup s "Qt") "AlignBottom"
+                  text: "Open in Cairn"
                   ui.bind "enabled" PushButton_value_enabled2
                   ui.on "clicked" PushButton_clicked7
-              ui.Widget "RowLayout"
-                ui.Attached "Layout"
-                  ui.flag "fillWidth" true
-                ui.num "spacing" 8.0
-                ui.Widget "GLabel"
-                  ui.Attached "Layout"
-                    ui.flag "fillWidth" true
-                  ui.Attached "Layout"
-                    ui.num "minimumWidth" 0.0
+              RowLayout
+                @attached Layout
+                  fillWidth: true
+                spacing: 8.0
+                GLabel
+                  @attached Layout
+                    fillWidth: true
+                  @attached Layout
+                    minimumWidth: 0.0
                   ui.bind "wrapMode" GLabel_value_wrapMode
                   ui.bind "elide" GLabel_value_elide
-                  ui.live "pixelSize" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "small") "font"
-                  ui.live "color" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "fgSecondary")
+                  font.pixelSize: get (ui.lookup s "Theme") "small"
+                  color: get (ui.lookup s "Theme") "fgSecondary"
                   ui.bind "text" GLabel_value_text3
-                ui.Widget "PushButton"
+                PushButton
                   ui.bind "visible" PushButton_value_visible
-                  ui.text "text" "Create Plan in Cairn"
-                  ui.flag "primary" true
+                  text: "Create Plan in Cairn"
+                  primary: true
                   ui.on "clicked" PushButton_clicked8
-            ui.Widget "ColumnLayout"
+            ColumnLayout
               ui.bind "visible" ColumnLayout_value_visible2
-              ui.Attached "Layout"
-                ui.flag "fillWidth" true
-              ui.num "spacing" 10.0
-              ui.Widget "RowLayout"
-                ui.Attached "Layout"
-                  ui.flag "fillWidth" true
-                ui.num "spacing" 8.0
-                ui.Widget "ColumnLayout"
-                  ui.Attached "Layout"
-                    ui.flag "fillWidth" true
-                  ui.num "spacing" 4.0
-                  ui.Widget "GLabel"
-                    ui.text "text" "Backblaze B2 Bucket"
-                    ui.live "pixelSize" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "small") "font"
-                    ui.live "color" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "fgSecondary")
-                  ui.Widget "GField"
-                    ui.id "b2BucketField"
-                    ui.Attached "Layout"
-                      ui.flag "fillWidth" true
-                    ui.text "placeholderText" "my-unique-takeout-bucket"
-                ui.Widget "ColumnLayout"
-                  ui.Attached "Layout"
-                    ui.flag "fillWidth" true
-                  ui.num "spacing" 4.0
-                  ui.Widget "GLabel"
-                    ui.text "text" "B2 Prefix"
-                    ui.live "pixelSize" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "small") "font"
-                    ui.live "color" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "fgSecondary")
-                  ui.Widget "GField"
-                    ui.id "b2PrefixField"
-                    ui.Attached "Layout"
-                      ui.flag "fillWidth" true
-                    ui.text "placeholderText" "autotakeout-restic"
-                ui.Widget "PushButton"
-                  ui.Attached "Layout"
-                    ui.live "alignment" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Qt") "AlignBottom")
+              @attached Layout
+                fillWidth: true
+              spacing: 10.0
+              RowLayout
+                @attached Layout
+                  fillWidth: true
+                spacing: 8.0
+                ColumnLayout
+                  @attached Layout
+                    fillWidth: true
+                  spacing: 4.0
+                  GLabel
+                    text: "Backblaze B2 Bucket"
+                    font.pixelSize: get (ui.lookup s "Theme") "small"
+                    color: get (ui.lookup s "Theme") "fgSecondary"
+                  GField
+                    @id b2BucketField
+                    @attached Layout
+                      fillWidth: true
+                    placeholderText: "my-unique-takeout-bucket"
+                ColumnLayout
+                  @attached Layout
+                    fillWidth: true
+                  spacing: 4.0
+                  GLabel
+                    text: "B2 Prefix"
+                    font.pixelSize: get (ui.lookup s "Theme") "small"
+                    color: get (ui.lookup s "Theme") "fgSecondary"
+                  GField
+                    @id b2PrefixField
+                    @attached Layout
+                      fillWidth: true
+                    placeholderText: "autotakeout-restic"
+                PushButton
+                  @attached Layout
+                    alignment: get (ui.lookup s "Qt") "AlignBottom"
                   ui.bind "text" PushButton_value_text2
-                  ui.action "clicked" (fn (s:ui.Scope) -> ui.Value = (dataValue.call_method (dataValue.get (ui.lookup s "cv") "win") "openB2Secrets" []))
-              ui.Widget "ColumnLayout"
-                ui.Attached "Layout"
-                  ui.flag "fillWidth" true
-                ui.num "spacing" 4.0
-                ui.Widget "GLabel"
-                  ui.text "text" "Restic Repository URI"
-                  ui.live "pixelSize" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "small") "font"
-                  ui.live "color" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "fgSecondary")
-                ui.Widget "GField"
-                  ui.id "resticRepoField"
-                  ui.Attached "Layout"
-                    ui.flag "fillWidth" true
-                  ui.text "placeholderText" "b2:bucket:autotakeout-restic"
-              ui.Widget "ColumnLayout"
-                ui.Attached "Layout"
-                  ui.flag "fillWidth" true
-                ui.num "spacing" 4.0
-                ui.Widget "GLabel"
-                  ui.text "text" "Restic Password File"
-                  ui.live "pixelSize" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "small") "font"
-                  ui.live "color" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "fgSecondary")
-                ui.Widget "RowLayout"
-                  ui.Attached "Layout"
-                    ui.flag "fillWidth" true
-                  ui.num "spacing" 6.0
-                  ui.Widget "GField"
-                    ui.id "resticPwField"
-                    ui.Attached "Layout"
-                      ui.flag "fillWidth" true
-                    ui.text "placeholderText" "~/.local/state/autotakeout/restic-password"
-                  ui.Widget "PushButton"
-                    ui.text "text" "Browse…"
+                  ui.action "clicked" (fn (s:ui.Scope) -> ui.Value = (call_method (get (ui.lookup s "cv") "win") "openB2Secrets" []))
+              ColumnLayout
+                @attached Layout
+                  fillWidth: true
+                spacing: 4.0
+                GLabel
+                  text: "Restic Repository URI"
+                  font.pixelSize: get (ui.lookup s "Theme") "small"
+                  color: get (ui.lookup s "Theme") "fgSecondary"
+                GField
+                  @id resticRepoField
+                  @attached Layout
+                    fillWidth: true
+                  placeholderText: "b2:bucket:autotakeout-restic"
+              ColumnLayout
+                @attached Layout
+                  fillWidth: true
+                spacing: 4.0
+                GLabel
+                  text: "Restic Password File"
+                  font.pixelSize: get (ui.lookup s "Theme") "small"
+                  color: get (ui.lookup s "Theme") "fgSecondary"
+                RowLayout
+                  @attached Layout
+                    fillWidth: true
+                  spacing: 6.0
+                  GField
+                    @id resticPwField
+                    @attached Layout
+                      fillWidth: true
+                    placeholderText: "~/.local/state/autotakeout/restic-password"
+                  PushButton
+                    text: "Browse…"
                     ui.on "clicked" PushButton_clicked9
-            ui.Widget "Rectangle"
-              ui.Attached "Layout"
-                ui.flag "fillWidth" true
-              ui.explicit "height"
-              ui.num "height" 1.0
-              ui.live "color" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "separator")
-            ui.Widget "RowLayout"
-              ui.Attached "Layout"
-                ui.flag "fillWidth" true
-              ui.num "spacing" 12.0
-              ui.Widget "GCheck"
-                ui.id "verifySwitch"
-                ui.text "text" "Verify backup after upload"
-              ui.Widget "GCheck"
-                ui.id "fullCheckSwitch"
-                ui.text "text" "Full read-data check"
-              ui.Widget "Item"
-                ui.Attached "Layout"
-                  ui.flag "fillWidth" true
-              ui.Widget "GLabel"
-                ui.text "text" "Subset:"
-                ui.live "pixelSize" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "small") "font"
-                ui.live "color" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "fgSecondary")
-              ui.Widget "GField"
-                ui.id "subsetField"
-                ui.explicit "width"
-                ui.num "width" 64.0
-                ui.live "horizontalAlignment" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Text") "AlignHCenter")
-              ui.Widget "GLabel"
+            Rectangle
+              @attached Layout
+                fillWidth: true
+              height: 1.0
+              color: get (ui.lookup s "Theme") "separator"
+            RowLayout
+              @attached Layout
+                fillWidth: true
+              spacing: 12.0
+              GCheck
+                @id verifySwitch
+                text: "Verify backup after upload"
+              GCheck
+                @id fullCheckSwitch
+                text: "Full read-data check"
+              Item
+                @attached Layout
+                  fillWidth: true
+              GLabel
+                text: "Subset:"
+                font.pixelSize: get (ui.lookup s "Theme") "small"
+                color: get (ui.lookup s "Theme") "fgSecondary"
+              GField
+                @id subsetField
+                width: 64.0
+                horizontalAlignment: get (ui.lookup s "Text") "AlignHCenter"
+              GLabel
                 ui.bind "visible" GLabel_value_visible
-                ui.text "text" "Samples:"
-                ui.live "pixelSize" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "small") "font"
-                ui.live "color" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Theme") "fgSecondary")
-              ui.Widget "GField"
-                ui.id "sampleField"
+                text: "Samples:"
+                font.pixelSize: get (ui.lookup s "Theme") "small"
+                color: get (ui.lookup s "Theme") "fgSecondary"
+              GField
+                @id sampleField
                 ui.bind "visible" sampleField_value_visible
-                ui.explicit "width"
-                ui.num "width" 54.0
-                ui.live "horizontalAlignment" (fn (s:ui.Scope) -> ui.Value = dataValue.get (ui.lookup s "Text") "AlignHCenter")
+                width: 54.0
+                horizontalAlignment: get (ui.lookup s "Text") "AlignHCenter"
 
 pub def register -> ()
   ui_items.init
