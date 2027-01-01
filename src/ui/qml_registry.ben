@@ -104,7 +104,7 @@ pub def register_all -> ()
   Async.register
   Theme.register
 
-def _abs_x item:i64 -> f64
+pub def _abs_x item:i64 -> f64
   mut cur = item
   mut ax = 0.0
   while cur >= 0 and ui_core.alive cur
@@ -112,7 +112,7 @@ def _abs_x item:i64 -> f64
     cur = ui_core.OBJS[cur].parent
   ax
 
-def _abs_y item:i64 -> f64
+pub def _abs_y item:i64 -> f64
   mut cur = item
   mut ay = 0.0
   while cur >= 0 and ui_core.alive cur
@@ -120,7 +120,7 @@ def _abs_y item:i64 -> f64
     cur = ui_core.OBJS[cur].parent
   ay
 
-def _find_exact_text root:i64 want:String -> i64
+pub def _find_exact_text root:i64 want:String -> i64
   if root < 0 or not (ui_core.alive root)
     return -1
   if not (ui_core.peek_bool root "visible")
@@ -133,7 +133,7 @@ def _find_exact_text root:i64 want:String -> i64
       return hit
   -1
 
-def _find_by_text_contains root:i64 needle:String -> i64
+pub def _find_by_text_contains root:i64 needle:String -> i64
   if root < 0 or not (ui_core.alive root)
     return -1
   if not (ui_core.peek_bool root "visible")
@@ -148,7 +148,7 @@ def _find_by_text_contains root:i64 needle:String -> i64
       return hit
   -1
 
-def _find_btn_by_text root:i64 label:String -> i64
+pub def _find_btn_by_text root:i64 label:String -> i64
   if root < 0 or not (ui_core.alive root)
     return -1
   if not (ui_core.peek_bool root "visible")
@@ -161,7 +161,7 @@ def _find_btn_by_text root:i64 label:String -> i64
       return hit
   -1
 
-def _overlaps a:i64 b:i64 -> bool
+pub def _overlaps a:i64 b:i64 -> bool
   ax = _abs_x a
   ay = _abs_y a
   aw = ui_core.peek_num a "width"
@@ -172,7 +172,7 @@ def _overlaps a:i64 b:i64 -> bool
   bh = ui_core.peek_num b "height"
   (ax < (bx + bw)) and ((ax + aw) > bx) and (ay < (by + bh)) and ((ay + ah) > by)
 
-def _mk_mock_win -> i64
+pub def _mk_mock_win -> i64
   w = ui_core.create "QtObject" -1 -1
   rs = ui_js.new_obj
   ui_js.obj_put rs "active" (ui_js.bool true)

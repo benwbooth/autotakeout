@@ -15,128 +15,128 @@ import string
 import tray
 import wayland
 
-struct SnapshotItem
-  id: String
-  short_id: String
-  time: String
-  hostname: String
-  paths_joined: String
-  tags_joined: String
+pub struct SnapshotItem
+  pub id: String
+  pub short_id: String
+  pub time: String
+  pub hostname: String
+  pub paths_joined: String
+  pub tags_joined: String
 
-struct AutotakeoutController
-  cfg: config.TakeoutConfig
-  settings: config.GuiSettings
-  history: config.RunHistory
-  env_info: config.EnvInspection
-  rem_status: reminder.ReminderStatus
-  cairn_info: cairn.CairnInfo
-  latch_available: bool
-  hearth_mode: String
-  hearth_accent_hex: String
-  theme_mode_override: String
+pub struct AutotakeoutController
+  pub cfg: config.TakeoutConfig
+  pub settings: config.GuiSettings
+  pub history: config.RunHistory
+  pub env_info: config.EnvInspection
+  pub rem_status: reminder.ReminderStatus
+  pub cairn_info: cairn.CairnInfo
+  pub latch_available: bool
+  pub hearth_mode: String
+  pub hearth_accent_hex: String
+  pub theme_mode_override: String
 
-  run_mgr: runner.Runner
-  tray_state: tray.TrayState
-  tray_svc: tray.TrayService
+  pub run_mgr: runner.Runner
+  pub tray_state: tray.TrayState
+  pub tray_svc: tray.TrayService
 
-  page: String
-  sidebar_shown: bool
-  window_visible: bool
-  should_quit: bool
-  testing: bool
-  open_menu: String
-  open_combo: String
-  active_sheet: String
-  focused_field: String
+  pub page: String
+  pub sidebar_shown: bool
+  pub window_visible: bool
+  pub should_quit: bool
+  pub testing: bool
+  pub open_menu: String
+  pub open_combo: String
+  pub active_sheet: String
+  pub focused_field: String
 
-  toast_msg: String
-  toast_error: bool
-  toast_until_unix: i64
-  toast_seq: i64
-  pending_activate_reqs: Array[String]
+  pub toast_msg: String
+  pub toast_error: bool
+  pub toast_until_unix: i64
+  pub toast_seq: i64
+  pub pending_activate_reqs: Array[String]
 
-  auto_scroll_log: bool
-  snapshots: Array[SnapshotItem]
-  snapshots_show_all: bool
-  selected_snap_id: String
+  pub auto_scroll_log: bool
+  pub snapshots: Array[SnapshotItem]
+  pub snapshots_show_all: bool
+  pub selected_snap_id: String
 
   ## ReminderView draft fields
-  rem_en: bool
-  rem_interval_txt: String
-  rem_time_txt: String
-  rem_autosync: bool
-  rem_unit_preview_title: String
-  rem_unit_preview: String
+  pub rem_en: bool
+  pub rem_interval_txt: String
+  pub rem_time_txt: String
+  pub rem_autosync: bool
+  pub rem_unit_preview_title: String
+  pub rem_unit_preview: String
 
   ## ConfigView draft fields
-  cfg_photos: bool
-  cfg_mail: bool
-  cfg_drive: bool
-  cfg_create_export: bool
-  cfg_poll_txt: String
-  cfg_dl_idx: i64
-  cfg_cred_txt: String
-  cfg_browser_txt: String
-  cfg_profile_txt: String
-  cfg_raw_txt: String
-  cfg_merged_txt: String
-  cfg_restic_en: bool
-  cfg_backend_idx: i64
-  cfg_cairn_repo_idx: i64
-  cfg_b2_bucket_txt: String
-  cfg_b2_prefix_txt: String
-  cfg_restic_repo_txt: String
-  cfg_restic_pw_txt: String
-  cfg_verify: bool
-  cfg_full_check: bool
-  cfg_subset_txt: String
-  cfg_samples_txt: String
+  pub cfg_photos: bool
+  pub cfg_mail: bool
+  pub cfg_drive: bool
+  pub cfg_create_export: bool
+  pub cfg_poll_txt: String
+  pub cfg_dl_idx: i64
+  pub cfg_cred_txt: String
+  pub cfg_browser_txt: String
+  pub cfg_profile_txt: String
+  pub cfg_raw_txt: String
+  pub cfg_merged_txt: String
+  pub cfg_restic_en: bool
+  pub cfg_backend_idx: i64
+  pub cfg_cairn_repo_idx: i64
+  pub cfg_b2_bucket_txt: String
+  pub cfg_b2_prefix_txt: String
+  pub cfg_restic_repo_txt: String
+  pub cfg_restic_pw_txt: String
+  pub cfg_verify: bool
+  pub cfg_full_check: bool
+  pub cfg_subset_txt: String
+  pub cfg_samples_txt: String
 
   ## SettingsSheet draft fields
-  set_app_idx: i64
-  set_close_tray: bool
-  set_min_tray: bool
-  set_notif_email: bool
-  set_notif_attn: bool
-  set_notif_done: bool
-  set_notif_err: bool
+  pub set_app_idx: i64
+  pub set_close_tray: bool
+  pub set_min_tray: bool
+  pub set_notif_email: bool
+  pub set_notif_attn: bool
+  pub set_notif_done: bool
+  pub set_notif_err: bool
 
   ## RunOptionsSheet draft fields
-  ro_new_export: bool
-  ro_force_login: bool
-  ro_force_clean: bool
-  ro_skip_extract: bool
-  ro_skip_restic: bool
+  pub ro_new_export: bool
+  pub ro_force_login: bool
+  pub ro_force_clean: bool
+  pub ro_skip_extract: bool
+  pub ro_skip_restic: bool
 
   ## B2SecretsSheet draft fields
-  b2_key_id_txt: String
-  b2_key_txt: String
+  pub b2_key_id_txt: String
+  pub b2_key_txt: String
 
   ## PruneSheet draft field
-  prune_keep_txt: String
+  pub prune_keep_txt: String
 
   ## PromptSheet draft fields
-  prompt_input_txt: String
-  prompt_reveal: bool
-  prompt_latch_opened: bool
-  prompt_initial_clip: String
-  prompt_clip_ready: bool
+  pub prompt_input_txt: String
+  pub prompt_reveal: bool
+  pub prompt_latch_opened: bool
+  pub prompt_initial_clip: String
+  pub prompt_clip_ready: bool
 
   ## ConfirmSheet state
-  confirm_title: String
-  confirm_message: String
-  confirm_ok_text: String
-  confirm_action: String
+  pub confirm_title: String
+  pub confirm_message: String
+  pub confirm_ok_text: String
+  pub confirm_action: String
 
   ## Live file-watch mtimes
-  last_watch_unix: i64
-  mtime_cfg: i64
-  mtime_gui: i64
-  mtime_pend: i64
-  mtime_cairn: i64
-  mtime_hearth: i64
+  pub last_watch_unix: i64
+  pub mtime_cfg: i64
+  pub mtime_gui: i64
+  pub mtime_pend: i64
+  pub mtime_cairn: i64
+  pub mtime_hearth: i64
 
-def _read_hearth_appearance -> (String, String)
+pub def _read_hearth_appearance -> (String, String)
   hp = config.hearth_settings_file
   if not hp.is_file
     return ("dark", "")
@@ -151,13 +151,13 @@ def _read_hearth_appearance -> (String, String)
   acc = (app.get "accent").str_or ""
   (mode, acc)
 
-def _has_product prods:Array[String] target:String -> bool
+pub def _has_product prods:Array[String] target:String -> bool
   for p in prods
     if p == target
       return true
   false
 
-def _dl_mode_to_idx m:String -> i64
+pub def _dl_mode_to_idx m:String -> i64
   if m == "browser"
     return 1
   if m == "aria2c"
@@ -166,7 +166,7 @@ def _dl_mode_to_idx m:String -> i64
     return 3
   0
 
-def _idx_to_dl_mode idx:i64 -> String
+pub def _idx_to_dl_mode idx:i64 -> String
   if idx == 1
     return "browser"
   if idx == 2
@@ -175,17 +175,17 @@ def _idx_to_dl_mode idx:i64 -> String
     return "curl"
   "auto"
 
-def _b01 v:bool -> String
+pub def _b01 v:bool -> String
   if v
     return "1"
   "0"
 
-def _fmt_dec2 val:i64 -> String
+pub def _fmt_dec2 val:i64 -> String
   if val < 10
     return "0$val"
   "$val"
 
-def parse_snapshots_list raw_json:String -> Array[SnapshotItem]
+pub def parse_snapshots_list raw_json:String -> Array[SnapshotItem]
   mut out: Array[SnapshotItem] = []
   doc = json.parse raw_json
   if let Some(arr) = doc.as_array
@@ -216,13 +216,13 @@ def parse_snapshots_list raw_json:String -> Array[SnapshotItem]
   out
 
 impl AutotakeoutController
-  def sync_reminder_draft inout self -> ()
+  pub def sync_reminder_draft inout self -> ()
     self.rem_en = self.settings.reminder_enabled
     self.rem_interval_txt = "${self.settings.reminder_interval_days}"
     self.rem_time_txt = self.settings.reminder_time
     self.rem_autosync = self.settings.auto_sync_timer
 
-  def sync_config_draft inout self -> ()
+  pub def sync_config_draft inout self -> ()
     prods = self.cfg.products
     self.cfg_photos = _has_product prods "Google Photos"
     self.cfg_mail = _has_product prods "Mail"
@@ -274,7 +274,7 @@ impl AutotakeoutController
       self.cfg_subset_txt = self.settings.restic_check_subset
     self.cfg_samples_txt = "${self.settings.restic_sample_count}"
 
-  def sync_settings_draft inout self -> ()
+  pub def sync_settings_draft inout self -> ()
     if self.settings.appearance == "dark"
       self.set_app_idx = 1
     elif self.settings.appearance == "light"
@@ -288,7 +288,7 @@ impl AutotakeoutController
     self.set_notif_done = self.settings.notify_complete
     self.set_notif_err = self.settings.notify_error
 
-  def show_toast inout self msg:String is_err:bool -> ()
+  pub def show_toast inout self msg:String is_err:bool -> ()
     self.toast_msg = msg
     self.toast_error = is_err
     self.toast_seq += 1
@@ -297,7 +297,7 @@ impl AutotakeoutController
       dur = 9
     self.toast_until_unix = config.now_unix_secs + dur
 
-  def recompute_tray inout self -> ()
+  pub def recompute_tray inout self -> ()
     run = self.run_mgr.state
     prompt = self.run_mgr.prompt
     rem = self.rem_status
@@ -369,7 +369,7 @@ impl AutotakeoutController
       window_visible: self.window_visible
     self.tray_svc.update self.tray_state
 
-  def refresh_state inout self -> ()
+  pub def refresh_state inout self -> ()
     self.cfg = config.load_takeout_config
     self.settings = config.load_gui_settings
     self.history = config.load_run_history
@@ -387,12 +387,12 @@ impl AutotakeoutController
     self.mtime_hearth = (config.file_mtime_unix config.hearth_settings_file) ?? 0
     self.recompute_tray
 
-  def start_label self -> String
+  pub def start_label self -> String
     if self.run_mgr.state.resumable
       return "Resume Takeout Run"
     "Start Takeout Run"
 
-  def build_global_menu_spec self -> String
+  pub def build_global_menu_spec self -> String
     mut lines: Array[String] = []
     act_str = _b01 (not self.run_mgr.state.active)
     run_str = _b01 self.run_mgr.state.active
@@ -438,14 +438,14 @@ impl AutotakeoutController
     lines.push "I\tsidebar:toggle\tShow Sidebar\t1\t1\t$sb_chk\tsidebar-show-symbolic"
     lines.string.join "\n"
 
-  def load_snapshots inout self -> ()
+  pub def load_snapshots inout self -> ()
     match self.run_mgr.fetch_snapshots_json self.cfg self.settings self.snapshots_show_all
       Ok(raw) ->
         self.snapshots = parse_snapshots_list raw
       Err(e) ->
         self.show_toast e true
 
-  def open_prompt_sheet inout self req:runner.PromptRequest -> ()
+  pub def open_prompt_sheet inout self req:runner.PromptRequest -> ()
     self.prompt_reveal = false
     self.prompt_latch_opened = false
     self.prompt_clip_ready = false
@@ -461,7 +461,7 @@ impl AutotakeoutController
     self.active_sheet = "prompt"
     self.window_visible = true
 
-  def handle_activate_json inout self raw:String -> ()
+  pub def handle_activate_json inout self raw:String -> ()
     doc = json.parse raw
     if not doc.is_object
       self.window_visible = true
@@ -481,7 +481,7 @@ impl AutotakeoutController
       self.window_visible = true
     self.recompute_tray
 
-  def ask_stop_confirm inout self -> ()
+  pub def ask_stop_confirm inout self -> ()
     is_takeout = self.run_mgr.state.kind == "takeout"
     mut lbl = self.run_mgr.state.label
     if lbl.is_empty
@@ -495,7 +495,7 @@ impl AutotakeoutController
     self.confirm_action = "confirm:stop_run"
     self.active_sheet = "confirm"
 
-  def handle_tray_action inout self act:String -> bool
+  pub def handle_tray_action inout self act:String -> bool
     if act == "tray:toggle_window"
       self.pending_activate_reqs.push "{\"toggle\":true}"
       return true
@@ -539,7 +539,7 @@ impl AutotakeoutController
       return true
     false
 
-  def tick inout self -> bool
+  pub def tick inout self -> bool
     mut changed = false
     now = config.now_unix_secs
 
@@ -622,7 +622,7 @@ impl AutotakeoutController
 
     changed
 
-def new_controller testing:bool -> AutotakeoutController
+pub def new_controller testing:bool -> AutotakeoutController
   cfg = config.load_takeout_config
   settings = config.load_gui_settings
   history = config.load_run_history

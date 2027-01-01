@@ -11,7 +11,7 @@ import path
 import process
 import string
 
-def _hex_digit b:i64 -> i64
+pub def _hex_digit b:i64 -> i64
   if b >= 48 and b <= 57
     return b - 48
   if b >= 97 and b <= 102
@@ -20,7 +20,7 @@ def _hex_digit b:i64 -> i64
     return (b - 65) + 10
   -1
 
-def percent_decode s:String -> String
+pub def percent_decode s:String -> String
   raw = libc.string_to_bytes s
   mut out: Array[u8] = []
   n = raw.length
@@ -38,7 +38,7 @@ def percent_decode s:String -> String
     i += 1
   libc.bytes_to_string out
 
-def show_in_file_manager target_path:String -> ()
+pub def show_in_file_manager target_path:String -> ()
   if target_path.trim.is_empty
     return ()
   grove_bin = process.which "grove"
@@ -53,7 +53,7 @@ def show_in_file_manager target_path:String -> ()
     dir = p.parent.str
   _ = dbus.dbus_portal_open_uri "file://$dir"
 
-def open_file target:String -> ()
+pub def open_file target:String -> ()
   t = target.trim
   if t.is_empty
     return ()
@@ -69,7 +69,7 @@ def open_file target:String -> ()
       return ()
   _ = dbus.dbus_portal_open_uri "file://$t"
 
-def find_latch_binary -> Option[String]
+pub def find_latch_binary -> Option[String]
   ov = (env.get_env_or "AUTOTAKEOUT_LATCH_BIN" "").trim
   if not ov.is_empty and (path.new ov).is_file
     return Some ov
@@ -81,7 +81,7 @@ def find_latch_binary -> Option[String]
     return Some w
   None
 
-def latch_available -> bool
+pub def latch_available -> bool
   if find_latch_binary.is_some
     return true
   if let Ok(vals) = dbus.call_method dbus.BUS_SESSION "org.freedesktop.DBus" "/org/freedesktop/DBus" "org.freedesktop.DBus" "NameHasOwner" ["io.github.benwbooth.Latch"] 1500
@@ -93,7 +93,7 @@ def latch_available -> bool
 ## with `autotype_query` (e.g. `"google"`). `password_only` makes the
 ## picker's Enter type just the password. A locked Latch starts quick unlock
 ## (fingerprint) right away either way.
-def open_latch autotype_query:Option[String] password_only:bool -> Result[(), String]
+pub def open_latch autotype_query:Option[String] password_only:bool -> Result[(), String]
   mut req = ""
   match autotype_query
     Some(q) ->
@@ -127,13 +127,13 @@ def open_latch autotype_query:Option[String] password_only:bool -> Result[(), St
     return Err "Failed to launch Latch ($bin)."
   Ok ()
 
-def _sanitize_sender raw_name:String -> String
+pub def _sanitize_sender raw_name:String -> String
   mut cur = raw_name
   while cur.starts_with ":"
     cur = cur[1:]
   cur.string.replace "." "_"
 
-def choose_path current:String directory:bool title:String -> Result[Option[String], String]
+pub def choose_path current:String directory:bool title:String -> Result[Option[String], String]
   conn = dbus.connect dbus.BUS_SESSION
   if conn == 0
     return Err "D-Bus session bus is unavailable."

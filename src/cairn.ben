@@ -10,37 +10,37 @@ import path
 import process
 import string
 
-struct CairnRepoSummary
-  id: String
-  name: String
-  kind: String
-  uri: String
-  rclone_remote: String
-  rclone_path: String
+pub struct CairnRepoSummary
+  pub id: String
+  pub name: String
+  pub kind: String
+  pub uri: String
+  pub rclone_remote: String
+  pub rclone_path: String
 
-struct CairnPlanSummary
-  id: String
-  name: String
-  repo_id: String
-  paths: Array[String]
-  tags: Array[String]
+pub struct CairnPlanSummary
+  pub id: String
+  pub name: String
+  pub repo_id: String
+  pub paths: Array[String]
+  pub tags: Array[String]
 
-struct CairnInfo
-  available: bool
-  gui_available: bool
-  cli_path: String
-  repos: Array[CairnRepoSummary]
-  plans: Array[CairnPlanSummary]
-  matched_repo_id: String
-  matched_plan_id: String
-  effective_repo_id: String
-  effective_repo_name: String
-  effective_repo_uri: String
-  effective_plan_id: String
-  effective_plan_name: String
-  using_cairn: bool
+pub struct CairnInfo
+  pub available: bool
+  pub gui_available: bool
+  pub cli_path: String
+  pub repos: Array[CairnRepoSummary]
+  pub plans: Array[CairnPlanSummary]
+  pub matched_repo_id: String
+  pub matched_plan_id: String
+  pub effective_repo_id: String
+  pub effective_repo_name: String
+  pub effective_repo_uri: String
+  pub effective_plan_id: String
+  pub effective_plan_name: String
+  pub using_cairn: bool
 
-def default_cairn_info -> CairnInfo
+pub def default_cairn_info -> CairnInfo
   CairnInfo
     available: false
     gui_available: false
@@ -56,13 +56,13 @@ def default_cairn_info -> CairnInfo
     effective_plan_name: ""
     using_cairn: false
 
-def cairn_config_path -> path.Path
+pub def cairn_config_path -> path.Path
   xdg = env.get_env_or "XDG_CONFIG_HOME" ""
   if not xdg.is_empty
     return (path.new xdg).join "cairn/config.json"
   (config.home_dir.join ".config").join "cairn/config.json"
 
-def find_cairn_gui -> Option[path.Path]
+pub def find_cairn_gui -> Option[path.Path]
   ov = (env.get_env_or "AUTOTAKEOUT_CAIRN_BIN" "").trim
   if not ov.is_empty
     pb = path.new ov
@@ -84,7 +84,7 @@ def find_cairn_gui -> Option[path.Path]
     return Some (path.new w)
   None
 
-def find_cairn_cli -> Option[path.Path]
+pub def find_cairn_cli -> Option[path.Path]
   ov = (env.get_env_or "AUTOTAKEOUT_CAIRN_CLI" "").trim
   if not ov.is_empty
     pb = path.new ov
@@ -114,7 +114,7 @@ def find_cairn_cli -> Option[path.Path]
       return Some (path.new w)
   find_cairn_gui
 
-def _utf8_first_n s:String max_chars:i64 -> String
+pub def _utf8_first_n s:String max_chars:i64 -> String
   n = s.length
   mut i: i64 = 0
   mut count: i64 = 0
@@ -133,13 +133,13 @@ def _utf8_first_n s:String max_chars:i64 -> String
     count += 1
   s[0:i]
 
-def _trim_end_slash s_in:String -> String
+pub def _trim_end_slash s_in:String -> String
   mut cur = s_in
   while cur.length > 1 and (cur.ends_with "/")
     cur = cur[0:(cur.length - 1)]
   cur
 
-def parse_cairn_repos_and_plans raw_text:String -> (Array[CairnRepoSummary], Array[CairnPlanSummary])
+pub def parse_cairn_repos_and_plans raw_text:String -> (Array[CairnRepoSummary], Array[CairnPlanSummary])
   mut repos: Array[CairnRepoSummary] = []
   mut plans: Array[CairnPlanSummary] = []
   val = json.parse raw_text
@@ -178,7 +178,7 @@ def parse_cairn_repos_and_plans raw_text:String -> (Array[CairnRepoSummary], Arr
           tags: ts
   (repos, plans)
 
-def read_cairn_repos_and_plans -> (Array[CairnRepoSummary], Array[CairnPlanSummary])
+pub def read_cairn_repos_and_plans -> (Array[CairnRepoSummary], Array[CairnPlanSummary])
   cp = cairn_config_path
   if not cp.is_file
     return ([], [])
@@ -187,7 +187,7 @@ def read_cairn_repos_and_plans -> (Array[CairnRepoSummary], Array[CairnPlanSumma
     return ([], [])
   parse_cairn_repos_and_plans raw_text
 
-def norm_path p:String -> String
+pub def norm_path p:String -> String
   pb = config.expand_tilde p
   rp = fs.realpath pb.str
   mut eff = pb.str
@@ -195,7 +195,7 @@ def norm_path p:String -> String
     eff = rp
   _trim_end_slash eff
 
-def match_repo cfg:config.TakeoutConfig repos:Array[CairnRepoSummary] -> Option[String]
+pub def match_repo cfg:config.TakeoutConfig repos:Array[CairnRepoSummary] -> Option[String]
   bucket = cfg.b2_bucket.trim
   repo_uri = cfg.restic_repo.trim
   if not repo_uri.is_empty
@@ -212,7 +212,7 @@ def match_repo cfg:config.TakeoutConfig repos:Array[CairnRepoSummary] -> Option[
       return Some r.id
   None
 
-def match_plan cfg:config.TakeoutConfig repo_id:String plans:Array[CairnPlanSummary] -> Option[String]
+pub def match_plan cfg:config.TakeoutConfig repo_id:String plans:Array[CairnPlanSummary] -> Option[String]
   merged_norm = norm_path cfg.resolved_merged_path.str
   for p in plans
     if repo_id.is_empty or p.repo_id == repo_id
@@ -230,7 +230,7 @@ def match_plan cfg:config.TakeoutConfig repo_id:String plans:Array[CairnPlanSumm
         return Some p.id
   None
 
-def inspect cfg:config.TakeoutConfig settings:config.GuiSettings -> CairnInfo
+pub def inspect cfg:config.TakeoutConfig settings:config.GuiSettings -> CairnInfo
   cli_opt = find_cairn_cli
   gui_opt = find_cairn_gui
   pair = read_cairn_repos_and_plans
@@ -300,7 +300,7 @@ def inspect cfg:config.TakeoutConfig settings:config.GuiSettings -> CairnInfo
     effective_plan_name
     using_cairn
 
-def ensure_takeout_plan repo_id:String merged_path:path.Path -> Result[String, String]
+pub def ensure_takeout_plan repo_id:String merged_path:path.Path -> Result[String, String]
   if repo_id.trim.is_empty
     return Err "Select a Cairn repository first."
   cli_opt = find_cairn_cli
@@ -312,7 +312,7 @@ def ensure_takeout_plan repo_id:String merged_path:path.Path -> Result[String, S
     Ok(_) -> Ok "google-takeout"
     Err(e) -> Err "Failed to create Cairn backup plan: ${e.message}"
 
-def normalize_snapshots_array raw_json_slice:String -> Result[String, String]
+pub def normalize_snapshots_array raw_json_slice:String -> Result[String, String]
   parsed = json.parse raw_json_slice
   if not parsed.is_array
     return Err "Unexpected Cairn snapshots JSON output"
@@ -347,7 +347,7 @@ def normalize_snapshots_array raw_json_slice:String -> Result[String, String]
       ])
   Ok (json.arr items)
 
-def fetch_snapshots_json repo_id:String -> Result[String, String]
+pub def fetch_snapshots_json repo_id:String -> Result[String, String]
   if repo_id.trim.is_empty
     return Err "No Cairn repository selected."
   cli_opt = find_cairn_cli
@@ -366,7 +366,7 @@ def fetch_snapshots_json repo_id:String -> Result[String, String]
         return Err "Failed to list snapshots via Cairn."
       Err msg
 
-def open_cairn page_opt:Option[String] id_opt:Option[String] -> Result[(), String]
+pub def open_cairn page_opt:Option[String] id_opt:Option[String] -> Result[(), String]
   page_s = page_opt ?? ""
   id_s = id_opt ?? ""
   token = env.get_env_or "XDG_ACTIVATION_TOKEN" ""

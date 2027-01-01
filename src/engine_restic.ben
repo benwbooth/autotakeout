@@ -14,37 +14,37 @@ import path
 import process
 import string
 
-struct ResticPlan
-  repo: String
-  password_file: path.Path
-  env_pairs: Array[(String, String)]
+pub struct ResticPlan
+  pub repo: String
+  pub password_file: path.Path
+  pub env_pairs: Array[(String, String)]
 
-struct ResticOpts
-  restic_repo: String
-  restic_password_file: String
-  b2_bucket: String
-  b2_prefix: String
-  b2_key_id: String
-  b2_key: String
-  verify_restic: bool
-  restic_check_subset: String
-  restic_full_check: bool
-  restic_sample_count: i64
-  restic_sample_max_mib: i64
+pub struct ResticOpts
+  pub restic_repo: String
+  pub restic_password_file: String
+  pub b2_bucket: String
+  pub b2_prefix: String
+  pub b2_key_id: String
+  pub b2_key: String
+  pub verify_restic: bool
+  pub restic_check_subset: String
+  pub restic_full_check: bool
+  pub restic_sample_count: i64
+  pub restic_sample_max_mib: i64
 
-struct RootSummary
-  root_path: String
-  file_count: i64
-  total_bytes: i64
+pub struct RootSummary
+  pub root_path: String
+  pub file_count: i64
+  pub total_bytes: i64
 
-struct RegFileEntry
-  root: path.Path
-  file: path.Path
-  size: i64
+pub struct RegFileEntry
+  pub root: path.Path
+  pub file: path.Path
+  pub size: i64
 
 ## ── Secrets & Backblaze B2 Provisioning ─────────────────────────────────────
 
-def load_secrets -> Result[json.Json, String]
+pub def load_secrets -> Result[json.Json, String]
   sf = config.secrets_file
   if not sf.exists
     return Ok (json.parse "{}")
@@ -57,7 +57,7 @@ def load_secrets -> Result[json.Json, String]
     return Err "Invalid secrets file ${sf.str}"
   Ok doc
 
-def save_backblaze_b2_secrets key_id:String key:String -> Result[(), String]
+pub def save_backblaze_b2_secrets key_id:String key:String -> Result[(), String]
   data = (load_secrets)?
   cur = data.get "backblaze_b2"
   cur_id = (cur.get "key_id").str_or ""
@@ -68,7 +68,7 @@ def save_backblaze_b2_secrets key_id:String key:String -> Result[(), String]
   engine_util.out_println "stored Backblaze B2 credentials: ${config.secrets_file.str}"
   Ok ()
 
-def b2_env opts:ResticOpts -> Result[Array[(String, String)], String]
+pub def b2_env opts:ResticOpts -> Result[Array[(String, String)], String]
   secrets_doc = (load_secrets)?
   stored = secrets_doc.get "backblaze_b2"
   mut key_id = opts.b2_key_id.trim
@@ -108,7 +108,7 @@ def b2_env opts:ResticOpts -> Result[Array[(String, String)], String]
     ("B2_ACCOUNT_INFO", acct_info)
   ]
 
-def bucket_from_restic_repo repo:String -> Option[String]
+pub def bucket_from_restic_repo repo:String -> Option[String]
   if not (repo.starts_with "b2:")
     return None
   rest = repo[3:]
@@ -118,14 +118,14 @@ def bucket_from_restic_repo repo:String -> Option[String]
     return None
   Some bucket
 
-def b2_cli -> Result[String, String]
+pub def b2_cli -> Result[String, String]
   for nm in ["b2", "backblaze-b2", "b2v4", "b2v3"]
     w = process.which nm
     if not w.is_empty
       return Ok nm
   Err "Backblaze B2 CLI is not on PATH"
 
-def authorize_b2 env_pairs:Array[(String, String)] b2:String -> Result[(), String]
+pub def authorize_b2 env_pairs:Array[(String, String)] b2:String -> Result[(), String]
   probe = (engine_util.run_cmd_capture b2 ["bucket", "list"] env_pairs)?
   if probe.code == 0
     return Ok ()
@@ -135,7 +135,7 @@ def authorize_b2 env_pairs:Array[(String, String)] b2:String -> Result[(), Strin
     return Err "b2 account authorize failed with exit code $rc"
   Ok ()
 
-def ensure_b2_bucket bucket:String env_pairs:Array[(String, String)] -> Result[(), String]
+pub def ensure_b2_bucket bucket:String env_pairs:Array[(String, String)] -> Result[(), String]
   b2 = (b2_cli)?
   (authorize_b2 env_pairs b2)?
   listing = (engine_util.run_cmd_capture b2 ["bucket", "list"] env_pairs)?
@@ -154,7 +154,7 @@ def ensure_b2_bucket bucket:String env_pairs:Array[(String, String)] -> Result[(
 
 ## ── Restic Core Setup & Commands ────────────────────────────────────────────
 
-def ensure_restic_password_file raw_path:String create:bool=true -> Result[path.Path, String]
+pub def ensure_restic_password_file raw_path:String create:bool=true -> Result[path.Path, String]
   p = if raw_path.trim.is_empty then config.default_restic_password_file else (config.expand_tilde raw_path)
   if p.exists
     return Ok p
@@ -166,10 +166,10 @@ def ensure_restic_password_file raw_path:String create:bool=true -> Result[path.
   engine_util.out_println "Keep a separate copy of that password file; it is required for restores."
   Ok p
 
-def restic_base_args repo:String pw_file:path.Path -> Array[String]
+pub def restic_base_args repo:String pw_file:path.Path -> Array[String]
   ["-r", repo, "--password-file", pw_file.str]
 
-def ensure_restic_repo repo:String pw_file:path.Path env_pairs:Array[(String, String)] -> Result[(), String]
+pub def ensure_restic_repo repo:String pw_file:path.Path env_pairs:Array[(String, String)] -> Result[(), String]
   mut probe_args = restic_base_args repo pw_file
   probe_args.push "snapshots"
   probe_args.push "--json"
@@ -185,7 +185,7 @@ def ensure_restic_repo repo:String pw_file:path.Path env_pairs:Array[(String, St
     return Err "restic init failed with exit code $rc"
   Ok ()
 
-def setup_restic opts:ResticOpts initialize:bool=true save:bool=true quiet:bool=false -> Result[ResticPlan, String]
+pub def setup_restic opts:ResticOpts initialize:bool=true save:bool=true quiet:bool=false -> Result[ResticPlan, String]
   mut repo = opts.restic_repo.trim
   mut bucket = (bucket_from_restic_repo repo) ?? opts.b2_bucket.trim
   prefix = if opts.b2_prefix.trim.is_empty then "autotakeout-restic" else opts.b2_prefix.trim
@@ -225,7 +225,7 @@ def setup_restic opts:ResticOpts initialize:bool=true save:bool=true quiet:bool=
     password_file: pw_file
     env_pairs
 
-def run_restic_backup plan:ResticPlan paths:Array[path.Path] -> Result[(), String]
+pub def run_restic_backup plan:ResticPlan paths:Array[path.Path] -> Result[(), String]
   mut args = restic_base_args plan.repo plan.password_file
   args.push "backup"
   args.push "--skip-if-unchanged"
@@ -241,7 +241,7 @@ def run_restic_backup plan:ResticPlan paths:Array[path.Path] -> Result[(), Strin
 
 ## ── Snapshots & Prune ───────────────────────────────────────────────────────
 
-def snapshot_short_id snap:json.Json -> Result[String, String]
+pub def snapshot_short_id snap:json.Json -> Result[String, String]
   sid = (snap.get "short_id").str_or ""
   if not sid.is_empty
     return Ok sid
@@ -252,7 +252,7 @@ def snapshot_short_id snap:json.Json -> Result[String, String]
     return Ok id
   Err "Snapshot has no id: ${snap.stringify}"
 
-def _sort_snapshots_by_time snaps_in:Array[json.Json] -> Array[json.Json]
+pub def _sort_snapshots_by_time snaps_in:Array[json.Json] -> Array[json.Json]
   mut xs = snaps_in
   mut i: i64 = 1
   while i < xs.length
@@ -266,7 +266,7 @@ def _sort_snapshots_by_time snaps_in:Array[json.Json] -> Array[json.Json]
     i += 1
   xs
 
-def restic_snapshots plan:ResticPlan path_filter:Option[path.Path] tag_opt:Option[String] latest:i64=0 -> Result[Array[json.Json], String]
+pub def restic_snapshots plan:ResticPlan path_filter:Option[path.Path] tag_opt:Option[String] latest:i64=0 -> Result[Array[json.Json], String]
   mut args = restic_base_args plan.repo plan.password_file
   args.push "snapshots"
   args.push "--json"
@@ -291,13 +291,13 @@ def restic_snapshots plan:ResticPlan path_filter:Option[path.Path] tag_opt:Optio
     return Err "Unexpected restic snapshots JSON shape"
   Ok (doc.as_array ?? [])
 
-def _pad_right s:String width:i64 -> String
+pub def _pad_right s:String width:i64 -> String
   mut out = s
   while out.length < width
     out += " "
   out
 
-def format_restic_snapshots_table snaps_in:Array[json.Json] -> String
+pub def format_restic_snapshots_table snaps_in:Array[json.Json] -> String
   if snaps_in.is_empty
     return "No restic snapshots found."
   snaps = _sort_snapshots_by_time snaps_in
@@ -351,7 +351,7 @@ def format_restic_snapshots_table snaps_in:Array[json.Json] -> String
     idx += 1
   lines.string.join "\n"
 
-def list_restic_snapshots opts:ResticOpts path_filter_s:String show_all:bool latest:i64 as_json:bool -> Result[(), String]
+pub def list_restic_snapshots opts:ResticOpts path_filter_s:String show_all:bool latest:i64 as_json:bool -> Result[(), String]
   plan = (setup_restic opts false false as_json)?
   mut pf: Option[path.Path] = None
   if not path_filter_s.trim.is_empty
@@ -369,7 +369,7 @@ def list_restic_snapshots opts:ResticOpts path_filter_s:String show_all:bool lat
     engine_util.out_println (format_restic_snapshots_table sorted_snaps)
   Ok ()
 
-def prune_restic_snapshots opts:ResticOpts path_filter_s:String keep_last:i64 show_all:bool dry_run:bool yes:bool -> Result[(), String]
+pub def prune_restic_snapshots opts:ResticOpts path_filter_s:String keep_last:i64 show_all:bool dry_run:bool yes:bool -> Result[(), String]
   plan = (setup_restic opts false false false)?
   tag_opt = if show_all then None else (Some "autotakeout")
   mut pf: Option[path.Path] = None
@@ -420,11 +420,11 @@ def prune_restic_snapshots opts:ResticOpts path_filter_s:String keep_last:i64 sh
 
 ## ── Validation Manifest & Restore Verification ──────────────────────────────
 
-def is_validation_metadata p:path.Path -> bool
+pub def is_validation_metadata p:path.Path -> bool
   nm = p.name
   nm == engine_util.RAW_EXPORT_MARKER or nm == engine_util.RAW_DOWNLOADS_MARKER or nm == engine_util.MERGED_EXTRACTED_MARKER or nm == engine_util.RESTIC_RESTORE_MARKER or nm == engine_util.RESTIC_VALIDATION_MANIFEST
 
-def _walk_regular_files root:path.Path dir:path.Path inout out:Array[RegFileEntry] -> ()
+pub def _walk_regular_files root:path.Path dir:path.Path inout out:Array[RegFileEntry] -> ()
   if not dir.is_dir
     return ()
   for nm in engine_util.sort_strings (fs.list_dir dir.str)
@@ -442,14 +442,14 @@ def _walk_regular_files root:path.Path dir:path.Path inout out:Array[RegFileEntr
           file: abs
           size: if st.size > 0 then st.size else 0
 
-def iter_regular_files roots:Array[path.Path] -> Array[RegFileEntry]
+pub def iter_regular_files roots:Array[path.Path] -> Array[RegFileEntry]
   mut out: Array[RegFileEntry] = []
   for r in roots
     abs_r = engine_util.resolve_abs_path r
     _walk_regular_files abs_r abs_r out
   out
 
-def summarize_local_root root:path.Path -> Result[RootSummary, String]
+pub def summarize_local_root root:path.Path -> Result[RootSummary, String]
   abs_r = engine_util.resolve_abs_path root
   if not abs_r.exists
     return Err "Validation path does not exist: ${abs_r.str}"
@@ -464,7 +464,7 @@ def summarize_local_root root:path.Path -> Result[RootSummary, String]
     file_count: count
     total_bytes: total
 
-def write_restic_restore_marker root:path.Path -> Result[path.Path, String]
+pub def write_restic_restore_marker root:path.Path -> Result[path.Path, String]
   _ = root.mkdir_p
   marker = root.join engine_util.RESTIC_RESTORE_MARKER
   body = json.obj [
@@ -475,11 +475,11 @@ def write_restic_restore_marker root:path.Path -> Result[path.Path, String]
   (engine_util.write_private_json_if_changed marker "${(json.parse body).to_string_pretty}\n")?
   Ok marker
 
-struct SampleCand
-  sort_hash: String
-  entry: RegFileEntry
+pub struct SampleCand
+  pub sort_hash: String
+  pub entry: RegFileEntry
 
-def _rel_posix root_s:String full_s:String -> String
+pub def _rel_posix root_s:String full_s:String -> String
   mut pfx = root_s
   if not (pfx.ends_with "/")
     pfx += "/"
@@ -487,7 +487,7 @@ def _rel_posix root_s:String full_s:String -> String
     return full_s[pfx.length:]
   full_s
 
-def write_restic_validation_manifest root:path.Path paths:Array[path.Path] sample_count:i64 sample_max_mib:i64 -> Result[path.Path, String]
+pub def write_restic_validation_manifest root:path.Path paths:Array[path.Path] sample_count:i64 sample_max_mib:i64 -> Result[path.Path, String]
   _ = root.mkdir_p
   mut abs_roots: Array[path.Path] = []
   for p in paths
@@ -552,7 +552,7 @@ def write_restic_validation_manifest root:path.Path paths:Array[path.Path] sampl
   engine_util.out_println "validation manifest: $total_files files, ${engine_util.format_bytes total_bytes}, ${sample_objs.length} sample(s)"
   Ok mpath
 
-def _restic_dump_args plan:ResticPlan target:path.Path path_selector:Option[path.Path]=None -> Array[String]
+pub def _restic_dump_args plan:ResticPlan target:path.Path path_selector:Option[path.Path]=None -> Array[String]
   mut args = restic_base_args plan.repo plan.password_file
   args.push "dump"
   args.push "--tag"
@@ -564,7 +564,7 @@ def _restic_dump_args plan:ResticPlan target:path.Path path_selector:Option[path
   args.push (engine_util.resolve_abs_path target).str
   args
 
-def restic_dump_text plan:ResticPlan target:path.Path path_selector:Option[path.Path]=None required:bool=true -> Result[Option[String], String]
+pub def restic_dump_text plan:ResticPlan target:path.Path path_selector:Option[path.Path]=None required:bool=true -> Result[Option[String], String]
   args = _restic_dump_args plan target path_selector
   res = (engine_util.run_cmd_capture "restic" args plan.env_pairs)?
   if res.code != 0
@@ -575,7 +575,7 @@ def restic_dump_text plan:ResticPlan target:path.Path path_selector:Option[path.
     return Ok None
   Ok (Some res.stdout)
 
-def restic_dump_sha256 plan:ResticPlan target:path.Path path_selector:Option[path.Path]=None -> Result[(String, i64), String]
+pub def restic_dump_sha256 plan:ResticPlan target:path.Path path_selector:Option[path.Path]=None -> Result[(String, i64), String]
   args = _restic_dump_args plan target path_selector
   mut cmd = process.Command.new "restic"
   cmd.args args
@@ -598,7 +598,7 @@ def restic_dump_sha256 plan:ResticPlan target:path.Path path_selector:Option[pat
     return Err "restic dump failed with exit code $code"
   hash_res
 
-def _compare_summary label:String path_s:String exp_files:i64 exp_bytes:i64 act:RootSummary -> Result[(), String]
+pub def _compare_summary label:String path_s:String exp_files:i64 exp_bytes:i64 act:RootSummary -> Result[(), String]
   mut errs: Array[String] = []
   if act.file_count != exp_files
     errs.push "file_count: ${act.file_count} != $exp_files"
@@ -608,7 +608,7 @@ def _compare_summary label:String path_s:String exp_files:i64 exp_bytes:i64 act:
     return Err "$label summary mismatch for $path_s: ${errs.string.join ", "}"
   Ok ()
 
-def summarize_restic_root plan:ResticPlan root:path.Path -> Result[RootSummary, String]
+pub def summarize_restic_root plan:ResticPlan root:path.Path -> Result[RootSummary, String]
   abs_r = engine_util.resolve_abs_path root
   mut args = restic_base_args plan.repo plan.password_file
   args.push "ls"
@@ -642,7 +642,7 @@ def summarize_restic_root plan:ResticPlan root:path.Path -> Result[RootSummary, 
     file_count: count
     total_bytes: total
 
-def verify_restic_backup plan:ResticPlan marker_opt:Option[path.Path]=None manifest_opt:Option[path.Path]=None subset:String="1%" full:bool=false -> Result[(), String]
+pub def verify_restic_backup plan:ResticPlan marker_opt:Option[path.Path]=None manifest_opt:Option[path.Path]=None subset:String="1%" full:bool=false -> Result[(), String]
   mut verified_marker = false
   if let Some(mp) = marker_opt
     if mp.exists
@@ -741,7 +741,7 @@ def verify_restic_backup plan:ResticPlan marker_opt:Option[path.Path]=None manif
   engine_util.out_println "restic verification completed"
   Ok ()
 
-def run_backup_flow opts:ResticOpts plan:ResticPlan paths:Array[path.Path] -> Result[(), String]
+pub def run_backup_flow opts:ResticOpts plan:ResticPlan paths:Array[path.Path] -> Result[(), String]
   mut existing: Array[path.Path] = []
   mut missing: Array[String] = []
   for p in paths
@@ -765,7 +765,7 @@ def run_backup_flow opts:ResticOpts plan:ResticPlan paths:Array[path.Path] -> Re
 
 ## ── FUSE Snapshot Mount ─────────────────────────────────────────────────────
 
-def select_restic_snapshot plan:ResticPlan snap_prefix:String path_filter:Option[path.Path]=None -> Result[json.Json, String]
+pub def select_restic_snapshot plan:ResticPlan snap_prefix:String path_filter:Option[path.Path]=None -> Result[json.Json, String]
   mut snaps = (restic_snapshots plan path_filter (Some "autotakeout") 0)?
   if snaps.is_empty and path_filter.is_some
     engine_util.out_println "No autotakeout snapshots matched ${(path_filter.unwrap).str}; checking all autotakeout snapshots."
@@ -790,7 +790,7 @@ def select_restic_snapshot plan:ResticPlan snap_prefix:String path_filter:Option
   sorted_snaps = _sort_snapshots_by_time snaps
   Ok sorted_snaps[sorted_snaps.length - 1]
 
-def snapshot_mount_path mountpoint:path.Path short_id:String browse_opt:Option[path.Path] -> path.Path
+pub def snapshot_mount_path mountpoint:path.Path short_id:String browse_opt:Option[path.Path] -> path.Path
   root = (mountpoint.join "ids").join short_id
   if browse_opt.is_none
     return root
@@ -801,7 +801,7 @@ def snapshot_mount_path mountpoint:path.Path short_id:String browse_opt:Option[p
     return root.join bp.str[1:]
   root.join bp.str
 
-def choose_snapshot_browse_path snap:json.Json requested_opt:Option[path.Path] -> Option[path.Path]
+pub def choose_snapshot_browse_path snap:json.Json requested_opt:Option[path.Path] -> Option[path.Path]
   mut paths: Array[String] = []
   if let Some(arr) = (snap.get "paths").as_array
     for x in arr
@@ -826,7 +826,7 @@ def choose_snapshot_browse_path snap:json.Json requested_opt:Option[path.Path] -
     return Some (path.new paths[0])
   None
 
-def restic_mount_active mountpoint:path.Path -> bool
+pub def restic_mount_active mountpoint:path.Path -> bool
   if not mountpoint.exists
     return false
   mp_bin = process.which "mountpoint"
@@ -834,7 +834,7 @@ def restic_mount_active mountpoint:path.Path -> bool
     return (engine_util.run_cmd_quiet mp_bin ["-q", mountpoint.str]) == 0
   false
 
-def unmount_restic_mount mountpoint:path.Path -> bool
+pub def unmount_restic_mount mountpoint:path.Path -> bool
   mut cmds: Array[(String, Array[String])] = []
   for nm in ["fusermount3", "fusermount"]
     b = process.which nm
@@ -849,7 +849,7 @@ def unmount_restic_mount mountpoint:path.Path -> bool
       return true
   false
 
-def prepare_restic_mountpoint raw_mp:path.Path -> Result[path.Path, String]
+pub def prepare_restic_mountpoint raw_mp:path.Path -> Result[path.Path, String]
   mp = config.expand_tilde raw_mp.str
   _ = mp.mkdir_p
   if restic_mount_active mp
@@ -861,7 +861,7 @@ def prepare_restic_mountpoint raw_mp:path.Path -> Result[path.Path, String]
     return Err "Mountpoint is not empty: ${mp.str}"
   Ok mp
 
-def _init_stop_signalfd -> i64
+pub def _init_stop_signalfd -> i64
   mut sfd: i64 = -1
   unsafe
     h = ffi.dlopen ""
@@ -881,7 +881,7 @@ def _init_stop_signalfd -> i64
         ffi.free mask
   sfd
 
-def _stop_mount_child inout child:process.Child mountpoint:path.Path -> ()
+pub def _stop_mount_child inout child:process.Child mountpoint:path.Path -> ()
   if child.done or child.pid <= 0
     return ()
   ## Signal process group (-pid)
@@ -911,7 +911,7 @@ def _stop_mount_child inout child:process.Child mountpoint:path.Path -> ()
   _ = libc.kill (0 - child.pid) libc.SIGKILL
   _ = child.wait
 
-def mount_restic_snapshot opts:ResticOpts snap_arg:String merged_p:path.Path snap_path_opt:Option[path.Path] mountpoint_in:path.Path open_fm:bool -> Result[(), String]
+pub def mount_restic_snapshot opts:ResticOpts snap_arg:String merged_p:path.Path snap_path_opt:Option[path.Path] mountpoint_in:path.Path open_fm:bool -> Result[(), String]
   plan = (setup_restic opts false false false)?
   mut req_p = engine_util.resolve_abs_path merged_p
   if let Some(sp) = snap_path_opt
@@ -1016,14 +1016,14 @@ def mount_restic_snapshot opts:ResticOpts snap_arg:String merged_p:path.Path sna
 
 ## ── Backrest Docker Integration ─────────────────────────────────────────────
 
-def backrest_display_url bind_address:String -> String
+pub def backrest_display_url bind_address:String -> String
   if bind_address.starts_with ":"
     return "http://127.0.0.1$bind_address"
   if bind_address.starts_with "0.0.0.0:"
     return "http://127.0.0.1:${bind_address[8:]}"
   "http://$bind_address"
 
-def backrest_socket_target bind_address:String -> Option[(String, i64)]
+pub def backrest_socket_target bind_address:String -> Option[(String, i64)]
   if bind_address.starts_with ":"
     if let Some(p) = string.try_parse_i64 bind_address[1:]
       return Some ("127.0.0.1", p)
@@ -1044,7 +1044,7 @@ def backrest_socket_target bind_address:String -> Option[(String, i64)]
     return Some (host, p)
   None
 
-def docker_publish_arg bind_address:String -> Result[String, String]
+pub def docker_publish_arg bind_address:String -> Result[String, String]
   t_opt = backrest_socket_target bind_address
   if t_opt.is_none
     return Err "Cannot parse Backrest bind address for Docker: $bind_address"
@@ -1053,13 +1053,13 @@ def docker_publish_arg bind_address:String -> Result[String, String]
     return Ok "${t.1}:${t.1}"
   Ok "${t.0}:${t.1}:${t.1}"
 
-def docker_mount_arg source:path.Path target:String readonly:bool=false -> String
+pub def docker_mount_arg source:path.Path target:String readonly:bool=false -> String
   mut parts = ["type=bind", "source=${source.str}", "target=$target"]
   if readonly
     parts.push "readonly"
   parts.string.join ","
 
-def _is_hex64 s:String -> bool
+pub def _is_hex64 s:String -> bool
   if s.length != 64
     return false
   mut i: i64 = 0
@@ -1071,7 +1071,7 @@ def _is_hex64 s:String -> bool
     i += 1
   true
 
-def restic_repo_guid plan:ResticPlan -> Result[String, String]
+pub def restic_repo_guid plan:ResticPlan -> Result[String, String]
   mut args = restic_base_args plan.repo plan.password_file
   args.push "cat"
   args.push "config"
@@ -1087,7 +1087,7 @@ def restic_repo_guid plan:ResticPlan -> Result[String, String]
     return Err "Restic repo id is not a 64-character hex value: '$guid'"
   Ok guid
 
-def _merge_json_obj existing:json.Json overrides:Array[(String, String)] -> String
+pub def _merge_json_obj existing:json.Json overrides:Array[(String, String)] -> String
   mut fields: Array[String] = []
   if existing.is_object
     for k in existing.keys
@@ -1103,7 +1103,7 @@ def _merge_json_obj existing:json.Json overrides:Array[(String, String)] -> Stri
     fields.push "${json.quote ov.0}:${ov.1}"
   json.obj fields
 
-def _upsert_backrest_arr arr:Array[json.Json] item_id:String overrides:Array[(String, String)] -> String
+pub def _upsert_backrest_arr arr:Array[json.Json] item_id:String overrides:Array[(String, String)] -> String
   mut out: Array[String] = []
   mut replaced = false
   for ex in arr
@@ -1116,7 +1116,7 @@ def _upsert_backrest_arr arr:Array[json.Json] item_id:String overrides:Array[(St
     out.push (_merge_json_obj (json.parse "{}") overrides)
   json.arr out
 
-def write_backrest_config plan:ResticPlan merged:path.Path cfg_path:path.Path -> Result[path.Path, String]
+pub def write_backrest_config plan:ResticPlan merged:path.Path cfg_path:path.Path -> Result[path.Path, String]
   repo_id = "autotakeout-restic"
   plan_id = "google-photos-merged"
   pw_abs = (engine_util.resolve_abs_path plan.password_file).str
@@ -1190,7 +1190,7 @@ def write_backrest_config plan:ResticPlan merged:path.Path cfg_path:path.Path ->
   (engine_util.write_private_json_if_changed cfg_path pretty)?
   Ok cfg_path
 
-def _host_port_in_use bind_address:String -> bool
+pub def _host_port_in_use bind_address:String -> bool
   t_opt = backrest_socket_target bind_address
   if t_opt.is_none
     return false
@@ -1201,7 +1201,7 @@ def _host_port_in_use bind_address:String -> bool
       true
     Err(_) -> false
 
-def _wait_for_backrest_listener bind_address:String timeout_secs:i64=30 -> bool
+pub def _wait_for_backrest_listener bind_address:String timeout_secs:i64=30 -> bool
   t_opt = backrest_socket_target bind_address
   if t_opt.is_none
     _ = libc.sleep_ms 2000
@@ -1215,7 +1215,7 @@ def _wait_for_backrest_listener bind_address:String timeout_secs:i64=30 -> bool
     _ = libc.sleep_ms 250
   false
 
-def _request_backrest_snapshot_index base_url:String -> bool
+pub def _request_backrest_snapshot_index base_url:String -> bool
   mut ep = base_url
   while ep.ends_with "/"
     ep = ep[0:(ep.length - 1)]
@@ -1231,7 +1231,7 @@ def _request_backrest_snapshot_index base_url:String -> bool
   engine_util.out_println "Could not request Backrest snapshot index automatically: HTTP ${resp.status} ${resp.error}"
   false
 
-def start_backrest opts:ResticOpts merged:path.Path bind_address:String cfg_in:String data_in:String docker_image:String docker_name:String open_browser:bool index_snapshots:bool -> Result[(), String]
+pub def start_backrest opts:ResticOpts merged:path.Path bind_address:String cfg_in:String data_in:String docker_image:String docker_name:String open_browser:bool index_snapshots:bool -> Result[(), String]
   plan = (setup_restic opts false false false)?
   cfg_path = if cfg_in.trim.is_empty then engine_util.backrest_config_default else (config.expand_tilde cfg_in)
   data_dir = if data_in.trim.is_empty then engine_util.backrest_data_default else (config.expand_tilde data_in)

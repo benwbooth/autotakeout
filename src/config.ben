@@ -9,150 +9,150 @@ import path
 import process
 import string
 
-struct TakeoutConfig
-  credentials: String
-  token: String
-  browser: String
-  profile: String
-  raw: String
-  merged: String
-  products: Array[String]
-  restic_repo: String
-  restic_password_file: String
-  b2_bucket: String
-  b2_prefix: String
+pub struct TakeoutConfig
+  pub credentials: String
+  pub token: String
+  pub browser: String
+  pub profile: String
+  pub raw: String
+  pub merged: String
+  pub products: Array[String]
+  pub restic_repo: String
+  pub restic_password_file: String
+  pub b2_bucket: String
+  pub b2_prefix: String
 
-struct GuiSettings
-  appearance: String
-  close_to_tray: bool
-  minimize_to_tray: bool
-  notify_email_ready: bool
-  notify_attention: bool
-  notify_complete: bool
-  notify_error: bool
-  poll_seconds: i64
-  downloader: String
-  create_export: bool
-  restic_enabled: bool
-  verify_restic: bool
-  restic_check_subset: String
-  restic_full_check: bool
-  restic_sample_count: i64
-  reminder_enabled: bool
-  reminder_interval_days: i64
-  reminder_time: String
-  auto_sync_timer: bool
-  backup_backend: String
-  cairn_repo_id: String
-  cairn_plan_id: String
+pub struct GuiSettings
+  pub appearance: String
+  pub close_to_tray: bool
+  pub minimize_to_tray: bool
+  pub notify_email_ready: bool
+  pub notify_attention: bool
+  pub notify_complete: bool
+  pub notify_error: bool
+  pub poll_seconds: i64
+  pub downloader: String
+  pub create_export: bool
+  pub restic_enabled: bool
+  pub verify_restic: bool
+  pub restic_check_subset: String
+  pub restic_full_check: bool
+  pub restic_sample_count: i64
+  pub reminder_enabled: bool
+  pub reminder_interval_days: i64
+  pub reminder_time: String
+  pub auto_sync_timer: bool
+  pub backup_backend: String
+  pub cairn_repo_id: String
+  pub cairn_plan_id: String
 
-struct RunRecord
-  kind: String
-  started_at: i64
-  ended_at: i64
-  status: String
-  summary: String
+pub struct RunRecord
+  pub kind: String
+  pub started_at: i64
+  pub ended_at: i64
+  pub status: String
+  pub summary: String
 
-struct RunHistory
-  last_completed_at: Option[i64]
-  last_run_at: Option[i64]
-  last_run_status: String
-  last_run_summary: String
-  last_reminded_at: Option[i64]
-  snoozed_until: Option[i64]
-  entries: Array[RunRecord]
+pub struct RunHistory
+  pub last_completed_at: Option[i64]
+  pub last_run_at: Option[i64]
+  pub last_run_status: String
+  pub last_run_summary: String
+  pub last_reminded_at: Option[i64]
+  pub snoozed_until: Option[i64]
+  pub entries: Array[RunRecord]
 
-struct LastLinksSummary
-  has_links: bool
-  subject: String
-  date: String
-  count: i64
-  mtime: i64
+pub struct LastLinksSummary
+  pub has_links: bool
+  pub subject: String
+  pub date: String
+  pub count: i64
+  pub mtime: i64
 
-struct EnvInspection
-  credentials_ok: bool
-  discovered_credentials: Array[String]
-  gmail_token_ok: bool
-  browser_ok: bool
-  effective_browser: String
-  detected_browser: String
-  browser_profile_ok: bool
-  restic_configured: bool
-  b2_secrets_ok: bool
-  restic_password_ok: bool
-  raw_dir: String
-  raw_exists: bool
-  raw_archives: i64
-  raw_bytes: i64
-  merged_dir: String
-  merged_exists: bool
-  merged_files: i64
-  merged_bytes: i64
-  extracted_archives: i64
-  last_validated_at: Option[i64]
-  effective_last_completed_at: Option[i64]
-  pending_export_raw: String
-  last_links: LastLinksSummary
-  script_dir: String
-  script_exists: bool
-  state_dir: String
-  config_file: String
+pub struct EnvInspection
+  pub credentials_ok: bool
+  pub discovered_credentials: Array[String]
+  pub gmail_token_ok: bool
+  pub browser_ok: bool
+  pub effective_browser: String
+  pub detected_browser: String
+  pub browser_profile_ok: bool
+  pub restic_configured: bool
+  pub b2_secrets_ok: bool
+  pub restic_password_ok: bool
+  pub raw_dir: String
+  pub raw_exists: bool
+  pub raw_archives: i64
+  pub raw_bytes: i64
+  pub merged_dir: String
+  pub merged_exists: bool
+  pub merged_files: i64
+  pub merged_bytes: i64
+  pub extracted_archives: i64
+  pub last_validated_at: Option[i64]
+  pub effective_last_completed_at: Option[i64]
+  pub pending_export_raw: String
+  pub last_links: LastLinksSummary
+  pub script_dir: String
+  pub script_exists: bool
+  pub state_dir: String
+  pub config_file: String
 
-def now_unix_secs -> i64
+pub def now_unix_secs -> i64
   ns = datetime.now_unix_secs_nanos
   if ns.is_empty
     return 0
   ns[0]
 
-def home_dir -> path.Path
+pub def home_dir -> path.Path
   path.new (env.get_env_or "HOME" "/tmp")
 
-def config_dir -> path.Path
+pub def config_dir -> path.Path
   xdg = env.get_env_or "XDG_CONFIG_HOME" ""
   if not xdg.is_empty
     return (path.new xdg).join "autotakeout"
   (home_dir.join ".config").join "autotakeout"
 
-def state_dir -> path.Path
+pub def state_dir -> path.Path
   xdg = env.get_env_or "XDG_STATE_HOME" ""
   if not xdg.is_empty
     return (path.new xdg).join "autotakeout"
   (home_dir.join ".local/state").join "autotakeout"
 
-def config_file -> path.Path
+pub def config_file -> path.Path
   config_dir.join "config.json"
 
-def gui_settings_file -> path.Path
+pub def gui_settings_file -> path.Path
   config_dir.join "gui.json"
 
-def history_file -> path.Path
+pub def history_file -> path.Path
   state_dir.join "gui-history.json"
 
-def secrets_file -> path.Path
+pub def secrets_file -> path.Path
   state_dir.join "secrets.json"
 
-def pending_export_file -> path.Path
+pub def pending_export_file -> path.Path
   state_dir.join "pending-export.json"
 
-def links_file -> path.Path
+pub def links_file -> path.Path
   state_dir.join "links.json"
 
-def default_token_file -> path.Path
+pub def default_token_file -> path.Path
   state_dir.join "gmail-token.json"
 
-def default_profile_dir -> path.Path
+pub def default_profile_dir -> path.Path
   state_dir.join "browser-profile"
 
-def default_restic_password_file -> path.Path
+pub def default_restic_password_file -> path.Path
   state_dir.join "restic-password"
 
-def hearth_settings_file -> path.Path
+pub def hearth_settings_file -> path.Path
   xdg = env.get_env_or "XDG_CONFIG_HOME" ""
   if not xdg.is_empty
     return (path.new xdg).join "hearth/settings.json"
   (home_dir.join ".config").join "hearth/settings.json"
 
-def systemd_user_dir -> path.Path
+pub def systemd_user_dir -> path.Path
   ov = env.get_env_or "AUTOTAKEOUT_SYSTEMD_DIR" ""
   if not ov.is_empty
     return path.new ov
@@ -161,14 +161,14 @@ def systemd_user_dir -> path.Path
     return (path.new xdg).join "systemd/user"
   (home_dir.join ".config").join "systemd/user"
 
-def current_exe_path -> String
+pub def current_exe_path -> String
   libc.readlink_path "/proc/self/exe"
 
 ## Locate the Autotakeout workspace / data directory (for relative `data/raw` and `data/merged`).
-def _is_autotakeout_dir p:path.Path -> bool
+pub def _is_autotakeout_dir p:path.Path -> bool
   (p.join "Build.toml").exists or (p.join "icons/autotakeout.svg").exists or (p.join "data").is_dir
 
-def find_script_dir -> path.Path
+pub def find_script_dir -> path.Path
   ov = env.get_env_or "AUTOTAKEOUT_SCRIPT_DIR" ""
   if not ov.is_empty
     p = path.new ov
@@ -194,7 +194,7 @@ def find_script_dir -> path.Path
     return dev_cand
   state_dir
 
-def expand_tilde raw:String -> path.Path
+pub def expand_tilde raw:String -> path.Path
   s = raw.trim
   if s == "~"
     return home_dir
@@ -202,7 +202,7 @@ def expand_tilde raw:String -> path.Path
     return home_dir.join s[2:]
   path.new s
 
-def write_private_json target:path.Path content:String -> Result[(), String]
+pub def write_private_json target:path.Path content:String -> Result[(), String]
   pdir = target.parent
   if not pdir.str.is_empty
     if let Err(_) = pdir.mkdir_p
@@ -212,7 +212,7 @@ def write_private_json target:path.Path content:String -> Result[(), String]
   _ = libc.chmod target.str 384
   Ok ()
 
-def default_takeout_config -> TakeoutConfig
+pub def default_takeout_config -> TakeoutConfig
   TakeoutConfig
     credentials: ""
     token: default_token_file.str
@@ -226,7 +226,7 @@ def default_takeout_config -> TakeoutConfig
     b2_bucket: ""
     b2_prefix: "autotakeout-restic"
 
-def parse_takeout_config raw_text:String -> TakeoutConfig
+pub def parse_takeout_config raw_text:String -> TakeoutConfig
   mut cfg = default_takeout_config
   doc = json.parse raw_text
   if not doc.is_object
@@ -261,7 +261,7 @@ def parse_takeout_config raw_text:String -> TakeoutConfig
     cfg.b2_prefix = (doc.get "b2_prefix").str_or cfg.b2_prefix
   cfg
 
-def load_takeout_config -> TakeoutConfig
+pub def load_takeout_config -> TakeoutConfig
   cf = config_file
   if not cf.is_file
     return default_takeout_config
@@ -270,7 +270,7 @@ def load_takeout_config -> TakeoutConfig
     return default_takeout_config
   parse_takeout_config raw_text
 
-def takeout_config_to_json cfg:TakeoutConfig existing_raw:String="" -> String
+pub def takeout_config_to_json cfg:TakeoutConfig existing_raw:String="" -> String
   existing = json.parse existing_raw
   mut fields: Array[String] = []
   mut known = ["credentials", "token", "browser", "profile", "raw", "merged", "products", "products_version", "restic_repo", "restic_password_file", "b2_bucket", "b2_prefix"]
@@ -316,26 +316,26 @@ def takeout_config_to_json cfg:TakeoutConfig existing_raw:String="" -> String
   "${(json.parse raw_obj).to_string_pretty}\n"
 
 impl TakeoutConfig
-  def save self -> Result[(), String]
+  pub def save self -> Result[(), String]
     cf = config_file
     mut prev = ""
     if cf.is_file
       prev = cf.read ?? ""
     write_private_json cf (takeout_config_to_json self prev)
 
-  def resolved_raw_path self -> path.Path
+  pub def resolved_raw_path self -> path.Path
     p = expand_tilde self.raw
     if p.str.starts_with "/"
       return p
     find_script_dir.join p.str
 
-  def resolved_merged_path self -> path.Path
+  pub def resolved_merged_path self -> path.Path
     p = expand_tilde self.merged
     if p.str.starts_with "/"
       return p
     find_script_dir.join p.str
 
-def default_gui_settings -> GuiSettings
+pub def default_gui_settings -> GuiSettings
   GuiSettings
     appearance: "auto"
     close_to_tray: true
@@ -360,7 +360,7 @@ def default_gui_settings -> GuiSettings
     cairn_repo_id: ""
     cairn_plan_id: ""
 
-def normalize_gui_settings s_in:GuiSettings -> GuiSettings
+pub def normalize_gui_settings s_in:GuiSettings -> GuiSettings
   mut s = s_in
   if s.poll_seconds < 30
     s.poll_seconds = 30
@@ -386,7 +386,7 @@ def normalize_gui_settings s_in:GuiSettings -> GuiSettings
     s.restic_check_subset = "1%"
   s
 
-def parse_gui_settings raw_text:String -> GuiSettings
+pub def parse_gui_settings raw_text:String -> GuiSettings
   mut s = default_gui_settings
   doc = json.parse raw_text
   if not doc.is_object
@@ -422,7 +422,7 @@ def parse_gui_settings raw_text:String -> GuiSettings
     s.cairn_plan_id = (doc.get "cairn_plan_id").str_or s.cairn_plan_id
   normalize_gui_settings s
 
-def load_gui_settings -> GuiSettings
+pub def load_gui_settings -> GuiSettings
   gf = gui_settings_file
   if not gf.is_file
     return default_gui_settings
@@ -431,7 +431,7 @@ def load_gui_settings -> GuiSettings
     return default_gui_settings
   parse_gui_settings raw_text
 
-def gui_settings_to_json s_in:GuiSettings -> String
+pub def gui_settings_to_json s_in:GuiSettings -> String
   s = normalize_gui_settings s_in
   raw_obj = json.obj [
     json.kv "appearance" s.appearance,
@@ -460,10 +460,10 @@ def gui_settings_to_json s_in:GuiSettings -> String
   "${(json.parse raw_obj).to_string_pretty}\n"
 
 impl GuiSettings
-  def save self -> Result[(), String]
+  pub def save self -> Result[(), String]
     write_private_json gui_settings_file (gui_settings_to_json self)
 
-def default_run_history -> RunHistory
+pub def default_run_history -> RunHistory
   RunHistory
     last_completed_at: None
     last_run_at: None
@@ -473,7 +473,7 @@ def default_run_history -> RunHistory
     snoozed_until: None
     entries: []
 
-def parse_run_history raw_text:String -> RunHistory
+pub def parse_run_history raw_text:String -> RunHistory
   mut h = default_run_history
   doc = json.parse raw_text
   if not doc.is_object
@@ -499,7 +499,7 @@ def parse_run_history raw_text:String -> RunHistory
     h.entries = xs
   h
 
-def load_run_history -> RunHistory
+pub def load_run_history -> RunHistory
   hf = history_file
   if not hf.is_file
     return default_run_history
@@ -508,12 +508,12 @@ def load_run_history -> RunHistory
     return default_run_history
   parse_run_history raw_text
 
-def _opt_i64_json key:String val:Option[i64] -> String
+pub def _opt_i64_json key:String val:Option[i64] -> String
   match val
     Some(n) -> json.kv_int key n
     None -> "${json.quote key}:null"
 
-def run_history_to_json h:RunHistory -> String
+pub def run_history_to_json h:RunHistory -> String
   mut entry_strs: Array[String] = []
   for e in h.entries
     entry_strs.push (json.obj [
@@ -535,10 +535,10 @@ def run_history_to_json h:RunHistory -> String
   "${(json.parse raw_obj).to_string_pretty}\n"
 
 impl RunHistory
-  def save self -> Result[(), String]
+  pub def save self -> Result[(), String]
     write_private_json history_file (run_history_to_json self)
 
-  def record_run inout self kind:String started_at:i64 status:String summary:String counts_as_backup:bool -> ()
+  pub def record_run inout self kind:String started_at:i64 status:String summary:String counts_as_backup:bool -> ()
     now = now_unix_secs
     self.last_run_at = Some now
     self.last_run_status = status
@@ -559,7 +559,7 @@ impl RunHistory
       idx += 1
     self.entries = next
 
-def save_b2_credentials key_id_in:String key_in:String -> Result[(), String]
+pub def save_b2_credentials key_id_in:String key_in:String -> Result[(), String]
   key_id = key_id_in.trim
   key = key_in.trim
   if key_id.is_empty or key.is_empty
@@ -583,7 +583,7 @@ def save_b2_credentials key_id_in:String key_in:String -> Result[(), String]
   fields.push "\"backblaze_b2\":$b2_obj"
   write_private_json sf "${(json.parse (json.obj fields)).to_string_pretty}\n"
 
-def has_b2_secrets -> bool
+pub def has_b2_secrets -> bool
   a1 = env.get_env_or "B2_ACCOUNT_ID" ""
   k1 = env.get_env_or "B2_ACCOUNT_KEY" ""
   if not a1.is_empty and not k1.is_empty
@@ -604,14 +604,14 @@ def has_b2_secrets -> bool
   key = (b2.get "key").str_or ""
   not id.is_empty and not key.is_empty
 
-def detect_browser -> Option[String]
+pub def detect_browser -> Option[String]
   for name in ["brave", "brave-browser", "google-chrome", "google-chrome-stable", "chromium", "chromium-browser"]
     found = process.which name
     if not found.is_empty
       return Some found
   None
 
-def _str_gt a:String b:String -> bool
+pub def _str_gt a:String b:String -> bool
   na = a.length
   nb = b.length
   mut i: i64 = 0
@@ -623,7 +623,7 @@ def _str_gt a:String b:String -> bool
     i += 1
   na > nb
 
-def discover_credentials -> Array[String]
+pub def discover_credentials -> Array[String]
   mut found: Array[String] = []
   for dir in [config_dir, home_dir.join "Downloads"]
     if not dir.is_dir
@@ -645,13 +645,13 @@ def discover_credentials -> Array[String]
           found.push cand.str
   found
 
-def file_mtime_unix p:path.Path -> Option[i64]
+pub def file_mtime_unix p:path.Path -> Option[i64]
   st = libc.stat_info p.str
   if not st.ok or st.mtime <= 0
     return None
   Some st.mtime
 
-def effective_last_completed_at cfg:TakeoutConfig hist:RunHistory -> Option[i64]
+pub def effective_last_completed_at cfg:TakeoutConfig hist:RunHistory -> Option[i64]
   mut best = hist.last_completed_at
   merged = cfg.resolved_merged_path
   for cand in [merged.join ".autotakeout-validation.json", merged.join ".autotakeout-restore-marker.json", merged.join ".autotakeout-extracted.json", links_file]
@@ -664,7 +664,7 @@ def effective_last_completed_at cfg:TakeoutConfig hist:RunHistory -> Option[i64]
           best = Some ts
   best
 
-def inspect_environment cfg:TakeoutConfig hist:RunHistory -> EnvInspection
+pub def inspect_environment cfg:TakeoutConfig hist:RunHistory -> EnvInspection
   cred_path = expand_tilde cfg.credentials
   credentials_ok = (not cfg.credentials.trim.is_empty) and cred_path.is_file
   mut token_path = default_token_file

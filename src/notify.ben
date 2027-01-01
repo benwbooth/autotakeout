@@ -6,7 +6,7 @@ import libc
 import process
 import string
 
-def notifications_disabled -> bool
+pub def notifications_disabled -> bool
   if (env.has_env "AUTOTAKEOUT_NO_NOTIFY") or (env.has_env "AUTOTAKEOUT_TEST") or (env.has_env "AUTOTAKEOUT_SCREENSHOT") or (env.has_env "BENUI_SCREENSHOT") or (env.has_env "UIPROBE_SCRIPT") or (env.has_env "BEN_NO_CRASH_UI")
     return true
   if env.has_env "DBUS_SESSION_BUS_ADDRESS"
@@ -15,7 +15,7 @@ def notifications_disabled -> bool
       return true
   false
 
-def _send_notify_msg summary:String body:String urgent:bool timeout_ms:i64 -> i64
+pub def _send_notify_msg summary:String body:String urgent:bool timeout_ms:i64 -> i64
   if notifications_disabled
     return 0
   conn = dbus.connect dbus.BUS_SESSION
@@ -58,7 +58,7 @@ def _send_notify_msg summary:String body:String urgent:bool timeout_ms:i64 -> i6
   notif_id
 
 ## Fire-and-forget desktop notification (used by the running GUI).
-def send summary:String body:String urgent:bool -> ()
+pub def send summary:String body:String urgent:bool -> ()
   mut tms: i64 = 8000
   if urgent
     tms = 0
@@ -66,7 +66,7 @@ def send summary:String body:String urgent:bool -> ()
 
 ## Send the monthly reminder notification and wait briefly for an action click
 ## ("Open Autotakeout") so clicking the Hearth notification launches/raises the GUI.
-def send_reminder_and_handle_click summary:String body:String bin_path:String -> ()
+pub def send_reminder_and_handle_click summary:String body:String bin_path:String -> ()
   if notifications_disabled
     return ()
   rule_act = "type='signal',interface='org.freedesktop.Notifications',member='ActionInvoked'"
@@ -104,13 +104,13 @@ def send_reminder_and_handle_click summary:String body:String bin_path:String ->
   _ = dbus.remove_match dbus.BUS_SESSION rule_cls
 
 ## Subscribe to notification `ActionInvoked` signals while the GUI is running.
-def init_action_listener -> ()
+pub def init_action_listener -> ()
   if notifications_disabled
     return ()
   _ = dbus.add_match dbus.BUS_SESSION "type='signal',interface='org.freedesktop.Notifications',member='ActionInvoked'"
 
 ## Non-blocking check for notification click while GUI is running.
-def poll_action_open_clicked -> bool
+pub def poll_action_open_clicked -> bool
   if notifications_disabled
     return false
   if let Some(sig) = dbus.poll_signal dbus.BUS_SESSION 0

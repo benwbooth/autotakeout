@@ -5,17 +5,17 @@ import env
 import ffi
 import libc
 
-def BUS_NAME -> String = "io.github.benwbooth.Autotakeout"
-def OBJ_PATH -> String = "/io/github/benwbooth/Autotakeout"
+pub def BUS_NAME -> String = "io.github.benwbooth.Autotakeout"
+pub def OBJ_PATH -> String = "/io/github/benwbooth/Autotakeout"
 
-struct SingleInstance
-  conn: i64
-  active: bool
+pub struct SingleInstance
+  pub conn: i64
+  pub active: bool
 
 ## Claims `io.github.benwbooth.Autotakeout` on a dedicated private D-Bus session connection.
 ## Returns `(true, handle)` if we are the primary owner (or D-Bus is unavailable),
 ## or `(false, inactive_handle)` after forwarding `Activate(request_json)` to the running owner.
-def claim_or_forward request_json:String -> (bool, SingleInstance)
+pub def claim_or_forward request_json:String -> (bool, SingleInstance)
   inactive = SingleInstance
     conn: 0
     active: false
@@ -91,7 +91,7 @@ def claim_or_forward request_json:String -> (bool, SingleInstance)
 
 impl SingleInstance
   ## Non-blockingly drains incoming `Activate(request_json)` method calls on our private bus connection.
-  def poll_activate self -> Array[String]
+  pub def poll_activate self -> Array[String]
     mut out: Array[String] = []
     if not self.active or self.conn == 0
       return out

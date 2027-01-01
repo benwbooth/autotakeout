@@ -17,24 +17,24 @@ import sqlite
 import string
 import url
 
-static mut G_LAST_BROWSER_PROFILE: String = ""
+pub static mut G_LAST_BROWSER_PROFILE: String = ""
 
 ## ── RFC 6455 WebSocket Client for Local CDP (`ws://127.0.0.1:<port>/...`) ───
 
-struct CdpSession
-  fd: i64
-  timeout_ms: i64
-  next_id: i64
-  headless: bool
-  pending: Array[json.Json]
-  rx_buf: Array[u8]
+pub struct CdpSession
+  pub fd: i64
+  pub timeout_ms: i64
+  pub next_id: i64
+  pub headless: bool
+  pub pending: Array[json.Json]
+  pub rx_buf: Array[u8]
 
-enum WsRecv
+pub enum WsRecv
   Message(String)
   Timeout
   Closed(String)
 
-def _write_all_bytes fd:i64 data:Array[u8] -> Result[(), String]
+pub def _write_all_bytes fd:i64 data:Array[u8] -> Result[(), String]
   n = data.length
   if n == 0
     return Ok ()
@@ -55,7 +55,7 @@ def _write_all_bytes fd:i64 data:Array[u8] -> Result[(), String]
     return Err "WebSocket write failed"
   Ok ()
 
-def _ws_read_into_buf inout sess:CdpSession deadline_ms:i64 -> Result[i64, String]
+pub def _ws_read_into_buf inout sess:CdpSession deadline_ms:i64 -> Result[i64, String]
   rem = deadline_ms - engine_util.monotonic_ms
   if rem <= 0
     return Ok 0
@@ -71,14 +71,14 @@ def _ws_read_into_buf inout sess:CdpSession deadline_ms:i64 -> Result[i64, Strin
     sess.rx_buf.push b
   Ok chunk.length
 
-def _ws_ensure_bytes inout sess:CdpSession need:i64 deadline_ms:i64 -> Result[bool, String]
+pub def _ws_ensure_bytes inout sess:CdpSession need:i64 deadline_ms:i64 -> Result[bool, String]
   while sess.rx_buf.length < need
     got = (_ws_read_into_buf sess deadline_ms)?
     if got == 0
       return Ok false
   Ok true
 
-def _ws_take_bytes inout sess:CdpSession count:i64 -> Array[u8]
+pub def _ws_take_bytes inout sess:CdpSession count:i64 -> Array[u8]
   mut out: Array[u8] = []
   mut i: i64 = 0
   while i < count and i < sess.rx_buf.length
@@ -92,7 +92,7 @@ def _ws_take_bytes inout sess:CdpSession count:i64 -> Array[u8]
   sess.rx_buf = rem
   out
 
-def encode_ws_client_frame opcode:i64 payload:Array[u8] mask_key:Array[u8] -> Array[u8]
+pub def encode_ws_client_frame opcode:i64 payload:Array[u8] mask_key:Array[u8] -> Array[u8]
   mut frame: Array[u8] = []
   frame.push (trunc_u8 (128 | (opcode & 15)))
   plen = payload.length
@@ -117,12 +117,12 @@ def encode_ws_client_frame opcode:i64 payload:Array[u8] mask_key:Array[u8] -> Ar
     i += 1
   frame
 
-def _ws_send_frame fd:i64 opcode:i64 payload:Array[u8] -> Result[(), String]
+pub def _ws_send_frame fd:i64 opcode:i64 payload:Array[u8] -> Result[(), String]
   mask = (crypto.random_bytes 4) ?? [17, 51, 85, 119]
   frame = encode_ws_client_frame opcode payload mask
   _write_all_bytes fd frame
 
-def ws_connect ws_url:String timeout_ms:i64=30000 headless:bool=false -> Result[CdpSession, String]
+pub def ws_connect ws_url:String timeout_ms:i64=30000 headless:bool=false -> Result[CdpSession, String]
   p = url.parse ws_url
   host = if p.host.is_empty then "127.0.0.1" else p.host
   port_s = if p.port.is_empty then "80" else p.port
@@ -174,24 +174,24 @@ def ws_connect ws_url:String timeout_ms:i64=30000 headless:bool=false -> Result[
   Ok sess
 
 impl CdpSession
-  def close inout self -> ()
+  pub def close inout self -> ()
     if self.fd >= 0
       _ = _ws_send_frame self.fd 8 []
       _ = libc.close self.fd
       self.fd = -1
 
-  def set_timeout_ms inout self ms:i64 -> ()
+  pub def set_timeout_ms inout self ms:i64 -> ()
     self.timeout_ms = ms
 
-  def clear_pending inout self -> ()
+  pub def clear_pending inout self -> ()
     self.pending = []
 
-  def send_text self text:String -> Result[(), String]
+  pub def send_text self text:String -> Result[(), String]
     if self.fd < 0
       return Err "WebSocket is closed"
     _ws_send_frame self.fd 1 (libc.string_to_bytes text)
 
-  def recv_message inout self custom_timeout_ms:i64=-1 -> WsRecv
+  pub def recv_message inout self custom_timeout_ms:i64=-1 -> WsRecv
     if self.fd < 0
       return WsRecv.Closed "WebSocket is closed"
     tmo = if custom_timeout_ms >= 0 then custom_timeout_ms else self.timeout_ms
@@ -275,7 +275,7 @@ impl CdpSession
         continue
     WsRecv.Timeout
 
-  def call inout self method:String params_json:String="{}" timeout_secs:i64=60 -> Result[json.Json, String]
+  pub def call inout self method:String params_json:String="{}" timeout_secs:i64=60 -> Result[json.Json, String]
     self.next_id += 1
     cid = self.next_id
     req = "{\"id\":$cid,\"method\":${json.quote method},\"params\":$params_json}"
@@ -313,7 +313,7 @@ impl CdpSession
           return Ok (json.parse "{}")
     Err "WS_TIMEOUT:CDP $method timed out"
 
-  def next_event inout self -> Result[Option[json.Json], String]
+  pub def next_event inout self -> Result[Option[json.Json], String]
     if not self.pending.is_empty
       first = self.pending[0]
       mut rest: Array[json.Json] = []
@@ -333,7 +333,7 @@ impl CdpSession
             return Ok (Some msg)
     Ok None
 
-  def eval inout self expression:String await_promise:bool=false timeout_secs:i64=90 -> Result[json.Json, String]
+  pub def eval inout self expression:String await_promise:bool=false timeout_secs:i64=90 -> Result[json.Json, String]
     deadline = engine_util.monotonic_ms + (timeout_secs * 1000)
     mut last_err = ""
     while engine_util.monotonic_ms < deadline
@@ -373,11 +373,11 @@ impl CdpSession
 
 ## ── Browser Process, Profile & DevTools Management ──────────────────────────
 
-struct BrowserProc
-  pid: i64
-  profile: path.Path
+pub struct BrowserProc
+  pub pid: i64
+  pub profile: path.Path
 
-def clear_browser_restore_state profile:path.Path -> ()
+pub def clear_browser_restore_state profile:path.Path -> ()
   if not profile.is_dir
     return ()
   for sub in fs.list_dir profile.str
@@ -388,7 +388,7 @@ def clear_browser_restore_state profile:path.Path -> ()
         if fp.is_file
           _ = fp.remove
 
-def _proc_cmdline_text pid_str:String -> String
+pub def _proc_cmdline_text pid_str:String -> String
   raw = (fs.read_bytes "/proc/$pid_str/cmdline") ?? []
   if raw.is_empty
     return ""
@@ -400,7 +400,7 @@ def _proc_cmdline_text pid_str:String -> String
       out += str_from_byte (b as i64)
   out
 
-def _is_decimal_str s:String -> bool
+pub def _is_decimal_str s:String -> bool
   if s.is_empty
     return false
   mut i: i64 = 0
@@ -411,7 +411,7 @@ def _is_decimal_str s:String -> bool
     i += 1
   true
 
-def stop_existing_browser_profile profile:path.Path -> ()
+pub def stop_existing_browser_profile profile:path.Path -> ()
   marker = "--user-data-dir=${profile.str}".string.to_ascii_lower
   my_pid = libc.getpid
   mut pids: Array[i64] = []
@@ -446,7 +446,7 @@ def stop_existing_browser_profile profile:path.Path -> ()
     if fs.path_exists "/proc/$p"
       _ = libc.kill p libc.SIGKILL
 
-def launch_browser profile:path.Path browser_opt:Option[path.Path] target_url:String remote_port:i64=0 headless:bool=false -> Result[BrowserProc, String]
+pub def launch_browser profile:path.Path browser_opt:Option[path.Path] target_url:String remote_port:i64=0 headless:bool=false -> Result[BrowserProc, String]
   if browser_opt.is_none
     return Err "Could not find Brave, Chrome, or Chromium. Pass --browser /path/to/browser."
   browser = browser_opt.unwrap
@@ -479,7 +479,7 @@ def launch_browser profile:path.Path browser_opt:Option[path.Path] target_url:St
     pid: child.pid
     profile
 
-def _browser_windows_arbor profile:path.Path -> Array[i64]
+pub def _browser_windows_arbor profile:path.Path -> Array[i64]
   mut ids: Array[i64] = []
   match engine_util.run_cmd_capture "arbor" ["msg", "--json", "windows"]
     Err(_) -> return ids
@@ -511,7 +511,7 @@ def _browser_windows_arbor profile:path.Path -> Array[i64]
             ids.push wid
   ids
 
-def raise_browser_window profile_opt:Option[path.Path]=None -> ()
+pub def raise_browser_window profile_opt:Option[path.Path]=None -> ()
   mut prof_s = G_LAST_BROWSER_PROFILE
   if let Some(p) = profile_opt
     prof_s = p.str
@@ -525,7 +525,7 @@ def raise_browser_window profile_opt:Option[path.Path]=None -> ()
     last_id = ids[ids.length - 1]
     _ = engine_util.run_cmd_quiet "arbor" ["msg", "action", "focus-window", "--id", "$last_id"]
 
-def stop_browser bp:BrowserProc -> ()
+pub def stop_browser bp:BrowserProc -> ()
   if bp.pid > 0
     _ = libc.kill bp.pid libc.SIGTERM
     mut waited: i64 = 0
@@ -547,14 +547,14 @@ def stop_browser bp:BrowserProc -> ()
           ffi.free st
   stop_existing_browser_profile bp.profile
 
-def free_port -> Result[i64, String]
+pub def free_port -> Result[i64, String]
   listener = (net.TcpListener.bind "127.0.0.1:0")?
   addr = (listener.local_addr)?
   port = addr.port
   listener.close
   Ok port
 
-def wait_for_devtools port:i64 timeout_secs:i64=120 -> Result[(), String]
+pub def wait_for_devtools port:i64 timeout_secs:i64=120 -> Result[(), String]
   deadline = engine_util.monotonic_ms + (timeout_secs * 1000)
   endpoint = "http://127.0.0.1:$port/json/version"
   while engine_util.monotonic_ms < deadline
@@ -566,7 +566,7 @@ def wait_for_devtools port:i64 timeout_secs:i64=120 -> Result[(), String]
     _ = libc.sleep_ms 250
   Err "Brave didn't start in time (its DevTools control port never answered)"
 
-def devtools_page_ws_url port:i64 -> Result[String, String]
+pub def devtools_page_ws_url port:i64 -> Result[String, String]
   resp = http_client.http_get "http://127.0.0.1:$port/json/list" [] 5000
   if resp.error.is_empty and resp.status >= 200 and resp.status < 300
     doc = json.parse resp.body
@@ -586,7 +586,7 @@ def devtools_page_ws_url port:i64 -> Result[String, String]
     return Err "DevTools target missing webSocketDebuggerUrl"
   Ok ws_u2
 
-def open_browser_with_devtools profile:path.Path browser_opt:Option[path.Path] target_url:String headless:bool=true -> Result[(BrowserProc, CdpSession), String]
+pub def open_browser_with_devtools profile:path.Path browser_opt:Option[path.Path] target_url:String headless:bool=true -> Result[(BrowserProc, CdpSession), String]
   port = (free_port)?
   bp = (launch_browser profile browser_opt target_url port headless)?
   tmo = if headless then 120 else (7 * 24 * 3600)
@@ -615,7 +615,7 @@ def open_browser_with_devtools profile:path.Path browser_opt:Option[path.Path] t
 
 ## ── Chromium SQLite Cookie Detection ────────────────────────────────────────
 
-def chromium_cookie_dbs profile:path.Path -> Array[path.Path]
+pub def chromium_cookie_dbs profile:path.Path -> Array[path.Path]
   mut raw_paths: Array[String] = []
   c1 = profile.join "Default/Network/Cookies"
   c2 = profile.join "Default/Cookies"
@@ -637,7 +637,7 @@ def chromium_cookie_dbs profile:path.Path -> Array[path.Path]
     out.push (path.new s)
   out
 
-def profile_has_google_login_cookie profile:path.Path -> bool
+pub def profile_has_google_login_cookie profile:path.Path -> bool
   dbs = chromium_cookie_dbs profile
   for db in dbs
     tmp_dir_res = fs.mkdtemp "autotakeout-cookies-"
@@ -660,12 +660,12 @@ def profile_has_google_login_cookie profile:path.Path -> bool
       return true
   false
 
-def browser_profile_ready profile:path.Path -> bool
+pub def browser_profile_ready profile:path.Path -> bool
   profile_has_google_login_cookie profile
 
 ## ── Takeout Automation JavaScript Payloads ──────────────────────────────────
 
-def takeout_create_export_js products:Array[String] -> String
+pub def takeout_create_export_js products:Array[String] -> String
   mut p_items: Array[String] = []
   for p in products
     p_items.push (json.quote p)
@@ -863,7 +863,7 @@ def takeout_create_export_js products:Array[String] -> String
 """
   raw.string.replace "__AUTOTAKEOUT_PRODUCTS__" prods_json
 
-def takeout_find_download_links_js -> String
+pub def takeout_find_download_links_js -> String
   """
 (async () => {
   const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -897,7 +897,7 @@ def takeout_find_download_links_js -> String
 
 ## ── Browser Login, Sign-In Handover & Takeout Creation ──────────────────────
 
-def browser_login profile:path.Path browser_opt:Option[path.Path] -> Result[(), String]
+pub def browser_login profile:path.Path browser_opt:Option[path.Path] -> Result[(), String]
   _ = profile.mkdir_p
   bp = (launch_browser profile browser_opt "https://takeout.google.com/?pli=1" 0 false)?
   raise_browser_window (Some profile)
@@ -910,7 +910,7 @@ def browser_login profile:path.Path browser_opt:Option[path.Path] -> Result[(), 
   stop_browser bp
   Ok ()
 
-def open_takeout profile:path.Path browser_opt:Option[path.Path] products:Array[String] reason:String="" -> Result[(), String]
+pub def open_takeout profile:path.Path browser_opt:Option[path.Path] products:Array[String] reason:String="" -> Result[(), String]
   bp = (launch_browser profile browser_opt "https://takeout.google.com/?pli=1" 0 false)?
   raise_browser_window (Some profile)
   why = if reason.is_empty then "" else "Autotakeout couldn't create the export by itself ($reason), so please do it by hand.\n\n"
@@ -928,7 +928,7 @@ def open_takeout profile:path.Path browser_opt:Option[path.Path] products:Array[
   stop_browser bp
   Ok ()
 
-def _takeout_page_state inout sess:CdpSession -> (String, String)
+pub def _takeout_page_state inout sess:CdpSession -> (String, String)
   match sess.eval "({url: location.href, ready: document.readyState})" false 5
     Ok(doc) ->
       if doc.is_object
@@ -936,7 +936,7 @@ def _takeout_page_state inout sess:CdpSession -> (String, String)
       ("", "")
     Err(_) -> ("", "")
 
-def page_needs_google_signin inout sess:CdpSession load_timeout:i64=60 -> Result[bool, String]
+pub def page_needs_google_signin inout sess:CdpSession load_timeout:i64=60 -> Result[bool, String]
   deadline = engine_util.monotonic_ms + (load_timeout * 1000)
   mut stable: i64 = 0
   while true
@@ -959,7 +959,7 @@ def page_needs_google_signin inout sess:CdpSession load_timeout:i64=60 -> Result
     _ = libc.sleep_ms 1500
   Ok false
 
-def interactive_google_signin profile:path.Path browser_opt:Option[path.Path] target_url:String why:String -> Result[(), String]
+pub def interactive_google_signin profile:path.Path browser_opt:Option[path.Path] target_url:String why:String -> Result[(), String]
   engine_util.out_println "Google needs you to sign in $why."
   engine_util.out_println "Sign in in the Brave window Autotakeout opens; Autotakeout continues by itself afterwards."
   engine_util.emit_gui_event "phase" [
@@ -998,7 +998,7 @@ def interactive_google_signin profile:path.Path browser_opt:Option[path.Path] ta
   engine_util.emit_gui_event "prompt_resolved" []
   Ok ()
 
-def open_signed_in profile:path.Path browser_opt:Option[path.Path] target_url:String why:String -> Result[(BrowserProc, CdpSession), String]
+pub def open_signed_in profile:path.Path browser_opt:Option[path.Path] target_url:String why:String -> Result[(BrowserProc, CdpSession), String]
   mut attempt: i64 = 0
   while attempt < 3
     pair = (open_browser_with_devtools profile browser_opt target_url true)?
@@ -1018,7 +1018,7 @@ def open_signed_in profile:path.Path browser_opt:Option[path.Path] target_url:St
     attempt += 1
   Err "Google still asks for a sign-in after signing in three times"
 
-def create_takeout_export profile:path.Path browser_opt:Option[path.Path] products:Array[String] -> Result[(), String]
+pub def create_takeout_export profile:path.Path browser_opt:Option[path.Path] products:Array[String] -> Result[(), String]
   prod_txt = engine_util.takeout_products_text products
   engine_util.out_println "Automating Takeout: deselect all, select $prod_txt, choose .tgz and 50 GB, create export."
   engine_util.emit_gui_event "phase" [
@@ -1063,11 +1063,11 @@ def create_takeout_export profile:path.Path browser_opt:Option[path.Path] produc
           ]
           Ok ()
 
-def is_archive_download_url raw_url:String -> bool
+pub def is_archive_download_url raw_url:String -> bool
   low = raw_url.string.to_ascii_lower
   (low.contains "takeout.google.com") and (low.contains "download")
 
-def resolve_archive_links_from_page profile:path.Path browser_opt:Option[path.Path] target_url:String -> Result[Array[String], String]
+pub def resolve_archive_links_from_page profile:path.Path browser_opt:Option[path.Path] target_url:String -> Result[Array[String], String]
   engine_util.emit_gui_event "phase" [
     json.kv "phase" "resolving",
     json.kv "detail" "Opening your Takeout archive page to find the download links"
@@ -1092,7 +1092,7 @@ def resolve_archive_links_from_page profile:path.Path browser_opt:Option[path.Pa
         out.push us
   Ok out
 
-def resolve_archive_download_links urls_in:Array[String] profile:path.Path browser_opt:Option[path.Path] -> Result[Array[String], String]
+pub def resolve_archive_download_links urls_in:Array[String] profile:path.Path browser_opt:Option[path.Path] -> Result[Array[String], String]
   urls = engine_util.dedup_strings urls_in
   mut all_direct = not urls.is_empty
   for u in urls
@@ -1118,31 +1118,31 @@ def resolve_archive_download_links urls_in:Array[String] profile:path.Path brows
 
 ## ── Browser Download Engine, Password Re-Auth & Cookie Export ───────────────
 
-def _browser_page_summary inout sess:CdpSession -> (String, String)
+pub def _browser_page_summary inout sess:CdpSession -> (String, String)
   match sess.eval "({url: location.href, title: document.title, text: (document.body && document.body.innerText || '').slice(0, 500)})" false 5
     Ok(doc) -> ((doc.get "url").str_or "", doc.stringify)
     Err(e) -> ("", e)
 
-def _google_password_prompt_visible inout sess:CdpSession -> bool
+pub def _google_password_prompt_visible inout sess:CdpSession -> bool
   expr = "(() => { const visible = (el) => !!(el && (el.offsetWidth || el.offsetHeight || el.getClientRects().length)); return Array.from(document.querySelectorAll('input[type=\"password\"]')).some(visible); })()"
   match sess.eval expr false 5
     Ok(v) -> v.as_bool ?? false
     Err(_) -> false
 
-def _google_password_rejected inout sess:CdpSession -> bool
+pub def _google_password_rejected inout sess:CdpSession -> bool
   expr = "(() => { const text = (document.body && document.body.innerText || '').toLowerCase(); return text.includes('wrong password') || text.includes('incorrect password') || text.includes('password you entered'); })()"
   match sess.eval expr false 5
     Ok(v) -> v.as_bool ?? false
     Err(_) -> false
 
-def _submit_google_password inout sess:CdpSession password:String -> bool
+pub def _submit_google_password inout sess:CdpSession password:String -> bool
   pw_json = json.quote password
   expr = "(() => { const password = $pw_json; const visible = (el) => !!(el && (el.offsetWidth || el.offsetHeight || el.getClientRects().length)); const input = Array.from(document.querySelectorAll('input[type=\"password\"]')).find(visible); if (!input) return false; input.focus(); input.value = password; input.dispatchEvent(new Event('input', {bubbles: true})); input.dispatchEvent(new Event('change', {bubbles: true})); const buttons = Array.from(document.querySelectorAll('button, [role=\"button\"], input[type=\"submit\"]')).filter(visible); const next = buttons.find((el) => /next/i.test(el.innerText || el.textContent || el.value || el.getAttribute('aria-label') || '')) || buttons[0]; if (next) { next.click(); } else { input.form && input.form.submit(); } return true; })()"
   match sess.eval expr false 5
     Ok(v) -> v.as_bool ?? false
     Err(_) -> false
 
-def _enable_browser_downloads inout sess:CdpSession raw:path.Path -> Result[(), String]
+pub def _enable_browser_downloads inout sess:CdpSession raw:path.Path -> Result[(), String]
   abs_raw = (engine_util.resolve_abs_path raw).str
   p1 = json.obj [
     json.kv "behavior" "allow",
@@ -1158,18 +1158,18 @@ def _enable_browser_downloads inout sess:CdpSession raw:path.Path -> Result[(), 
   _ = (sess.call "Page.setDownloadBehavior" p2 30)?
   Ok ()
 
-def _remove_incomplete_download raw:path.Path filename:String -> ()
+pub def _remove_incomplete_download raw:path.Path filename:String -> ()
   _ = (raw.join filename).remove
   _ = (raw.join "$filename.crdownload").remove
 
-def _remove_crdownloads raw:path.Path -> ()
+pub def _remove_crdownloads raw:path.Path -> ()
   if not raw.is_dir
     return ()
   for nm in fs.list_dir raw.str
     if nm.ends_with ".crdownload"
       _ = (raw.join nm).remove
 
-def _print_download_progress name:String received_in:i64 total_bytes:i64 prev_width:i64 is_final:bool=false -> i64
+pub def _print_download_progress name:String received_in:i64 total_bytes:i64 prev_width:i64 is_final:bool=false -> i64
   mut received = received_in
   if is_final and total_bytes > 0
     received = total_bytes
@@ -1194,7 +1194,7 @@ def _print_download_progress name:String received_in:i64 total_bytes:i64 prev_wi
     return 0
   width
 
-def _finish_progress_line prev_width:i64 -> ()
+pub def _finish_progress_line prev_width:i64 -> ()
   if prev_width > 0
     mut spaces = ""
     mut i: i64 = 0
@@ -1203,7 +1203,7 @@ def _finish_progress_line prev_width:i64 -> ()
       i += 1
     engine_util.out_write "\r$spaces\r"
 
-def _wait_for_browser_download inout sess:CdpSession raw:path.Path index:i64 total:i64 target_url:String inout password_box:Array[String] -> Result[String, String]
+pub def _wait_for_browser_download inout sess:CdpSession raw:path.Path index:i64 total:i64 target_url:String inout password_box:Array[String] -> Result[String, String]
   mut start_deadline = engine_util.monotonic_ms + 120000
   mut active_guid = ""
   mut filename = ""
@@ -1350,7 +1350,7 @@ def _wait_for_browser_download inout sess:CdpSession raw:path.Path index:i64 tot
         last_progress_width = _print_download_progress disp_name recv_b tot_b last_progress_width false
   Err "Download loop terminated unexpectedly"
 
-def browser_download links:Array[String] raw:path.Path profile:path.Path browser_opt:Option[path.Path] google_password:String="" inout pipe:Option[engine_extract.ExtractionPipeline]=None -> Result[(), String]
+pub def browser_download links:Array[String] raw:path.Path profile:path.Path browser_opt:Option[path.Path] google_password:String="" inout pipe:Option[engine_extract.ExtractionPipeline]=None -> Result[(), String]
   if browser_opt.is_none
     return Err "A Chrome/Brave/Chromium executable is required for browser downloads"
   _ = raw.mkdir_p
@@ -1479,7 +1479,7 @@ def browser_download links:Array[String] raw:path.Path profile:path.Path browser
 
 ## ── Netscape Cookie Export & aria2c / curl Downloaders ──────────────────────
 
-def format_netscape_cookies cookies_arr:Array[json.Json] -> String
+pub def format_netscape_cookies cookies_arr:Array[json.Json] -> String
   mut lines: Array[String] = ["# Netscape HTTP Cookie File", ""]
   for c in cookies_arr
     domain = (c.get "domain").str_or ""
@@ -1502,7 +1502,7 @@ def format_netscape_cookies cookies_arr:Array[json.Json] -> String
     lines.push "$dom_col\t$sub_col\t$path_col\t$sec_col\t$exp\t$name_col\t$val_col"
   "${lines.string.join "\n"}\n"
 
-def export_cookies profile:path.Path browser_opt:Option[path.Path] -> Result[path.Path, String]
+pub def export_cookies profile:path.Path browser_opt:Option[path.Path] -> Result[path.Path, String]
   if browser_opt.is_none
     return Err "A Chrome/Brave/Chromium executable is required to export logged-in cookies"
   cookie_file = config.state_dir.join "cookies.txt"
@@ -1520,7 +1520,7 @@ def export_cookies profile:path.Path browser_opt:Option[path.Path] -> Result[pat
   engine_util.out_println "exported ${cookies.length} cookies to ${cookie_file.str}"
   Ok cookie_file
 
-def choose_downloader which:String browser_opt:Option[path.Path] -> Result[String, String]
+pub def choose_downloader which:String browser_opt:Option[path.Path] -> Result[String, String]
   if which != "auto"
     return Ok which
   if browser_opt.is_some
@@ -1531,7 +1531,7 @@ def choose_downloader which:String browser_opt:Option[path.Path] -> Result[Strin
     return Ok "curl"
   Err "Install aria2c or curl"
 
-def download links:Array[String] raw:path.Path profile:path.Path browser_opt:Option[path.Path] which:String google_password:String="" inout pipe:Option[engine_extract.ExtractionPipeline]=None -> Result[(), String]
+pub def download links:Array[String] raw:path.Path profile:path.Path browser_opt:Option[path.Path] which:String google_password:String="" inout pipe:Option[engine_extract.ExtractionPipeline]=None -> Result[(), String]
   _ = raw.mkdir_p
   tool = (choose_downloader which browser_opt)?
   if tool == "browser"

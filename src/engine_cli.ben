@@ -13,67 +13,67 @@ import libc
 import path
 import string
 
-struct CliArgs
-  cmd: String
-  credentials: String
-  token: String
-  browser: String
-  profile: String
-  raw: String
-  merged: String
-  query: String
-  max_emails: i64
-  poll: i64
-  timeout: i64
-  create_export: bool
-  new_export: bool
-  products_raw: String
-  products: Array[String]
-  skip_extract: bool
-  downloader: String
-  google_password: String
-  restic: bool
-  restic_repo: String
-  restic_password_file: String
-  b2_bucket: String
-  b2_prefix: String
-  b2_key_id: String
-  b2_key: String
-  verify_restic: bool
-  restic_check_subset: String
-  restic_full_check: bool
-  restic_sample_count: i64
-  restic_sample_max_mib: i64
-  rclone_remote: String
-  rclone_sync: bool
-  force_login: bool
-  force: bool
+pub struct CliArgs
+  pub cmd: String
+  pub credentials: String
+  pub token: String
+  pub browser: String
+  pub profile: String
+  pub raw: String
+  pub merged: String
+  pub query: String
+  pub max_emails: i64
+  pub poll: i64
+  pub timeout: i64
+  pub create_export: bool
+  pub new_export: bool
+  pub products_raw: String
+  pub products: Array[String]
+  pub skip_extract: bool
+  pub downloader: String
+  pub google_password: String
+  pub restic: bool
+  pub restic_repo: String
+  pub restic_password_file: String
+  pub b2_bucket: String
+  pub b2_prefix: String
+  pub b2_key_id: String
+  pub b2_key: String
+  pub verify_restic: bool
+  pub restic_check_subset: String
+  pub restic_full_check: bool
+  pub restic_sample_count: i64
+  pub restic_sample_max_mib: i64
+  pub rclone_remote: String
+  pub rclone_sync: bool
+  pub force_login: bool
+  pub force: bool
   ## Subcommand-specific flags & positionals
-  show: bool
-  repo_override: String
-  filter_path: String
-  latest: i64
-  show_all: bool
-  as_json: bool
-  keep_last: i64
-  dry_run: bool
-  yes: bool
-  snapshot_arg: String
-  snapshot_path: String
-  mountpoint: String
-  open_fm: bool
-  bind_address: String
-  backrest_config: String
-  backrest_data: String
-  docker_image: String
-  docker_name: String
-  open_browser: bool
-  index_snapshots: bool
-  sync_flag: bool
-  positionals: Array[String]
-  help_requested: bool
+  pub show: bool
+  pub repo_override: String
+  pub filter_path: String
+  pub latest: i64
+  pub show_all: bool
+  pub as_json: bool
+  pub keep_last: i64
+  pub dry_run: bool
+  pub yes: bool
+  pub snapshot_arg: String
+  pub snapshot_path: String
+  pub mountpoint: String
+  pub open_fm: bool
+  pub bind_address: String
+  pub backrest_config: String
+  pub backrest_data: String
+  pub docker_image: String
+  pub docker_name: String
+  pub open_browser: bool
+  pub index_snapshots: bool
+  pub sync_flag: bool
+  pub positionals: Array[String]
+  pub help_requested: bool
 
-def default_cli_args -> CliArgs
+pub def default_cli_args -> CliArgs
   CliArgs
     cmd: ""
     credentials: ""
@@ -133,10 +133,10 @@ def default_cli_args -> CliArgs
     positionals: []
     help_requested: false
 
-def is_engine_subcommand tok:String -> bool
+pub def is_engine_subcommand tok:String -> bool
   tok == "cli" or tok == "takeout" or tok == "login" or tok == "run" or tok == "links" or tok == "download" or tok == "extract" or tok == "backup" or tok == "restic" or tok == "snapshots" or tok == "prune" or tok == "verify" or tok == "mount" or tok == "backrest" or tok == "rclone"
 
-def cli_usage_text -> String
+pub def cli_usage_text -> String
   """
 Autotakeout CLI (native BenLang engine)
 
@@ -161,19 +161,19 @@ Subcommands:
   rclone             Run rclone copy/sync on a source and remote
 """
 
-def _next_val args:Array[String] inout i:i64 flag:String -> Result[String, String]
+pub def _next_val args:Array[String] inout i:i64 flag:String -> Result[String, String]
   if (i + 1) >= args.length
     return Err "Option $flag requires a value"
   i += 1
   Ok args[i]
 
-def _next_i64 args:Array[String] inout i:i64 flag:String -> Result[i64, String]
+pub def _next_i64 args:Array[String] inout i:i64 flag:String -> Result[i64, String]
   s = (_next_val args i flag)?
   match string.try_parse_i64 s
     Some(n) -> Ok n
     None -> Err "Invalid integer for $flag: $s"
 
-def parse_cli_args raw_args:Array[String] -> Result[CliArgs, String]
+pub def parse_cli_args raw_args:Array[String] -> Result[CliArgs, String]
   mut a = default_cli_args
   mut i: i64 = 0
   while i < raw_args.length
@@ -321,7 +321,7 @@ def parse_cli_args raw_args:Array[String] -> Result[CliArgs, String]
 
 ## ── Preferences Resolution & Config Persistence ─────────────────────────────
 
-def _prompt_existing_path label:String -> Result[path.Path, String]
+pub def _prompt_existing_path label:String -> Result[path.Path, String]
   if (libc.isatty 0) == 0
     return Err "$label is required"
   while true
@@ -340,7 +340,7 @@ def _prompt_existing_path label:String -> Result[path.Path, String]
         return Ok p
   Err "$label is required"
 
-def _usable_cfg_path raw:String -> Option[path.Path]
+pub def _usable_cfg_path raw:String -> Option[path.Path]
   if raw.trim.is_empty
     return None
   p = config.expand_tilde raw
@@ -348,7 +348,7 @@ def _usable_cfg_path raw:String -> Option[path.Path]
     return Some p
   None
 
-def resolve_preferences inout a:CliArgs need_creds:bool need_browser:bool need_raw:bool need_merged:bool need_products:bool need_restic:bool save:bool -> Result[(), String]
+pub def resolve_preferences inout a:CliArgs need_creds:bool need_browser:bool need_raw:bool need_merged:bool need_products:bool need_restic:bool save:bool -> Result[(), String]
   mut cfg = config.load_takeout_config
   mut raw_cfg_doc = json.parse "{}"
   if config.config_file.is_file
@@ -469,7 +469,7 @@ def resolve_preferences inout a:CliArgs need_creds:bool need_browser:bool need_r
     engine_util.out_println "preferences: ${config.config_file.str}"
   Ok ()
 
-def _to_restic_opts a:CliArgs -> engine_restic.ResticOpts
+pub def _to_restic_opts a:CliArgs -> engine_restic.ResticOpts
   engine_restic.ResticOpts
     restic_repo: a.restic_repo
     restic_password_file: a.restic_password_file
@@ -485,12 +485,12 @@ def _to_restic_opts a:CliArgs -> engine_restic.ResticOpts
 
 ## ── Pending Export Marker (`pending-export.json`) ───────────────────────────
 
-def clear_pending_takeout_export -> ()
+pub def clear_pending_takeout_export -> ()
   p = config.pending_export_file
   if p.exists
     _ = p.remove
 
-def write_pending_takeout_export products:Array[String] -> ()
+pub def write_pending_takeout_export products:Array[String] -> ()
   mut p_items: Array[String] = []
   for pr in products
     p_items.push (json.quote pr)
@@ -503,7 +503,7 @@ def write_pending_takeout_export products:Array[String] -> ()
   pretty = "${(json.parse body).to_string_pretty}\n"
   _ = config.write_private_json config.pending_export_file pretty
 
-def _same_products a:Array[String] b:Array[String] -> bool
+pub def _same_products a:Array[String] b:Array[String] -> bool
   if a.length != b.length
     return false
   mut i: i64 = 0
@@ -513,7 +513,7 @@ def _same_products a:Array[String] b:Array[String] -> bool
     i += 1
   true
 
-def pending_takeout_export_active products:Array[String] -> bool
+pub def pending_takeout_export_active products:Array[String] -> bool
   pf = config.pending_export_file
   if not pf.is_file
     return false
@@ -548,18 +548,18 @@ def pending_takeout_export_active products:Array[String] -> bool
 
 ## ── Guided Workflow & Automatic Retries ─────────────────────────────────────
 
-def _browser_opt raw:String -> Option[path.Path]
+pub def _browser_opt raw:String -> Option[path.Path]
   if raw.trim.is_empty
     return None
   Some (path.new raw)
 
-def _extract_urls items:Array[engine_gmail.LinkItem] -> Array[String]
+pub def _extract_urls items:Array[engine_gmail.LinkItem] -> Array[String]
   mut out: Array[String] = []
   for item in items
     out.push item.url
   out
 
-def _urls_equal a:Array[String] b:Array[String] -> bool
+pub def _urls_equal a:Array[String] b:Array[String] -> bool
   if a.length != b.length
     return false
   mut i: i64 = 0
@@ -569,7 +569,7 @@ def _urls_equal a:Array[String] b:Array[String] -> bool
     i += 1
   true
 
-def guided a:CliArgs -> Result[(), String]
+pub def guided a:CliArgs -> Result[(), String]
   engine_util.out_println "state: ${config.state_dir.str}"
   engine_util.out_println "takeout products: ${engine_util.takeout_products_text a.products}"
   engine_util.out_println "raw archives: ${a.raw}"
@@ -751,7 +751,7 @@ def guided a:CliArgs -> Result[(), String]
   ]
   Ok ()
 
-def guided_with_retries a:CliArgs -> Result[(), String]
+pub def guided_with_retries a:CliArgs -> Result[(), String]
   delays = engine_util.guided_retry_delays
   mut attempt: i64 = 0
   while attempt <= delays.length
@@ -781,7 +781,7 @@ def guided_with_retries a:CliArgs -> Result[(), String]
 
 ## ── Top-Level CLI Dispatch ──────────────────────────────────────────────────
 
-def run_cli raw_args:Array[String] -> i64
+pub def run_cli raw_args:Array[String] -> i64
   engine_util.init_sigusr1_wake
   _ = config.state_dir.mkdir_p
 

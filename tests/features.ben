@@ -9,26 +9,26 @@ import path
 import process
 import string
 
-struct RunOut
-  code: i64
-  stdout: String
-  stderr: String
+pub struct RunOut
+  pub code: i64
+  pub stdout: String
+  pub stderr: String
 
-struct ClickTarget
-  found: bool
-  x: i64
-  y: i64
+pub struct ClickTarget
+  pub found: bool
+  pub x: i64
+  pub y: i64
 
-struct RectBox
-  found: bool
-  t: String
-  text: String
-  x: f64
-  y: f64
-  w: f64
-  h: f64
+pub struct RectBox
+  pub found: bool
+  pub t: String
+  pub text: String
+  pub x: f64
+  pub y: f64
+  pub w: f64
+  pub h: f64
 
-def _find_binary -> path.Path
+pub def _find_binary -> path.Path
   ov = env.get_env_or "AUTOTAKEOUT_BIN" ""
   if not ov.is_empty
     p = path.new ov
@@ -46,7 +46,7 @@ def _find_binary -> path.Path
     return path.new w
   local_bin
 
-def _make_env tmp:path.Path extra:Array[(String, String)]=[] -> Array[(String, String)]
+pub def _make_env tmp:path.Path extra:Array[(String, String)]=[] -> Array[(String, String)]
   for sub in ["cfg", "data", "cache", "state", "run", "out"]
     _ = (tmp.join sub).mkdir_p
   mut pairs: Array[(String, String)] = [
@@ -66,7 +66,7 @@ def _make_env tmp:path.Path extra:Array[(String, String)]=[] -> Array[(String, S
     pairs.push e
   pairs
 
-def _run_bin bin:path.Path args:Array[String] env_pairs:Array[(String, String)] -> RunOut
+pub def _run_bin bin:path.Path args:Array[String] env_pairs:Array[(String, String)] -> RunOut
   mut cmd = process.Command.new bin.str
   cmd.args args
   cmd.envs env_pairs
@@ -84,7 +84,7 @@ def _run_bin bin:path.Path args:Array[String] env_pairs:Array[(String, String)] 
             stdout: out.stdout
             stderr: out.stderr
 
-def _run_cmd prog:String args:Array[String] -> RunOut
+pub def _run_cmd prog:String args:Array[String] -> RunOut
   mut cmd = process.Command.new prog
   cmd.args args
   cmd.stdout 1
@@ -101,7 +101,7 @@ def _run_cmd prog:String args:Array[String] -> RunOut
             stdout: out.stdout
             stderr: out.stderr
 
-def _assert_no_crash res:RunOut label:String -> ()
+pub def _assert_no_crash res:RunOut label:String -> ()
   combined = "${res.stdout}\n${res.stderr}"
   for bad in ["Segmentation fault", "SIGSEGV", "SIGABRT", "panic:"]
     if combined.contains bad
@@ -111,12 +111,12 @@ def _assert_no_crash res:RunOut label:String -> ()
     print "FAIL [$label]: non-zero exit code ${res.code}:\n$combined"
     process.exit 1
 
-def _assert_true cond:bool msg:String -> ()
+pub def _assert_true cond:bool msg:String -> ()
   if not cond
     print "FAIL: $msg"
     process.exit 1
 
-def _run_uiprobe bin:path.Path tmp:path.Path script_lines:Array[String] out_subdir:String -> (RunOut, path.Path)
+pub def _run_uiprobe bin:path.Path tmp:path.Path script_lines:Array[String] out_subdir:String -> (RunOut, path.Path)
   out_dir = tmp.join out_subdir
   _ = out_dir.mkdir_p
   script_path = tmp.join "${out_subdir}_probe.txt"
@@ -128,7 +128,7 @@ def _run_uiprobe bin:path.Path tmp:path.Path script_lines:Array[String] out_subd
   res = _run_bin bin [] env_pairs
   (res, out_dir)
 
-def _run_uiprobe_interactive bin:path.Path tmp:path.Path script_lines:Array[String] out_subdir:String -> (RunOut, path.Path)
+pub def _run_uiprobe_interactive bin:path.Path tmp:path.Path script_lines:Array[String] out_subdir:String -> (RunOut, path.Path)
   for sub in ["cfg", "data", "cache", "state", "run", "out"]
     _ = (tmp.join sub).mkdir_p
   out_dir = tmp.join out_subdir
@@ -151,24 +151,24 @@ def _run_uiprobe_interactive bin:path.Path tmp:path.Path script_lines:Array[Stri
   res = _run_bin bin [] env_pairs
   (res, out_dir)
 
-def _first_window_visibility dump:json.Json -> i64
+pub def _first_window_visibility dump:json.Json -> i64
   if let Some(wins) = dump.as_array
     if wins.length > 0
       return (_json_num (wins[0].get "visibility") -1.0) as i64
   -1
 
-def _load_json p:path.Path -> json.Json
+pub def _load_json p:path.Path -> json.Json
   raw = p.read ?? ""
   json.parse raw
 
-def _json_num v:json.Json def_val:f64 -> f64
+pub def _json_num v:json.Json def_val:f64 -> f64
   if let Some(f) = v.as_f64
     return f
   if let Some(i) = v.as_i64
     return i as f64
   def_val
 
-def _collect_visible_texts_node node:json.Json inout out:Array[String] -> ()
+pub def _collect_visible_texts_node node:json.Json inout out:Array[String] -> ()
   if not node.is_object
     return ()
   op = _json_num (node.get "op") 1.0
@@ -180,7 +180,7 @@ def _collect_visible_texts_node node:json.Json inout out:Array[String] -> ()
     for k in kids
       _collect_visible_texts_node k out
 
-def _visible_texts dump:json.Json -> Array[String]
+pub def _visible_texts dump:json.Json -> Array[String]
   mut out: Array[String] = []
   if let Some(wins) = dump.as_array
     for w in wins
@@ -189,13 +189,13 @@ def _visible_texts dump:json.Json -> Array[String]
         _collect_visible_texts_node root out
   out
 
-def _has_text dump:json.Json needle:String -> bool
+pub def _has_text dump:json.Json needle:String -> bool
   for t in _visible_texts dump
     if t.contains needle
       return true
   false
 
-def _find_sidebar_xy_node node:json.Json label:String -> ClickTarget
+pub def _find_sidebar_xy_node node:json.Json label:String -> ClickTarget
   if not node.is_object
     return ClickTarget { found: false, x: 0, y: 0 }
   op = _json_num (node.get "op") 1.0
@@ -220,7 +220,7 @@ def _find_sidebar_xy_node node:json.Json label:String -> ClickTarget
         return hit
   ClickTarget { found: false, x: 0, y: 0 }
 
-def _sidebar_xy dump:json.Json label:String -> ClickTarget
+pub def _sidebar_xy dump:json.Json label:String -> ClickTarget
   if let Some(wins) = dump.as_array
     for w in wins
       hit = _find_sidebar_xy_node (w.get "root") label
@@ -228,7 +228,7 @@ def _sidebar_xy dump:json.Json label:String -> ClickTarget
         return hit
   ClickTarget { found: false, x: 0, y: 0 }
 
-def _find_clickable clickables:json.Json label_want:String path_want:String -> ClickTarget
+pub def _find_clickable clickables:json.Json label_want:String path_want:String -> ClickTarget
   if let Some(arr) = clickables.as_array
     for item in arr
       lbl = (item.get "label").str_or ""
@@ -242,7 +242,7 @@ def _find_clickable clickables:json.Json label_want:String path_want:String -> C
       return ClickTarget { found: true, x, y }
   ClickTarget { found: false, x: 0, y: 0 }
 
-def _find_rightmost_chrome_btn clickables:json.Json -> ClickTarget
+pub def _find_rightmost_chrome_btn clickables:json.Json -> ClickTarget
   mut best = ClickTarget { found: false, x: -1, y: 0 }
   if let Some(arr) = clickables.as_array
     for item in arr
@@ -254,7 +254,7 @@ def _find_rightmost_chrome_btn clickables:json.Json -> ClickTarget
           best = ClickTarget { found: true, x, y }
   best
 
-def _find_flickable_in_subtree node:json.Json -> Option[f64]
+pub def _find_flickable_in_subtree node:json.Json -> Option[f64]
   if not node.is_object
     return None
   cy_v = node.get "contentY"
@@ -269,7 +269,7 @@ def _find_flickable_in_subtree node:json.Json -> Option[f64]
         return Some v
   None
 
-def _find_config_flickable_node node:json.Json -> Option[f64]
+pub def _find_config_flickable_node node:json.Json -> Option[f64]
   if not node.is_object
     return None
   if (node.get "t").str_or "" == "ConfigView"
@@ -281,17 +281,17 @@ def _find_config_flickable_node node:json.Json -> Option[f64]
         return Some v
   None
 
-def _find_config_content_y dump:json.Json -> Option[f64]
+pub def _find_config_content_y dump:json.Json -> Option[f64]
   if let Some(wins) = dump.as_array
     for w in wins
       if let Some(v) = _find_config_flickable_node (w.get "root")
         return Some v
   None
 
-def _abs_f64 v:f64 -> f64
+pub def _abs_f64 v:f64 -> f64
   if v < 0.0 then 0.0 - v else v
 
-def _node_box node:json.Json -> RectBox
+pub def _node_box node:json.Json -> RectBox
   RectBox
     found: true
     t: (node.get "t").str_or ""
@@ -301,7 +301,7 @@ def _node_box node:json.Json -> RectBox
     w: _json_num (node.get "w") 0.0
     h: _json_num (node.get "h") 0.0
 
-def _find_first_by_id_node node:json.Json want_id:String -> Option[json.Json]
+pub def _find_first_by_id_node node:json.Json want_id:String -> Option[json.Json]
   if not node.is_object
     return None
   if (node.get "id").str_or "" == want_id
@@ -312,14 +312,14 @@ def _find_first_by_id_node node:json.Json want_id:String -> Option[json.Json]
         return Some hit
   None
 
-def _find_first_by_id dump:json.Json want_id:String -> Option[json.Json]
+pub def _find_first_by_id dump:json.Json want_id:String -> Option[json.Json]
   if let Some(wins) = dump.as_array
     for w in wins
       if let Some(hit) = _find_first_by_id_node (w.get "root") want_id
         return Some hit
   None
 
-def _find_first_by_type_node node:json.Json want_t:String -> Option[json.Json]
+pub def _find_first_by_type_node node:json.Json want_t:String -> Option[json.Json]
   if not node.is_object
     return None
   op = _json_num (node.get "op") 1.0
@@ -333,14 +333,14 @@ def _find_first_by_type_node node:json.Json want_t:String -> Option[json.Json]
         return Some hit
   None
 
-def _find_first_by_type dump:json.Json want_t:String -> Option[json.Json]
+pub def _find_first_by_type dump:json.Json want_t:String -> Option[json.Json]
   if let Some(wins) = dump.as_array
     for w in wins
       if let Some(hit) = _find_first_by_type_node (w.get "root") want_t
         return Some hit
   None
 
-def _collect_by_type node:json.Json want_t:String inout out:Array[RectBox] -> ()
+pub def _collect_by_type node:json.Json want_t:String inout out:Array[RectBox] -> ()
   if not node.is_object
     return ()
   op = _json_num (node.get "op") 1.0
@@ -352,7 +352,7 @@ def _collect_by_type node:json.Json want_t:String inout out:Array[RectBox] -> ()
     for k in kids
       _collect_by_type k want_t out
 
-def _find_exact_text_box node:json.Json want:String -> RectBox
+pub def _find_exact_text_box node:json.Json want:String -> RectBox
   if not node.is_object
     return RectBox { found: false, t: "", text: "", x: 0.0, y: 0.0, w: 0.0, h: 0.0 }
   op = _json_num (node.get "op") 1.0
@@ -368,7 +368,7 @@ def _find_exact_text_box node:json.Json want:String -> RectBox
         return hit
   RectBox { found: false, t: "", text: "", x: 0.0, y: 0.0, w: 0.0, h: 0.0 }
 
-def _find_text_box node:json.Json needle:String -> RectBox
+pub def _find_text_box node:json.Json needle:String -> RectBox
   if not node.is_object
     return RectBox { found: false, t: "", text: "", x: 0.0, y: 0.0, w: 0.0, h: 0.0 }
   op = _json_num (node.get "op") 1.0
@@ -384,7 +384,7 @@ def _find_text_box node:json.Json needle:String -> RectBox
         return hit
   RectBox { found: false, t: "", text: "", x: 0.0, y: 0.0, w: 0.0, h: 0.0 }
 
-def _find_button_box node:json.Json label:String -> RectBox
+pub def _find_button_box node:json.Json label:String -> RectBox
   if not node.is_object
     return RectBox { found: false, t: "", text: "", x: 0.0, y: 0.0, w: 0.0, h: 0.0 }
   op = _json_num (node.get "op") 1.0
@@ -402,7 +402,7 @@ def _find_button_box node:json.Json label:String -> RectBox
         return hit
   RectBox { found: false, t: "", text: "", x: 0.0, y: 0.0, w: 0.0, h: 0.0 }
 
-def _collect_checked_bounds node:json.Json inout out:Array[RectBox] -> ()
+pub def _collect_checked_bounds node:json.Json inout out:Array[RectBox] -> ()
   if not node.is_object
     return ()
   op = _json_num (node.get "op") 1.0
@@ -417,10 +417,10 @@ def _collect_checked_bounds node:json.Json inout out:Array[RectBox] -> ()
     for k in kids
       _collect_checked_bounds k out
 
-def _boxes_overlap a:RectBox b:RectBox -> bool
+pub def _boxes_overlap a:RectBox b:RectBox -> bool
   (a.x < (b.x + b.w)) and ((a.x + a.w) > b.x) and (a.y < (b.y + b.h)) and ((a.y + a.h) > b.y)
 
-def _verify_settings_layout dump:json.Json -> ()
+pub def _verify_settings_layout dump:json.Json -> ()
   sh_opt = _find_first_by_type dump "SettingsSheet"
   _assert_true sh_opt.is_some "SettingsSheet node not found in settings dump"
   sh_node = sh_opt.unwrap
@@ -469,7 +469,7 @@ def _verify_settings_layout dump:json.Json -> ()
     _assert_true (it.y >= (sh.y - 0.5)) "Item ${it.t} '${it.text}' overflows top (${it.y} < ${sh.y})"
     _assert_true ((it.y + it.h) <= (sh.y + sh.h + 0.5)) "Item ${it.t} '${it.text}' overflows bottom (${it.y + it.h} > ${sh.y + sh.h})"
 
-def _verify_main_views_layout d_ov:json.Json d_log:json.Json d_rem:json.Json d_cfg:json.Json -> ()
+pub def _verify_main_views_layout d_ov:json.Json d_log:json.Json d_rem:json.Json d_cfg:json.Json -> ()
   ## Overview header: Start Takeout Run must be right-aligned (x + w near window right margin 1120 - 24 = 1096)
   ov_opt = _find_first_by_type d_ov "OverviewView"
   _assert_true ov_opt.is_some "OverviewView not found"

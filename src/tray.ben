@@ -12,7 +12,7 @@ import sni
 import string
 import wayland
 
-enum TrayStatusKind
+pub enum TrayStatusKind
   Idle
   WaitingEmail
   Active
@@ -20,39 +20,39 @@ enum TrayStatusKind
   ReminderDue
   Error
 
-def kind_idle -> TrayStatusKind = TrayStatusKind.Idle
-def kind_waiting_email -> TrayStatusKind = TrayStatusKind.WaitingEmail
-def kind_active -> TrayStatusKind = TrayStatusKind.Active
-def kind_attention -> TrayStatusKind = TrayStatusKind.Attention
-def kind_reminder_due -> TrayStatusKind = TrayStatusKind.ReminderDue
-def kind_error -> TrayStatusKind = TrayStatusKind.Error
+pub def kind_idle -> TrayStatusKind = TrayStatusKind.Idle
+pub def kind_waiting_email -> TrayStatusKind = TrayStatusKind.WaitingEmail
+pub def kind_active -> TrayStatusKind = TrayStatusKind.Active
+pub def kind_attention -> TrayStatusKind = TrayStatusKind.Attention
+pub def kind_reminder_due -> TrayStatusKind = TrayStatusKind.ReminderDue
+pub def kind_error -> TrayStatusKind = TrayStatusKind.Error
 
-struct TrayState
-  kind: TrayStatusKind
-  status_line: String
-  tooltip: String
-  running: bool
-  resumable: bool
-  waiting_email: bool
-  reminder_due: bool
-  reminder_summary: String
-  window_visible: bool
+pub struct TrayState
+  pub kind: TrayStatusKind
+  pub status_line: String
+  pub tooltip: String
+  pub running: bool
+  pub resumable: bool
+  pub waiting_email: bool
+  pub reminder_due: bool
+  pub reminder_summary: String
+  pub window_visible: bool
 
-struct TrayIcon
-  width: i64
-  height: i64
-  data: Array[u8]
+pub struct TrayIcon
+  pub width: i64
+  pub height: i64
+  pub data: Array[u8]
 
-struct TrayService
-  handle: sni.SniHandle
-  bus_name: String
-  active: bool
-  cached_dark: bool
-  cached_kind: TrayStatusKind
-  cached_pixmaps: Array[sni.SniPixmap]
-  has_cached_pixmaps: bool
+pub struct TrayService
+  pub handle: sni.SniHandle
+  pub bus_name: String
+  pub active: bool
+  pub cached_dark: bool
+  pub cached_kind: TrayStatusKind
+  pub cached_pixmaps: Array[sni.SniPixmap]
+  pub has_cached_pixmaps: bool
 
-def default_tray_state -> TrayState
+pub def default_tray_state -> TrayState
   TrayState
     kind: TrayStatusKind.Idle
     status_line: "Autotakeout · Idle"
@@ -64,7 +64,7 @@ def default_tray_state -> TrayState
     reminder_summary: ""
     window_visible: true
 
-def inactive_service -> TrayService
+pub def inactive_service -> TrayService
   TrayService
     handle: sni.inactive_handle
     bus_name: ""
@@ -74,7 +74,7 @@ def inactive_service -> TrayService
     cached_pixmaps: []
     has_cached_pixmaps: false
 
-def dark_bar -> bool
+pub def dark_bar -> bool
   p = config.hearth_settings_file
   if not p.is_file
     return true
@@ -96,14 +96,14 @@ def dark_bar -> bool
       not (hr >= 7 and hr < 19)
     _ -> true
 
-def _clamp01 v:f64 -> f64
+pub def _clamp01 v:f64 -> f64
   if v < 0.0
     return 0.0
   if v > 1.0
     return 1.0
   v
 
-def _clamp255 v:f64 -> u8
+pub def _clamp255 v:f64 -> u8
   mut iv = (trunc_i32 (v + 0.5)) as i64
   if iv < 0
     iv = 0
@@ -111,7 +111,7 @@ def _clamp255 v:f64 -> u8
     iv = 255
   trunc_u8 iv
 
-def sd_segment px:f64 py:f64 ax:f64 ay:f64 bx:f64 by:f64 -> f64
+pub def sd_segment px:f64 py:f64 ax:f64 ay:f64 bx:f64 by:f64 -> f64
   pax = px - ax
   pay = py - ay
   bax = bx - ax
@@ -124,7 +124,7 @@ def sd_segment px:f64 py:f64 ax:f64 ay:f64 bx:f64 by:f64 -> f64
   dy = pay - (bay * h)
   math.sqrt ((dx * dx) + (dy * dy))
 
-def sd_rounded_box px:f64 py:f64 cx:f64 cy:f64 hx:f64 hy:f64 r:f64 -> f64
+pub def sd_rounded_box px:f64 py:f64 cx:f64 cy:f64 hx:f64 hy:f64 r:f64 -> f64
   qx = (math.abs (px - cx)) - (hx - r)
   qy = (math.abs (py - cy)) - (hy - r)
   mut mx: f64 = 0.0
@@ -142,7 +142,7 @@ def sd_rounded_box px:f64 py:f64 cx:f64 cy:f64 hx:f64 hy:f64 r:f64 -> f64
     inside = qmax
   (out + inside) - r
 
-def blend_over inout dst:Array[u8] off:i64 src_rgb:Array[i64] src_a:f64 -> ()
+pub def blend_over inout dst:Array[u8] off:i64 src_rgb:Array[i64] src_a:f64 -> ()
   sa = _clamp01 src_a
   if sa <= 0.001
     return ()
@@ -159,7 +159,7 @@ def blend_over inout dst:Array[u8] off:i64 src_rgb:Array[i64] src_a:f64 -> ()
     i += 1
   dst[off] = _clamp255 (out_a * 255.0)
 
-def render_icon_size size:i64 fg:Array[i64] badge:Option[Array[i64]] -> TrayIcon
+pub def render_icon_size size:i64 fg:Array[i64] badge:Option[Array[i64]] -> TrayIcon
   total = size * size * 4
   mut data: Array[u8] = []
   mut k: i64 = 0
@@ -219,7 +219,7 @@ def render_icon_size size:i64 fg:Array[i64] badge:Option[Array[i64]] -> TrayIcon
 ## Procedurally rasterize a crisp, anti-aliased archive-download tray glyph
 ## (ARGB32 big-endian, as required by StatusNotifierItem `IconPixmap`) at
 ## both 24x24 and 48x48, with an optional top-right status badge dot.
-def render_pixmaps kind:TrayStatusKind dark:bool -> Array[TrayIcon]
+pub def render_pixmaps kind:TrayStatusKind dark:bool -> Array[TrayIcon]
   mut fg = [28, 30, 34]
   if dark
     fg = [242, 244, 248]
@@ -235,7 +235,7 @@ def render_pixmaps kind:TrayStatusKind dark:bool -> Array[TrayIcon]
     render_icon_size 48 fg badge
   ]
 
-def to_sni_pixmaps icons:Array[TrayIcon] -> Array[sni.SniPixmap]
+pub def to_sni_pixmaps icons:Array[TrayIcon] -> Array[sni.SniPixmap]
   mut out: Array[sni.SniPixmap] = []
   for ic in icons
     out.push sni.SniPixmap
@@ -244,25 +244,25 @@ def to_sni_pixmaps icons:Array[TrayIcon] -> Array[sni.SniPixmap]
       data: ic.data
   out
 
-def status_string kind:TrayStatusKind -> String
+pub def status_string kind:TrayStatusKind -> String
   match kind
     TrayStatusKind.Attention -> "NeedsAttention"
     TrayStatusKind.ReminderDue -> "NeedsAttention"
     TrayStatusKind.Error -> "NeedsAttention"
     _ -> "Active"
 
-def _sanitize_menu_label raw:String -> String
+pub def _sanitize_menu_label raw:String -> String
   s1 = raw.replace "\t" " "
   s2 = s1.replace "\r" " "
   s2.replace "\n" " "
 
-def _menu_item action:String label:String enabled:bool icon:String -> String
+pub def _menu_item action:String label:String enabled:bool icon:String -> String
   en = if enabled then "1" else "0"
   lbl = _sanitize_menu_label label
   "I\t$action\t$lbl\t$en\t0\t0\t$icon\t\t"
 
 ## Builds the DBusMenu specification matching `main:src/tray.rs` 1:1.
-def build_menu_spec st:TrayState -> String
+pub def build_menu_spec st:TrayState -> String
   mut lines: Array[String] = []
   lines.push (_menu_item "" st.status_line false "")
   lines.push "S"
@@ -290,7 +290,7 @@ def build_menu_spec st:TrayState -> String
   lines.push (_menu_item "tray:quit" "Quit Autotakeout" true "application-exit")
   lines.string.join "\n"
 
-def _build_sni_config_with_pixmaps st:TrayState pixmaps:Array[sni.SniPixmap] -> sni.SniConfig
+pub def _build_sni_config_with_pixmaps st:TrayState pixmaps:Array[sni.SniPixmap] -> sni.SniConfig
   tt_body = if st.tooltip.is_empty then st.status_line else st.tooltip
   sni.SniConfig
     id: "autotakeout"
@@ -307,11 +307,11 @@ def _build_sni_config_with_pixmaps st:TrayState pixmaps:Array[sni.SniPixmap] -> 
     menu_spec: build_menu_spec st
     item_is_menu: false
 
-def build_sni_config st:TrayState dark:bool -> sni.SniConfig
+pub def build_sni_config st:TrayState dark:bool -> sni.SniConfig
   pixmaps = to_sni_pixmaps (render_pixmaps st.kind dark)
   _build_sni_config_with_pixmaps st pixmaps
 
-def _tray_env_disabled -> bool
+pub def _tray_env_disabled -> bool
   if not (env.has_env "DBUS_SESSION_BUS_ADDRESS")
     return true
   if (env.get_env_or "DBUS_SESSION_BUS_ADDRESS" "") == "disabled:"
@@ -330,7 +330,7 @@ def _tray_env_disabled -> bool
     return true
   false
 
-def start_service initial:TrayState -> TrayService
+pub def start_service initial:TrayState -> TrayService
   if _tray_env_disabled
     return inactive_service
 
@@ -355,12 +355,12 @@ def start_service initial:TrayState -> TrayService
     has_cached_pixmaps: true
 
 impl TrayService
-  def fd self -> i64
+  pub def fd self -> i64
     if not self.active
       return -1
     self.handle.fd
 
-  def update inout self st:TrayState -> ()
+  pub def update inout self st:TrayState -> ()
     if not self.active
       return ()
     dk = dark_bar
@@ -373,7 +373,7 @@ impl TrayService
     self.handle.update cfg
 
   ## Non-blockingly drains SNI & DBusMenu requests and translates triggered events into action IDs.
-  def poll_events inout self -> Array[String]
+  pub def poll_events inout self -> Array[String]
     mut out: Array[String] = []
     if not self.active
       return out
@@ -389,7 +389,7 @@ impl TrayService
         out.push ev
     out
 
-  def stop inout self -> ()
+  pub def stop inout self -> ()
     if not self.active
       return ()
     wayland.set_sni_poll_fd -1

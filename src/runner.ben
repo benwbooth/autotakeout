@@ -10,116 +10,116 @@ import path
 import process
 import string
 
-def max_log_lines -> i64 = 2000
+pub def max_log_lines -> i64 = 2000
 
-struct PromptRequest
-  id: i64
-  kind: String
-  title: String
-  message: String
-  secret: bool
-  default_val: String
+pub struct PromptRequest
+  pub id: i64
+  pub kind: String
+  pub title: String
+  pub message: String
+  pub secret: bool
+  pub default_val: String
 
-struct RunState
-  active: bool
-  kind: String
-  label: String
-  phase: String
-  phase_detail: String
-  started_at: i64
-  ended_at: i64
-  waiting_email: bool
-  poll_seconds: i64
-  next_check_unix: i64
-  email_subject: String
-  link_count: i64
-  download_filename: String
-  download_index: i64
-  download_total: i64
-  download_received: i64
-  download_total_bytes: i64
-  extract_filename: String
-  extract_index: i64
-  extract_done: i64
-  extract_total: i64
-  extract_percent: f64
-  attention_message: String
-  exit_status: String
-  error_message: String
-  mount_active: bool
-  mount_snapshot: String
-  resumable: bool
+pub struct RunState
+  pub active: bool
+  pub kind: String
+  pub label: String
+  pub phase: String
+  pub phase_detail: String
+  pub started_at: i64
+  pub ended_at: i64
+  pub waiting_email: bool
+  pub poll_seconds: i64
+  pub next_check_unix: i64
+  pub email_subject: String
+  pub link_count: i64
+  pub download_filename: String
+  pub download_index: i64
+  pub download_total: i64
+  pub download_received: i64
+  pub download_total_bytes: i64
+  pub extract_filename: String
+  pub extract_index: i64
+  pub extract_done: i64
+  pub extract_total: i64
+  pub extract_percent: f64
+  pub attention_message: String
+  pub exit_status: String
+  pub error_message: String
+  pub mount_active: bool
+  pub mount_snapshot: String
+  pub resumable: bool
 
-struct TakeoutRunOptions
-  new_export: bool
-  force_login: bool
-  force_clean_raw: bool
-  skip_extract: bool
-  skip_restic: bool
+pub struct TakeoutRunOptions
+  pub new_export: bool
+  pub force_login: bool
+  pub force_clean_raw: bool
+  pub skip_extract: bool
+  pub skip_restic: bool
 
-struct CairnFollowup
-  active: bool
-  stage: String
-  repo_id: String
-  plan_id: String
-  merged_path: String
-  verify: bool
-  check_subset: String
-  full_check: bool
+pub struct CairnFollowup
+  pub active: bool
+  pub stage: String
+  pub repo_id: String
+  pub plan_id: String
+  pub merged_path: String
+  pub verify: bool
+  pub check_subset: String
+  pub full_check: bool
 
-struct RunnerEvent
-  kind: String
-  title: String
-  detail: String
-  run_kind: String
-  started_at: i64
-  status: String
-  counts_as_backup: bool
-  link_count: i64
+pub struct RunnerEvent
+  pub kind: String
+  pub title: String
+  pub detail: String
+  pub run_kind: String
+  pub started_at: i64
+  pub status: String
+  pub counts_as_backup: bool
+  pub link_count: i64
 
-struct ActiveChild
-  active: bool
-  pid: i64
-  stdin_fd: i64
-  stdout_fd: i64
-  stderr_fd: i64
-  stdout_buf: String
-  stderr_buf: String
-  last_stdout: String
-  last_stderr: String
-  cancel_requested: bool
-  sigint_sent_at: i64
-  kind: String
-  label: String
-  started_at: i64
-  counts_as_backup: bool
-  is_uv_main: bool
-  followup: CairnFollowup
+pub struct ActiveChild
+  pub active: bool
+  pub pid: i64
+  pub stdin_fd: i64
+  pub stdout_fd: i64
+  pub stderr_fd: i64
+  pub stdout_buf: String
+  pub stderr_buf: String
+  pub last_stdout: String
+  pub last_stderr: String
+  pub cancel_requested: bool
+  pub sigint_sent_at: i64
+  pub kind: String
+  pub label: String
+  pub started_at: i64
+  pub counts_as_backup: bool
+  pub is_uv_main: bool
+  pub followup: CairnFollowup
 
-struct MountChild
-  active: bool
-  pid: i64
-  stdout_fd: i64
-  stderr_fd: i64
-  stdout_buf: String
-  stderr_buf: String
-  sigint_sent_at: i64
-  snapshot: String
+pub struct MountChild
+  pub active: bool
+  pub pid: i64
+  pub stdout_fd: i64
+  pub stderr_fd: i64
+  pub stdout_buf: String
+  pub stderr_buf: String
+  pub sigint_sent_at: i64
+  pub snapshot: String
 
-struct Runner
-  state: RunState
-  log_lines: Array[String]
-  log_text: String
-  prompt: Option[PromptRequest]
-  prompt_seq: i64
-  shutting_down: bool
-  interrupted: bool
-  child: ActiveChild
-  mount_child: MountChild
-  events: Array[RunnerEvent]
-  dirty: bool
+pub struct Runner
+  pub state: RunState
+  pub log_lines: Array[String]
+  pub log_text: String
+  pub prompt: Option[PromptRequest]
+  pub prompt_seq: i64
+  pub shutting_down: bool
+  pub interrupted: bool
+  pub child: ActiveChild
+  pub mount_child: MountChild
+  pub events: Array[RunnerEvent]
+  pub dirty: bool
 
-def default_prompt_request -> PromptRequest
+pub def default_prompt_request -> PromptRequest
   PromptRequest
     id: 0
     kind: ""
@@ -128,7 +128,7 @@ def default_prompt_request -> PromptRequest
     secret: false
     default_val: ""
 
-def default_takeout_run_options -> TakeoutRunOptions
+pub def default_takeout_run_options -> TakeoutRunOptions
   TakeoutRunOptions
     new_export: false
     force_login: false
@@ -136,7 +136,7 @@ def default_takeout_run_options -> TakeoutRunOptions
     skip_extract: false
     skip_restic: false
 
-def _no_followup -> CairnFollowup
+pub def _no_followup -> CairnFollowup
   CairnFollowup
     active: false
     stage: ""
@@ -147,7 +147,7 @@ def _no_followup -> CairnFollowup
     check_subset: "1%"
     full_check: false
 
-def _empty_child -> ActiveChild
+pub def _empty_child -> ActiveChild
   ActiveChild
     active: false
     pid: 0
@@ -167,7 +167,7 @@ def _empty_child -> ActiveChild
     is_uv_main: false
     followup: _no_followup
 
-def _empty_mount -> MountChild
+pub def _empty_mount -> MountChild
   MountChild
     active: false
     pid: 0
@@ -178,16 +178,16 @@ def _empty_mount -> MountChild
     sigint_sent_at: 0
     snapshot: ""
 
-def active_run_path -> path.Path
+pub def active_run_path -> path.Path
   config.state_dir.join "active-run.json"
 
-def paused_run_path -> path.Path
+pub def paused_run_path -> path.Path
   config.state_dir.join "paused-run.json"
 
-def announced_email_path -> path.Path
+pub def announced_email_path -> path.Path
   config.state_dir.join "announced-email-id"
 
-def default_run_state -> RunState
+pub def default_run_state -> RunState
   RunState
     active: false
     kind: ""
@@ -218,7 +218,7 @@ def default_run_state -> RunState
     mount_snapshot: ""
     resumable: paused_run_path.is_file
 
-def new_runner -> Runner
+pub def new_runner -> Runner
   Runner
     state: default_run_state
     log_lines: []
@@ -232,7 +232,7 @@ def new_runner -> Runner
     events: []
     dirty: false
 
-def _parse_run_options doc:json.Json -> TakeoutRunOptions
+pub def _parse_run_options doc:json.Json -> TakeoutRunOptions
   TakeoutRunOptions
     new_export: (doc.get "new_export").as_bool ?? false
     force_login: (doc.get "force_login").as_bool ?? false
@@ -240,7 +240,7 @@ def _parse_run_options doc:json.Json -> TakeoutRunOptions
     skip_extract: (doc.get "skip_extract").as_bool ?? false
     skip_restic: (doc.get "skip_restic").as_bool ?? false
 
-def _run_options_to_json opts:TakeoutRunOptions -> String
+pub def _run_options_to_json opts:TakeoutRunOptions -> String
   json.obj [
     json.kv_bool "new_export" opts.new_export,
     json.kv_bool "force_login" opts.force_login,
@@ -249,7 +249,7 @@ def _run_options_to_json opts:TakeoutRunOptions -> String
     json.kv_bool "skip_restic" opts.skip_restic
   ]
 
-def interrupted_takeout -> Option[TakeoutRunOptions]
+pub def interrupted_takeout -> Option[TakeoutRunOptions]
   arp = active_run_path
   if arp.is_file
     raw = arp.read ?? ""
@@ -273,7 +273,7 @@ def interrupted_takeout -> Option[TakeoutRunOptions]
         return Some default_takeout_run_options
   None
 
-def paused_takeout -> Option[TakeoutRunOptions]
+pub def paused_takeout -> Option[TakeoutRunOptions]
   prp = paused_run_path
   if not prp.is_file
     return None
@@ -284,7 +284,7 @@ def paused_takeout -> Option[TakeoutRunOptions]
     return Some (_parse_run_options opts_j)
   None
 
-def first_sighting_of_email message_id:String -> bool
+pub def first_sighting_of_email message_id:String -> bool
   if message_id.is_empty
     return true
   ap = announced_email_path
@@ -296,7 +296,7 @@ def first_sighting_of_email message_id:String -> bool
   _ = ap.write message_id
   true
 
-def _alloc_cstr s:String -> i64
+pub def _alloc_cstr s:String -> i64
   mut ptr: i64 = 0
   unsafe
     ptr = ffi.alloc (s.length + 1)
@@ -310,7 +310,7 @@ def _alloc_cstr s:String -> i64
 
 ## Spawns `prog` with `args` in `workdir`, setting `AUTOTAKEOUT_GUI=1`,
 ## returning `[pid, stdin_write_fd, stdout_read_fd, stderr_read_fd]` (or `[-1, -1, -1, -1]` on failure).
-def _spawn_piped prog:String args:Array[String] workdir:String with_stdin:bool -> Array[i64]
+pub def _spawn_piped prog:String args:Array[String] workdir:String with_stdin:bool -> Array[i64]
   fail_res = [-1, -1, -1, -1]
   if prog.is_empty
     return fail_res
@@ -414,7 +414,7 @@ def _spawn_piped prog:String args:Array[String] workdir:String with_stdin:bool -
 
 ## Non-blocking `waitpid(pid, &status, WNOHANG=1)`.
 ## Returns `[done(0|1), exit_code, term_signal]`.
-def _try_waitpid pid:i64 -> Array[i64]
+pub def _try_waitpid pid:i64 -> Array[i64]
   if pid <= 0
     return [1, 0, 0]
   mut done: i64 = 0
@@ -442,12 +442,12 @@ def _try_waitpid pid:i64 -> Array[i64]
         ffi.free st_box
   [done, code, sig]
 
-def _killed_by_signal code:i64 sig:i64 -> bool
+pub def _killed_by_signal code:i64 sig:i64 -> bool
   if sig > 0
     return true
   code == 129 or code == 130 or code == 137 or code == 143
 
-def _build_native_prog_and_args extra_args:Array[String] -> (String, Array[String], String)
+pub def _build_native_prog_and_args extra_args:Array[String] -> (String, Array[String], String)
   work_dir = config.find_script_dir
   mut prog = config.current_exe_path
   if prog.is_empty
@@ -459,7 +459,7 @@ def _build_native_prog_and_args extra_args:Array[String] -> (String, Array[Strin
     args.push a
   (prog, args, work_dir.str)
 
-def run_state_json st:RunState -> String
+pub def run_state_json st:RunState -> String
   json.obj [
     json.kv_bool "active" st.active,
     json.kv "kind" st.kind,
@@ -491,7 +491,7 @@ def run_state_json st:RunState -> String
     json.kv_bool "resumable" st.resumable
   ]
 
-def prompt_json p:Option[PromptRequest] -> String
+pub def prompt_json p:Option[PromptRequest] -> String
   match p
     Some(req) ->
       json.obj [
@@ -505,12 +505,12 @@ def prompt_json p:Option[PromptRequest] -> String
     None -> "{}"
 
 impl Runner
-  def clear_log inout self -> ()
+  pub def clear_log inout self -> ()
     self.log_lines = []
     self.log_text = ""
     self.dirty = true
 
-  def append_log inout self line:String -> ()
+  pub def append_log inout self line:String -> ()
     self.log_lines.push line
     if self.log_lines.length > max_log_lines
       old_lines = self.log_lines
@@ -525,12 +525,12 @@ impl Runner
     self.log_text = self.log_lines.string.join "\n"
     self.dirty = true
 
-  def drain_events inout self -> Array[RunnerEvent]
+  pub def drain_events inout self -> Array[RunnerEvent]
     out = self.events
     self.events = []
     out
 
-  def handle_gui_event inout self raw:String -> ()
+  pub def handle_gui_event inout self raw:String -> ()
     v = json.parse raw
     if not v.is_object
       return ()
@@ -643,7 +643,7 @@ impl Runner
       _ ->
         _ = 0
 
-  def parse_plain_line inout self line:String -> ()
+  pub def parse_plain_line inout self line:String -> ()
     trimmed = line.trim
     if (trimmed.starts_with "extracting ") or (trimmed.starts_with "extracted ")
       if self.state.phase == "downloading" or self.state.phase == "starting"
@@ -654,7 +654,7 @@ impl Runner
       self.state.phase_detail = trimmed
       self.dirty = true
 
-  def _begin_run_state inout self kind:String label:String phase:String detail:String started_at:i64 -> ()
+  pub def _begin_run_state inout self kind:String label:String phase:String detail:String started_at:i64 -> ()
     ma = self.state.mount_active
     ms = self.state.mount_snapshot
     mut st = default_run_state
@@ -671,7 +671,7 @@ impl Runner
     self.prompt = None
     self.dirty = true
 
-  def _spawn_uv_main inout self kind:String label:String extra_args:Array[String] counts_as_backup:bool followup:CairnFollowup -> Result[(), String]
+  pub def _spawn_uv_main inout self kind:String label:String extra_args:Array[String] counts_as_backup:bool followup:CairnFollowup -> Result[(), String]
     if self.child.active
       return Err "Another Autotakeout operation is already running."
     cmd = _build_native_prog_and_args extra_args
@@ -701,7 +701,7 @@ impl Runner
     self.append_log "── $label ──"
     Ok ()
 
-  def _spawn_cairn_child inout self kind:String label:String phase:String detail:String args:Array[String] started_at:i64 counts_as_backup:bool followup:CairnFollowup reset_state:bool -> Result[(), String]
+  pub def _spawn_cairn_child inout self kind:String label:String phase:String detail:String args:Array[String] started_at:i64 counts_as_backup:bool followup:CairnFollowup reset_state:bool -> Result[(), String]
     cli_opt = cairn.find_cairn_cli
     if cli_opt.is_none
       return Err "Cairn CLI was not found. Install or build ~/src/cairn first."
@@ -735,7 +735,7 @@ impl Runner
       self.dirty = true
     Ok ()
 
-  def _start_cairn_followup_step inout self kind:String label:String started_at:i64 counts_as_backup:bool f_in:CairnFollowup -> Result[(), String]
+  pub def _start_cairn_followup_step inout self kind:String label:String started_at:i64 counts_as_backup:bool f_in:CairnFollowup -> Result[(), String]
     mut f = f_in
     if f.stage == "backup"
       if f.plan_id.trim.is_empty
@@ -760,7 +760,7 @@ impl Runner
       return self._spawn_cairn_child kind label "verifying" "Verifying Cairn repo '${f.repo_id}'…" ["check", f.repo_id, "--read-data-subset", subset] started_at counts_as_backup done_f false
     Ok ()
 
-  def start_takeout inout self cfg:config.TakeoutConfig settings:config.GuiSettings opts_in:TakeoutRunOptions -> Result[(), String]
+  pub def start_takeout inout self cfg:config.TakeoutConfig settings:config.GuiSettings opts_in:TakeoutRunOptions -> Result[(), String]
     mut opts = opts_in
     if not opts.new_export
       if let Some(p) = paused_takeout
@@ -845,7 +845,7 @@ impl Runner
     self.dirty = true
     Ok ()
 
-  def start_backup inout self cfg:config.TakeoutConfig settings:config.GuiSettings -> Result[(), String]
+  pub def start_backup inout self cfg:config.TakeoutConfig settings:config.GuiSettings -> Result[(), String]
     if self.child.active
       return Err "Another Autotakeout operation is already running."
     cairn_info = cairn.inspect cfg settings
@@ -881,7 +881,7 @@ impl Runner
       args.push "--no-verify-restic"
     self._spawn_uv_main "backup" "Restic Backup" args true _no_followup
 
-  def start_verify inout self cfg:config.TakeoutConfig settings:config.GuiSettings full:bool -> Result[(), String]
+  pub def start_verify inout self cfg:config.TakeoutConfig settings:config.GuiSettings full:bool -> Result[(), String]
     if self.child.active
       return Err "Another Autotakeout operation is already running."
     cairn_info = cairn.inspect cfg settings
@@ -904,17 +904,17 @@ impl Runner
       args.push settings.restic_check_subset.trim
     self._spawn_uv_main "verify" "Verify Restic Backup" args false _no_followup
 
-  def start_login inout self cfg:config.TakeoutConfig -> Result[(), String]
+  pub def start_login inout self cfg:config.TakeoutConfig -> Result[(), String]
     mut args = ["login"]
     if not cfg.credentials.trim.is_empty
       args.push "--credentials"
       args.push cfg.credentials.trim
     self._spawn_uv_main "login" "Google & Gmail Login" args false _no_followup
 
-  def start_extract inout self -> Result[(), String]
+  pub def start_extract inout self -> Result[(), String]
     self._spawn_uv_main "extract" "Extract Archives" ["extract"] false _no_followup
 
-  def start_prune inout self cfg:config.TakeoutConfig settings:config.GuiSettings keep_last:i64 dry_run:bool -> Result[(), String]
+  pub def start_prune inout self cfg:config.TakeoutConfig settings:config.GuiSettings keep_last:i64 dry_run:bool -> Result[(), String]
     if self.child.active
       return Err "Another Autotakeout operation is already running."
     cairn_info = cairn.inspect cfg settings
@@ -934,7 +934,7 @@ impl Runner
       args.push "--yes"
     self._spawn_uv_main "prune" label args false _no_followup
 
-  def fetch_snapshots_json self cfg:config.TakeoutConfig settings:config.GuiSettings show_all:bool -> Result[String, String]
+  pub def fetch_snapshots_json self cfg:config.TakeoutConfig settings:config.GuiSettings show_all:bool -> Result[String, String]
     cairn_info = cairn.inspect cfg settings
     if cairn_info.using_cairn
       return cairn.fetch_snapshots_json cairn_info.effective_repo_id
@@ -958,7 +958,7 @@ impl Runner
           return Err "Failed to list restic snapshots."
         Err msg
 
-  def respond_prompt inout self answer:String -> Result[(), String]
+  pub def respond_prompt inout self answer:String -> Result[(), String]
     if not self.child.active
       return Err "No active operation waiting for input"
     if self.child.stdin_fd < 0
@@ -969,14 +969,14 @@ impl Runner
     self.dirty = true
     Ok ()
 
-  def check_gmail_now self -> Result[(), String]
+  pub def check_gmail_now self -> Result[(), String]
     if not self.child.active or self.child.pid <= 0
       return Err "No Takeout run is currently waiting on Gmail."
     ## SIGUSR1 = 10 on Linux x86_64
     _ = libc.kill self.child.pid 10
     Ok ()
 
-  def stop_main inout self -> Result[(), String]
+  pub def stop_main inout self -> Result[(), String]
     if not self.child.active or self.child.pid <= 0
       return Ok ()
     self.child.cancel_requested = true
@@ -985,7 +985,7 @@ impl Runner
     _ = libc.kill self.child.pid libc.SIGINT
     Ok ()
 
-  def start_mount inout self snapshot_id:Option[String] -> Result[(), String]
+  pub def start_mount inout self snapshot_id:Option[String] -> Result[(), String]
     if self.mount_child.active
       return Err "A restic snapshot is already mounted."
     mut snap_label = "latest"
@@ -1014,18 +1014,18 @@ impl Runner
     self.append_log "── Mounting snapshot $snap_label ──"
     Ok ()
 
-  def stop_mount inout self -> ()
+  pub def stop_mount inout self -> ()
     if not self.mount_child.active or self.mount_child.pid <= 0
       return ()
     self.mount_child.sigint_sent_at = config.now_unix_secs
     _ = libc.kill self.mount_child.pid libc.SIGINT
 
-  def shutdown_all inout self -> ()
+  pub def shutdown_all inout self -> ()
     self.shutting_down = true
     _ = self.stop_main
     self.stop_mount
 
-  def _close_child_fds inout self -> ()
+  pub def _close_child_fds inout self -> ()
     if self.child.stdin_fd >= 0
       _ = libc.close self.child.stdin_fd
       self.child.stdin_fd = -1
@@ -1036,7 +1036,7 @@ impl Runner
       _ = libc.close self.child.stderr_fd
       self.child.stderr_fd = -1
 
-  def _finish_run inout self kind:String label:String started_at:i64 counts_as_backup:bool res:Result[bool, String] -> ()
+  pub def _finish_run inout self kind:String label:String started_at:i64 counts_as_backup:bool res:Result[bool, String] -> ()
     self._close_child_fds
     self.child = _empty_child
     self.prompt = None
@@ -1105,7 +1105,7 @@ impl Runner
       counts_as_backup
       link_count: 0
 
-  def _drain_child_pipes inout self -> ()
+  pub def _drain_child_pipes inout self -> ()
     if self.child.stdout_fd >= 0
       while true
         chunk = libc.read_bytes self.child.stdout_fd 4096
@@ -1150,7 +1150,7 @@ impl Runner
         self.append_log line
 
   ## Non-blockingly polls active subprocess pipes and `waitpid(WNOHANG)`, escalating `SIGINT -> SIGTERM` after 4s.
-  def tick inout self -> bool
+  pub def tick inout self -> bool
     self.dirty = false
     now = config.now_unix_secs
 

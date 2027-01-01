@@ -19,7 +19,7 @@ import ui_items
 import ui_js
 import ui_scene
 
-def usage_text -> String
+pub def usage_text -> String
   """
 Autotakeout — Google Takeout & restic backup GUI (BenLang + BenUI)
 
@@ -39,10 +39,10 @@ Usage:
     restic, snapshots, prune, verify, mount, backrest, rclone
 """
 
-def _eprintln msg:String -> ()
+pub def _eprintln msg:String -> ()
   _ = libc.write_str 2 "$msg\n"
 
-def _resolve_abs_path raw:String -> String
+pub def _resolve_abs_path raw:String -> String
   if raw.starts_with "/"
     return raw
   cwd = env.current_dir ?? ""
@@ -50,7 +50,7 @@ def _resolve_abs_path raw:String -> String
     return raw
   ((path.new cwd).join raw).str
 
-def _parse_wh spec:String def_w:i64 def_h:i64 -> (i64, i64)
+pub def _parse_wh spec:String def_w:i64 def_h:i64 -> (i64, i64)
   parts = spec.trim.string.split "x"
   if parts.length != 2
     return (def_w, def_h)
@@ -58,7 +58,7 @@ def _parse_wh spec:String def_w:i64 def_h:i64 -> (i64, i64)
   h = (string.try_parse_i64 parts[1].trim) ?? def_h
   (w, h)
 
-def _parse_xy spec:String -> (i64, i64)
+pub def _parse_xy spec:String -> (i64, i64)
   parts = spec.trim.string.split ","
   if parts.length != 2
     return (-1, -1)
@@ -66,7 +66,7 @@ def _parse_xy spec:String -> (i64, i64)
   y = (string.try_parse_i64 parts[1].trim) ?? -1
   (x, y)
 
-def _collect_visible_text item:i64 inout out:Array[String] -> ()
+pub def _collect_visible_text item:i64 inout out:Array[String] -> ()
   if item < 0 or not (ui_core.alive item)
     return ()
   if not (ui_core.peek_bool item "visible")
@@ -239,9 +239,9 @@ def main -> ()
   if code != 0
     process.exit code
 
-static mut _AT_TEST_ACTIVATE_CALLS: i64 = 0
+pub static mut _AT_TEST_ACTIVATE_CALLS: i64 = 0
 
-def _at_test_on_activate -> ()
+pub def _at_test_on_activate -> ()
   _AT_TEST_ACTIVATE_CALLS = _AT_TEST_ACTIVATE_CALLS + 1
 
 test "close_to_tray_hides_and_reactivate_restores_visible"
@@ -287,7 +287,7 @@ test "close_to_tray_hides_and_reactivate_restores_visible"
   ui_items.clear_window_activate_hook
   ui_core.destroy win
 
-def _find_by_id_name item:i64 want:String -> i64
+pub def _find_by_id_name item:i64 want:String -> i64
   if item < 0 or not (ui_core.alive item)
     return -1
   if ui_core.OBJS[item].id_name == want

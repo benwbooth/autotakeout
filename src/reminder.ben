@@ -10,29 +10,29 @@ import notify
 import path
 import string
 
-struct ReminderStatus
-  enabled: bool
-  interval_days: i64
-  reminder_time: String
-  last_completed_at: Option[i64]
-  days_since_last: Option[i64]
-  days_until_due: i64
-  due: bool
-  snoozed: bool
-  snoozed_until: Option[i64]
-  next_due_date: String
-  timer_installed: bool
-  timer_enabled: bool
-  timer_active: bool
-  next_timer_run: String
-  last_timer_run: String
-  timer_file: String
-  service_file: String
-  summary_text: String
+pub struct ReminderStatus
+  pub enabled: bool
+  pub interval_days: i64
+  pub reminder_time: String
+  pub last_completed_at: Option[i64]
+  pub days_since_last: Option[i64]
+  pub days_until_due: i64
+  pub due: bool
+  pub snoozed: bool
+  pub snoozed_until: Option[i64]
+  pub next_due_date: String
+  pub timer_installed: bool
+  pub timer_enabled: bool
+  pub timer_active: bool
+  pub next_timer_run: String
+  pub last_timer_run: String
+  pub timer_file: String
+  pub service_file: String
+  pub summary_text: String
 
-def UNIT_BASE -> String = "autotakeout-reminder"
+pub def UNIT_BASE -> String = "autotakeout-reminder"
 
-def _fmt_dec2 val:i64 -> String
+pub def _fmt_dec2 val:i64 -> String
   mut v = val
   if v < 0
     v = 0
@@ -40,12 +40,12 @@ def _fmt_dec2 val:i64 -> String
     return "0$v"
   "$v"
 
-def scheduler_disabled -> bool
+pub def scheduler_disabled -> bool
   if (env.has_env "AUTOTAKEOUT_NO_SYSTEMCTL") or (env.has_env "AUTOTAKEOUT_SYSTEMD_DIR")
     return true
   (env.get_env_or "DBUS_SESSION_BUS_ADDRESS" "") == "disabled:"
 
-def binary_path -> String
+pub def binary_path -> String
   ov = (env.get_env_or "AUTOTAKEOUT_BIN" "").trim
   if not ov.is_empty
     return ov
@@ -56,19 +56,19 @@ def binary_path -> String
 
 ## Prefer the `~/.local/bin/autotakeout` devloop launcher when opening the GUI
 ## from a reminder notification so environment variables are active.
-def gui_launch_path -> String
+pub def gui_launch_path -> String
   devloop_bin = config.home_dir.join ".local/bin/autotakeout"
   if devloop_bin.is_file
     return devloop_bin.str
   binary_path
 
-def service_file_path -> path.Path
+pub def service_file_path -> path.Path
   config.systemd_user_dir.join "${UNIT_BASE}.service"
 
-def timer_file_path -> path.Path
+pub def timer_file_path -> path.Path
   config.systemd_user_dir.join "${UNIT_BASE}.timer"
 
-def parse_hhmm raw:String -> (i64, i64)
+pub def parse_hhmm raw:String -> (i64, i64)
   parts = raw.trim.string.split ":"
   mut h: i64 = 10
   mut m: i64 = 0
@@ -86,17 +86,17 @@ def parse_hhmm raw:String -> (i64, i64)
     m = 59
   (h, m)
 
-def calendar_expr settings:config.GuiSettings -> String
+pub def calendar_expr settings:config.GuiSettings -> String
   hm = parse_hhmm settings.reminder_time
   "*-*-* ${_fmt_dec2 hm.0}:${_fmt_dec2 hm.1}:00"
 
-def quote_exec s:String -> String
+pub def quote_exec s:String -> String
   if s.contains " "
     esc = s.string.replace "\"" "\\\""
     return "\"$esc\""
   s
 
-def render_service bin:String -> String
+pub def render_service bin:String -> String
   path_env = env.get_env_or "PATH" "/run/current-system/sw/bin:/usr/local/bin:/usr/bin:/bin"
   """
 [Unit]
@@ -108,7 +108,7 @@ Environment="PATH=$path_env"
 ExecStart=${quote_exec bin} --remind-check
 """ + "\n"
 
-def render_timer settings:config.GuiSettings -> String
+pub def render_timer settings:config.GuiSettings -> String
   cal = calendar_expr settings
   """
 [Unit]
@@ -124,7 +124,7 @@ Unit=${UNIT_BASE}.service
 WantedBy=timers.target
 """ + "\n"
 
-def _write_if_changed target:path.Path content:String -> Result[bool, String]
+pub def _write_if_changed target:path.Path content:String -> Result[bool, String]
   if target.is_file
     cur = target.read ?? ""
     if cur == content
@@ -137,14 +137,14 @@ def _write_if_changed target:path.Path content:String -> Result[bool, String]
     return Err "Failed to write ${target.str}"
   Ok true
 
-def _format_local_date unix_secs:i64 -> String
+pub def _format_local_date unix_secs:i64 -> String
   utc_dt = datetime.from_timestamp_utc unix_secs 0
   tz = datetime.local_timezone_name
   if let Ok(ldt) = datetime.in_timezone utc_dt tz
     return datetime.strftime ldt "%b %d, %Y"
   datetime.strftime utc_dt "%b %d, %Y"
 
-def _format_systemd_usec raw_usec:String -> String
+pub def _format_systemd_usec raw_usec:String -> String
   usec = (string.try_parse_i64 raw_usec.trim) ?? 0
   ## `UINT64_MAX` (-1 signed) or `0` means `n/a` in systemd D-Bus properties
   if usec <= 0
@@ -157,7 +157,7 @@ def _format_systemd_usec raw_usec:String -> String
   datetime.strftime utc_dt "%a %Y-%m-%d %H:%M:%S UTC"
 
 ## Query `org.freedesktop.systemd1` over in-process `libdbus-1.so.3` (zero `systemctl` subprocess).
-def query_systemd_timer -> (bool, bool, String, String)
+pub def query_systemd_timer -> (bool, bool, String, String)
   if scheduler_disabled
     return (false, false, "", "")
   unit = "${UNIT_BASE}.timer"
@@ -187,7 +187,7 @@ def query_systemd_timer -> (bool, bool, String, String)
   (enabled, active, next_run, last_run)
 
 ## Sync the systemd --user reminder timer with `GuiSettings` via in-process D-Bus.
-def sync_timer settings:config.GuiSettings -> Result[String, String]
+pub def sync_timer settings:config.GuiSettings -> Result[String, String]
   svc_path = service_file_path
   tmr_path = timer_file_path
   unit = "${UNIT_BASE}.timer"
@@ -221,7 +221,7 @@ def sync_timer settings:config.GuiSettings -> Result[String, String]
     "\"warnings\":${json.arr warnings}"
   ])
 
-def compute_status cfg:config.TakeoutConfig settings:config.GuiSettings hist:config.RunHistory -> ReminderStatus
+pub def compute_status cfg:config.TakeoutConfig settings:config.GuiSettings hist:config.RunHistory -> ReminderStatus
   now = config.now_unix_secs
   mut interval = settings.reminder_interval_days
   if interval < 1
@@ -303,7 +303,7 @@ def compute_status cfg:config.TakeoutConfig settings:config.GuiSettings hist:con
     service_file: svc_path.str
     summary_text
 
-def snooze days:i64 -> Result[config.RunHistory, String]
+pub def snooze days:i64 -> Result[config.RunHistory, String]
   mut hist = config.load_run_history
   mut d = days
   if d < 1
@@ -312,14 +312,14 @@ def snooze days:i64 -> Result[config.RunHistory, String]
   _ = hist.save?
   Ok hist
 
-def clear_snooze -> Result[config.RunHistory, String]
+pub def clear_snooze -> Result[config.RunHistory, String]
   mut hist = config.load_run_history
   hist.snoozed_until = None
   _ = hist.save?
   Ok hist
 
 ## Entrypoint for `autotakeout --remind-check` and `autotakeout --remind-now`.
-def run_remind_check force:bool -> Result[(), String]
+pub def run_remind_check force:bool -> Result[(), String]
   cfg = config.load_takeout_config
   settings = config.load_gui_settings
   mut hist = config.load_run_history
