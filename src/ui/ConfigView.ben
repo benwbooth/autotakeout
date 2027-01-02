@@ -1,3 +1,4 @@
+from ui_values import andThen, orElse
 from ui_values import objectOrEmpty
 from ui_values import orDefault
 import ui_component as ui
@@ -15,9 +16,7 @@ pub def syncFields context:i64 scopeObject:i64 arguments:Array[Value] -> Value
   obj_put locals "c" value0
   value2 = objectOrEmpty (get (get (lookup context scopeObject locals "cv") "win") "appSettings")
   obj_put locals "s" value2
-  mut value4 = (get (lookup context scopeObject locals "c") "products")
-  if not (truthy value4)
-    value4 = (arr [(str "Google Photos"), (str "Mail"), (str "Drive")])
+  value4 = orElse (get (lookup context scopeObject locals "c") "products") (fn () -> Value = (arr [(str "Google Photos"), (str "Mail"), (str "Drive")]))
   obj_put locals "prods" value4
   set (lookup context scopeObject locals "photosCheck") "checked" (ge (call_method (lookup context scopeObject locals "prods") "indexOf" [(str "Google Photos")]) (num 0.0))
   set (lookup context scopeObject locals "mailCheck") "checked" (ge (call_method (lookup context scopeObject locals "prods") "indexOf" [(str "Mail")]) (num 0.0))
@@ -51,15 +50,10 @@ pub def syncFields context:i64 scopeObject:i64 arguments:Array[Value] -> Value
   obj_put locals "bk" value16
   value17 = if truthy (seq (lookup context scopeObject locals "bk") (str "direct")) then (num 1.0) else (num 0.0)
   set (lookup context scopeObject locals "backendSeg") "current" value17
-  mut value18 = (get (get (lookup context scopeObject locals "cv") "win") "cairnInfo")
-  if truthy value18
-    value18 = (get (get (get (lookup context scopeObject locals "cv") "win") "cairnInfo") "repos")
+  value18 = andThen (get (get (lookup context scopeObject locals "cv") "win") "cairnInfo") (fn () -> Value = (get (get (get (lookup context scopeObject locals "cv") "win") "cairnInfo") "repos"))
   value19 = if truthy value18 then (get (get (get (lookup context scopeObject locals "cv") "win") "cairnInfo") "repos") else (arr [])
   obj_put locals "repos" value19
-  mut value21 = (get (lookup context scopeObject locals "s") "cairn_repo_id")
-  if not (truthy value21)
-    value22 = if truthy (get (get (lookup context scopeObject locals "cv") "win") "cairnInfo") then (get (get (get (lookup context scopeObject locals "cv") "win") "cairnInfo") "effective_repo_id") else (str "")
-    value21 = value22
+  value21 = orElse (get (lookup context scopeObject locals "s") "cairn_repo_id") (fn () -> Value = (if truthy (get (get (lookup context scopeObject locals "cv") "win") "cairnInfo") then (get (get (get (lookup context scopeObject locals "cv") "win") "cairnInfo") "effective_repo_id") else (str "")))
   value20 = orDefault value21 (str "")
   obj_put locals "wantRepo" value20
   onResult1 = fn (inputs1:Call) -> Value
@@ -111,9 +105,7 @@ pub def saveAll context:i64 scopeObject:i64 arguments:Array[Value] -> Value
   obj_put value27 "b2_prefix" value33
   obj_put locals "cfgPayload" (object value27)
   obj_put locals "dlModes" (arr [(str "auto"), (str "browser"), (str "aria2c"), (str "curl")])
-  mut value34 = (get (get (lookup context scopeObject locals "cv") "win") "cairnInfo")
-  if truthy value34
-    value34 = (get (get (get (lookup context scopeObject locals "cv") "win") "cairnInfo") "repos")
+  value34 = andThen (get (get (lookup context scopeObject locals "cv") "win") "cairnInfo") (fn () -> Value = (get (get (get (lookup context scopeObject locals "cv") "win") "cairnInfo") "repos"))
   value35 = if truthy value34 then (get (get (get (lookup context scopeObject locals "cv") "win") "cairnInfo") "repos") else (arr [])
   obj_put locals "repos" value35
   value37 = objectOrEmpty (get_idx (lookup context scopeObject locals "repos") (get (lookup context scopeObject locals "cairnRepoCombo") "currentIndex"))
@@ -236,20 +228,14 @@ pub def PushButton_clicked2 context:i64 scopeObject:i64 arguments:Array[Value] -
 
 pub def Flow_value_visible context:i64 scopeObject:i64 -> Value
   locals = rootScope
-  mut value72 = (get (get (get (lookup context scopeObject locals "cv") "win") "envInfo") "discovered_credentials")
-  if not (truthy value72)
-    value72 = (arr [])
-  mut value71 = (gt (get value72 "length") (num 0.0))
-  if truthy value71
-    value71 = (seq (get (lookup context scopeObject locals "credField") "text") (str ""))
-  value71
+  value72 = orElse (get (get (get (lookup context scopeObject locals "cv") "win") "envInfo") "discovered_credentials") (fn () -> Value = (arr []))
+  value71 = andThen (gt (get value72 "length") (num 0.0)) (fn () -> Value = (seq (get (lookup context scopeObject locals "credField") "text") (str "")))
+  andThen (gt (get value72 "length") (num 0.0)) (fn () -> Value = (seq (get (lookup context scopeObject locals "credField") "text") (str "")))
 
 pub def Repeater_value_model context:i64 scopeObject:i64 -> Value
   locals = rootScope
-  mut value74 = (get (get (get (lookup context scopeObject locals "cv") "win") "envInfo") "discovered_credentials")
-  if not (truthy value74)
-    value74 = (arr [])
-  value74
+  value74 = orElse (get (get (get (lookup context scopeObject locals "cv") "win") "envInfo") "discovered_credentials") (fn () -> Value = (arr []))
+  orElse (get (get (get (lookup context scopeObject locals "cv") "win") "envInfo") "discovered_credentials") (fn () -> Value = (arr []))
 
 pub def PushButton_clicked3 context:i64 scopeObject:i64 arguments:Array[Value] -> Value
   locals = rootScope
@@ -309,13 +295,11 @@ pub def Rectangle_value_implicitHeight4 context:i64 scopeObject:i64 -> Value
 
 pub def GLabel_value_text2 context:i64 scopeObject:i64 -> Value
   locals = rootScope
-  mut value93 = undefined
   if truthy (seq (get (lookup context scopeObject locals "backendSeg") "current") (num 0.0))
-    value93 = (str "Runs backups, integrity checks, and snapshot browsing natively through Cairn.")
+    (str "Runs backups, integrity checks, and snapshot browsing natively through Cairn.")
   else
     value94 = if truthy (get (get (get (lookup context scopeObject locals "cv") "win") "envInfo") "b2_secrets_ok") then (str "Direct restic mode · B2 keys stored in ~/.local/state/autotakeout/secrets.json (0600)") else (str "Direct restic mode · No B2 application keys stored yet")
-    value93 = value94
-  value93
+    value94
 
 pub def backendSeg_value_model context:i64 scopeObject:i64 -> Value
   locals = rootScope
@@ -339,19 +323,13 @@ pub def ColumnLayout_value_visible context:i64 scopeObject:i64 -> Value
 pub def bind_model_102Callback context:i64 scopeObject:i64 parentEnv:Arc[Object] arguments:Array[Value] -> Value
   locals = childScope parentEnv
   obj_put locals "r" (arg arguments 0)
-  mut value105 = (get (lookup context scopeObject locals "r") "name")
-  if not (truthy value105)
-    value105 = (get (lookup context scopeObject locals "r") "id")
+  value105 = orElse (get (lookup context scopeObject locals "r") "name") (fn () -> Value = (get (lookup context scopeObject locals "r") "id"))
   (add (add (add value105 (str "  (")) (get (lookup context scopeObject locals "r") "uri")) (str ")"))
 
 pub def cairnRepoCombo_value_model context:i64 scopeObject:i64 -> Value
   locals = rootScope
-  mut value104 = (get (get (lookup context scopeObject locals "cv") "win") "cairnInfo")
-  if truthy value104
-    value104 = (get (get (get (lookup context scopeObject locals "cv") "win") "cairnInfo") "repos")
-  mut value103 = value104
-  if not (truthy value103)
-    value103 = (arr [])
+  value104 = andThen (get (get (lookup context scopeObject locals "cv") "win") "cairnInfo") (fn () -> Value = (get (get (get (lookup context scopeObject locals "cv") "win") "cairnInfo") "repos"))
+  value103 = orElse (value104) (fn () -> Value = (arr []))
   (call_method value103 "map" [(fun "" (fn (invocation:Call) -> Value = bind_model_102Callback context scopeObject locals invocation.args))])
 
 pub def PushButton_value_enabled2 context:i64 scopeObject:i64 -> Value
@@ -373,23 +351,15 @@ pub def PushButton_value_visible context:i64 scopeObject:i64 -> Value
   locals = rootScope
   mut value111 = (lnot (get (get (get (lookup context scopeObject locals "cv") "win") "cairnInfo") "effective_plan_id"))
   if truthy value111
-    mut value113 = (get (get (lookup context scopeObject locals "cv") "win") "cairnInfo")
-    if truthy value113
-      value113 = (get (get (get (lookup context scopeObject locals "cv") "win") "cairnInfo") "repos")
-    mut value112 = value113
-    if not (truthy value112)
-      value112 = (arr [])
+    value113 = andThen (get (get (lookup context scopeObject locals "cv") "win") "cairnInfo") (fn () -> Value = (get (get (get (lookup context scopeObject locals "cv") "win") "cairnInfo") "repos"))
+    value112 = orElse (value113) (fn () -> Value = (arr []))
     value111 = (gt (get value112 "length") (num 0.0))
   value111
 
 pub def PushButton_clicked8 context:i64 scopeObject:i64 arguments:Array[Value] -> Value
   locals = rootScope
-  mut value115 = (get (get (lookup context scopeObject locals "cv") "win") "cairnInfo")
-  if truthy value115
-    value115 = (get (get (get (lookup context scopeObject locals "cv") "win") "cairnInfo") "repos")
-  mut value114 = value115
-  if not (truthy value114)
-    value114 = (arr [])
+  value115 = andThen (get (get (lookup context scopeObject locals "cv") "win") "cairnInfo") (fn () -> Value = (get (get (get (lookup context scopeObject locals "cv") "win") "cairnInfo") "repos"))
+  value114 = orElse (value115) (fn () -> Value = (arr []))
   obj_put locals "repos" value114
   value117 = objectOrEmpty (get_idx (lookup context scopeObject locals "repos") (get (lookup context scopeObject locals "cairnRepoCombo") "currentIndex"))
   value116 = orDefault (get value117 "id") (str "")
@@ -447,9 +417,7 @@ def view2 -> ui.Entry
       target: get (ui.lookup s "cv") "win"
       ui.connection "statusChanged" fn (context:i64, scopeObject:i64, arguments:Array[Value]) -> ui.Value
         locals = rootScope
-        mut value48 = (get (lookup context scopeObject locals "cv") "visible")
-        if truthy value48
-          value48 = (lnot (get (lookup context scopeObject locals "cv") "saving"))
+        value48 = andThen (get (lookup context scopeObject locals "cv") "visible") (fn () -> Value = (lnot (get (lookup context scopeObject locals "cv") "saving")))
         if truthy value48
           call_method (lookup context scopeObject locals "cv") "syncFields" []
         undefined

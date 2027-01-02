@@ -1,3 +1,4 @@
+from ui_values import andThen, orElse
 from ui_values import objectOrEmpty
 from ui_values import orDefault
 import ui_component as ui
@@ -30,9 +31,7 @@ pub def iconUrl context:i64 scopeObject:i64 arguments:Array[Value] -> Value
   obj_put locals "tint" (arg arguments 1)
   if truthy (lnot (lookup context scopeObject locals "name"))
     return (str "")
-  mut value1 = (sne (lookup context scopeObject locals "tint") undefined)
-  if truthy value1
-    value1 = (gt (get (lookup context scopeObject locals "tint") "a") (num 0.0))
+  value1 = andThen (sne (lookup context scopeObject locals "tint") undefined) (fn () -> Value = (gt (get (lookup context scopeObject locals "tint") "a") (num 0.0)))
   value2 = if truthy value1 then (add (str "&tint=") (call_method (call_method (lookup context scopeObject locals "tint") "toString" []) "replace" [(str "#"), (str "")])) else (str "")
   obj_put locals "t" value2
   value3 = if truthy (lookup context scopeObject locals "dark") then (str "d") else (str "l")
@@ -42,18 +41,14 @@ pub def iconUrl context:i64 scopeObject:i64 arguments:Array[Value] -> Value
 pub def fmtBytes context:i64 scopeObject:i64 arguments:Array[Value] -> Value
   locals = rootScope
   obj_put locals "n" (arg arguments 0)
-  mut value4 = (lnot (lookup context scopeObject locals "n"))
-  if not (truthy value4)
-    value4 = (le (lookup context scopeObject locals "n") (num 0.0))
+  value4 = orElse (lnot (lookup context scopeObject locals "n")) (fn () -> Value = (le (lookup context scopeObject locals "n") (num 0.0)))
   if truthy value4
     return (str "0 B")
   obj_put locals "u" (arr [(str "B"), (str "KiB"), (str "MiB"), (str "GiB"), (str "TiB"), (str "PiB")])
   obj_put locals "v" (invoke context scopeObject locals "Number" [(lookup context scopeObject locals "n")])
   obj_put locals "i" (num 0.0)
   while true
-    mut value5 = (ge (lookup context scopeObject locals "v") (num 1024.0))
-    if truthy value5
-      value5 = (lt (lookup context scopeObject locals "i") (sub (get (lookup context scopeObject locals "u") "length") (num 1.0)))
+    value5 = andThen (ge (lookup context scopeObject locals "v") (num 1024.0)) (fn () -> Value = (lt (lookup context scopeObject locals "i") (sub (get (lookup context scopeObject locals "u") "length") (num 1.0))))
     if not (truthy value5)
       break
     mut value6 = lookup context scopeObject locals "v"
@@ -77,9 +72,7 @@ pub def fmtRelTime context:i64 scopeObject:i64 arguments:Array[Value] -> Value
     value10 = undefined
   value11 = if truthy (seq (typeof value10) (str "number")) then (lookup context scopeObject locals "msOrIso") else (call_method (lookup context scopeObject locals "Date") "parse" [(lookup context scopeObject locals "msOrIso")])
   obj_put locals "ms" value11
-  mut value12 = (lnot (lookup context scopeObject locals "ms"))
-  if not (truthy value12)
-    value12 = (invoke context scopeObject locals "isNaN" [(lookup context scopeObject locals "ms")])
+  value12 = orElse (lnot (lookup context scopeObject locals "ms")) (fn () -> Value = (invoke context scopeObject locals "isNaN" [(lookup context scopeObject locals "ms")]))
   if truthy value12
     return (invoke context scopeObject locals "String" [(lookup context scopeObject locals "msOrIso")])
   obj_put locals "diff" (call_method (lookup context scopeObject locals "Math") "max" [(num 0.0), (call_method (lookup context scopeObject locals "Math") "floor" [(div (sub (call_method (lookup context scopeObject locals "Date") "now" []) (lookup context scopeObject locals "ms")) (num 1000.0))])])
@@ -105,9 +98,7 @@ pub def fmtDateTime context:i64 scopeObject:i64 arguments:Array[Value] -> Value
     value13 = undefined
   value14 = if truthy (seq (typeof value13) (str "number")) then (lookup context scopeObject locals "msOrIso") else (call_method (lookup context scopeObject locals "Date") "parse" [(lookup context scopeObject locals "msOrIso")])
   obj_put locals "ms" value14
-  mut value15 = (lnot (lookup context scopeObject locals "ms"))
-  if not (truthy value15)
-    value15 = (invoke context scopeObject locals "isNaN" [(lookup context scopeObject locals "ms")])
+  value15 = orElse (lnot (lookup context scopeObject locals "ms")) (fn () -> Value = (invoke context scopeObject locals "isNaN" [(lookup context scopeObject locals "ms")]))
   if truthy value15
     return (invoke context scopeObject locals "String" [(lookup context scopeObject locals "msOrIso")])
   obj_put locals "d" (construct (lookup context scopeObject locals "Date") [(lookup context scopeObject locals "ms")])
@@ -118,12 +109,8 @@ pub def fmtDuration context:i64 scopeObject:i64 arguments:Array[Value] -> Value
   locals = rootScope
   obj_put locals "startMs" (arg arguments 0)
   obj_put locals "endMs" (arg arguments 1)
-  mut value17 = (lnot (lookup context scopeObject locals "startMs"))
-  if not (truthy value17)
-    value17 = (lnot (lookup context scopeObject locals "endMs"))
-  mut value16 = value17
-  if not (truthy value16)
-    value16 = (lt (lookup context scopeObject locals "endMs") (lookup context scopeObject locals "startMs"))
+  value17 = orElse (lnot (lookup context scopeObject locals "startMs")) (fn () -> Value = (lnot (lookup context scopeObject locals "endMs")))
+  value16 = orElse (value17) (fn () -> Value = (lt (lookup context scopeObject locals "endMs") (lookup context scopeObject locals "startMs")))
   if truthy value16
     return (str "—")
   obj_put locals "s" (call_method (lookup context scopeObject locals "Math") "max" [(num 1.0), (call_method (lookup context scopeObject locals "Math") "round" [(div (sub (lookup context scopeObject locals "endMs") (lookup context scopeObject locals "startMs")) (num 1000.0))])])
@@ -163,10 +150,7 @@ pub def t_hearthDarkCallback context:i64 scopeObject:i64 parentEnv:Arc[Object] a
     return (bool false)
   if truthy (seq (lookup context scopeObject locals "m") (str "auto"))
     obj_put locals "h" (call_method (construct (lookup context scopeObject locals "Date") []) "getHours" [])
-    mut value24 = (lt (lookup context scopeObject locals "h") (num 7.0))
-    if not (truthy value24)
-      value24 = (ge (lookup context scopeObject locals "h") (num 19.0))
-    return value24
+    return (orElse (lt (lookup context scopeObject locals "h") (num 7.0)) (fn () -> Value = (ge (lookup context scopeObject locals "h") (num 19.0))))
   return (bool true)
   undefined
 
@@ -250,21 +234,16 @@ def view1 -> ui.Entry
       locals = rootScope
       (t_hearthDarkCallback context scopeObject locals [])
     dark:
-      mut value25 = undefined
       if truthy (seq (ui.lookup s "mode") (str "dark"))
-        value25 = (bool true)
+        (bool true)
       else
         value26 = if truthy (seq (ui.lookup s "mode") (str "light")) then (bool false) else (ui.lookup s "hearthDark")
-        value25 = value26
-      value25
+        value26
     pt: 1.125
     accent:
       value28 = objectOrEmpty (ui.lookup s "hearth")
-      mut value27 = (get value28 "accent")
-      if not (truthy value27)
-        value30 = if truthy (ui.lookup s "dark") then (str "#0a84ff") else (str "#007aff")
-        value27 = value30
-      value27
+      value27 = orElse (get value28 "accent") (fn () -> Value = (if truthy (ui.lookup s "dark") then (str "#0a84ff") else (str "#007aff")))
+      orElse (get value28 "accent") (fn () -> Value = (if truthy (ui.lookup s "dark") then (str "#0a84ff") else (str "#007aff")))
     accentText: "#ffffff"
     window:
       value31 = if truthy (ui.lookup s "dark") then (str "#1e1e20") else (str "#ffffff")
@@ -329,9 +308,8 @@ def view1 -> ui.Entry
     families: call_method (ui.lookup s "Qt") "fontFamilies" []
     ui.bind "family" fn (context:i64, scopeObject:i64) -> ui.Value
       locals = rootScope
-      mut value49 = undefined
       if truthy (invoke context scopeObject locals "has" [(str "SF Pro")])
-        value49 = (str "SF Pro")
+        (str "SF Pro")
       else
         mut value50 = undefined
         if truthy (invoke context scopeObject locals "has" [(str "SF Pro Text")])
@@ -349,8 +327,7 @@ def view1 -> ui.Entry
               value52 = value53
             value51 = value52
           value50 = value51
-        value49 = value50
-      value49
+        value50
     fontScale:
       value54 = if truthy (seq (call_method (ui.lookup s "family") "indexOf" [(str "Inter")]) (num 0.0)) then (num 0.962) else (num 1.0)
       value54
@@ -366,13 +343,11 @@ def view1 -> ui.Entry
       (div (call_method (ui.lookup s "Math") "round" [(mul (mul (mul (num 20.0) (ui.lookup s "pt")) (ui.lookup s "fontScale")) (num 10.0))]) (num 10.0))
     ui.bind "mono" fn (context:i64, scopeObject:i64) -> ui.Value
       locals = rootScope
-      mut value55 = undefined
       if truthy (invoke context scopeObject locals "has" [(str "JetBrains Mono")])
-        value55 = (str "JetBrains Mono")
+        (str "JetBrains Mono")
       else
         value56 = if truthy (invoke context scopeObject locals "has" [(str "SF Mono")]) then (str "SF Mono") else (str "monospace")
-        value55 = value56
-      value55
+        value56
     toolbarHeight:
       (call_method (ui.lookup s "Math") "round" [(mul (num 52.0) (ui.lookup s "pt"))])
     controlHeight:

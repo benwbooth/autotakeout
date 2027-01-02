@@ -1,3 +1,4 @@
+from ui_values import Value, andThen, orElse
 from ui_values import orDefault
 import ui_component as ui
 import ui_core
@@ -38,13 +39,11 @@ def view1 -> ui.Entry
       ui.value "rightMargin" (num 8.0) "anchors"
       radius: get (ui.lookup s "Theme") "radius"
       color:
-        mut value1 = undefined
         if truthy (get (ui.lookup s "r") "selected")
-          value1 = (get (ui.lookup s "Theme") "accent")
+          (get (ui.lookup s "Theme") "accent")
         else
           value2 = if truthy (get (ui.lookup s "ma") "containsMouse") then (get (ui.lookup s "Theme") "hover") else (str "transparent")
-          value1 = value2
-        value1
+          value2
     Row
       anchors.left: get (ui.lookup s "parent") "left"
       ui.value "leftMargin" (num 16.0) "anchors"
@@ -91,13 +90,11 @@ def view1 -> ui.Entry
         radius: 8.5
         anchors.verticalCenter: get (ui.lookup s "parent") "verticalCenter"
         color:
-          mut value6 = undefined
           if truthy (get (ui.lookup s "r") "selected")
-            value6 = (call_method (ui.lookup s "Qt") "rgba" [(num 1.0), (num 1.0), (num 1.0), (num 0.25)])
+            (call_method (ui.lookup s "Qt") "rgba" [(num 1.0), (num 1.0), (num 1.0), (num 0.25)])
           else
             value7 = if truthy (get (ui.lookup s "r") "alert") then (get (ui.lookup s "Theme") "danger") else (get (ui.lookup s "Theme") "field")
-            value6 = value7
-          value6
+            value7
         GLabel
           @id n
           anchors.centerIn: ui.lookup s "parent"
@@ -107,9 +104,7 @@ def view1 -> ui.Entry
           font.pixelSize: get (ui.lookup s "Theme") "caption"
           ui.value "bold" (bool true) "font"
           color:
-            mut value8 = (get (ui.lookup s "r") "alert")
-            if not (truthy value8)
-              value8 = (get (ui.lookup s "r") "selected")
+            value8 = orElse (get (ui.lookup s "r") "alert") (fn () -> Value = (get (ui.lookup s "r") "selected"))
             value9 = if truthy value8 then (str "white") else (get (ui.lookup s "Theme") "fgSecondary")
             value9
     MouseArea
@@ -120,10 +115,8 @@ def view1 -> ui.Entry
       ui.action "clicked" (fn (s:ui.Scope) -> ui.Value = (call_method (ui.lookup s "r") "clicked" []))
     GTip
       visible:
-        mut value10 = (get (ui.lookup s "ma") "containsMouse")
-        if truthy value10
-          value10 = (sne (get (ui.lookup s "r") "tip") (str ""))
-        value10
+        value10 = andThen (get (ui.lookup s "ma") "containsMouse") (fn () -> Value = (sne (get (ui.lookup s "r") "tip") (str "")))
+        andThen (get (ui.lookup s "ma") "containsMouse") (fn () -> Value = (sne (get (ui.lookup s "r") "tip") (str "")))
       text: get (ui.lookup s "r") "tip"
 
 pub def buildSidebarSectionHeader_SectionHeader buildRequest:ui_core.BuildReq -> i64
@@ -183,9 +176,8 @@ def view3 -> ui.Entry
           selected:
             (seq (get (get (ui.lookup s "sb") "win") "page") (str "overview"))
           dotColor:
-            mut value13 = undefined
             if truthy (get (get (get (ui.lookup s "sb") "win") "runState") "active")
-              value13 = (get (ui.lookup s "Theme") "accent")
+              (get (ui.lookup s "Theme") "accent")
             else
               mut value14 = undefined
               if truthy (get (get (get (ui.lookup s "sb") "win") "reminder") "due")
@@ -193,8 +185,7 @@ def view3 -> ui.Entry
               else
                 value15 = if truthy (seq (get (get (get (ui.lookup s "sb") "win") "runState") "exit_status") (str "error")) then (get (ui.lookup s "Theme") "danger") else (str "transparent")
                 value14 = value15
-              value13 = value14
-            value13
+              value14
           tip: "Takeout pipeline status, readiness, and quick actions (Ctrl+1)"
           ui.action "clicked" (fn (s:ui.Scope) -> ui.Value = (call_method (get (ui.lookup s "sb") "win") "go" [(str "overview")]))
         Sidebar.NavRow
@@ -223,13 +214,11 @@ def view3 -> ui.Entry
           selected:
             (seq (get (get (ui.lookup s "sb") "win") "page") (str "reminder"))
           dotColor:
-            mut value17 = undefined
             if truthy (get (get (get (ui.lookup s "sb") "win") "reminder") "due")
-              value17 = (get (ui.lookup s "Theme") "warn")
+              (get (ui.lookup s "Theme") "warn")
             else
               value18 = if truthy (get (get (get (ui.lookup s "sb") "win") "reminder") "enabled") then (get (ui.lookup s "Theme") "good") else (get (ui.lookup s "Theme") "fgTertiary")
-              value17 = value18
-            value17
+              value18
           tip: "Configure monthly backup reminders via systemd --user timer (Ctrl+4)"
           ui.action "clicked" (fn (s:ui.Scope) -> ui.Value = (call_method (get (ui.lookup s "sb") "win") "go" [(str "reminder")]))
         Sidebar.NavRow
@@ -238,9 +227,7 @@ def view3 -> ui.Entry
           selected:
             (seq (get (get (ui.lookup s "sb") "win") "page") (str "config"))
           dotColor:
-            mut value19 = (lnot (get (get (get (ui.lookup s "sb") "win") "envInfo") "credentials_ok"))
-            if not (truthy value19)
-              value19 = (lnot (get (get (get (ui.lookup s "sb") "win") "envInfo") "browser_ok"))
+            value19 = orElse (lnot (get (get (get (ui.lookup s "sb") "win") "envInfo") "credentials_ok")) (fn () -> Value = (lnot (get (get (get (ui.lookup s "sb") "win") "envInfo") "browser_ok")))
             value20 = if truthy value19 then (get (ui.lookup s "Theme") "warn") else (str "transparent")
             value20
           tip: "Takeout products, Gmail OAuth, paths, and Backblaze B2 / restic (Ctrl+5)"

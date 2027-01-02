@@ -1,3 +1,4 @@
+from ui_values import andThen, orElse
 from ui_values import objectOrEmpty
 from ui_values import orDefault
 import ui_component as ui
@@ -67,9 +68,7 @@ pub def api context:i64 scopeObject:i64 arguments:Array[Value] -> Value
   onResult2 = fn (inputs2:Call) -> Value
     callbackScope2 = childScope locals
     obj_put callbackScope2 "r" (arg inputs2.args 0)
-    mut value2 = (lookup context scopeObject callbackScope2 "r")
-    if truthy value2
-      value2 = (get (lookup context scopeObject callbackScope2 "r") "ok")
+    value2 = andThen (lookup context scopeObject callbackScope2 "r") (fn () -> Value = (get (lookup context scopeObject callbackScope2 "r") "ok"))
     if truthy value2
       if truthy (lookup context scopeObject callbackScope2 "done")
         invoke context scopeObject callbackScope2 "done" [(get (lookup context scopeObject callbackScope2 "r") "result")]
@@ -96,15 +95,11 @@ pub def pickFolder context:i64 scopeObject:i64 arguments:Array[Value] -> Value
   onResult4 = fn (inputs4:Call) -> Value
     callbackScope4 = childScope locals
     obj_put callbackScope4 "r" (arg inputs4.args 0)
-    mut value6 = (lookup context scopeObject callbackScope4 "r")
-    if truthy value6
-      value6 = (get (lookup context scopeObject callbackScope4 "r") "path")
+    value6 = andThen (lookup context scopeObject callbackScope4 "r") (fn () -> Value = (get (lookup context scopeObject callbackScope4 "r") "path"))
     if truthy value6
       invoke context scopeObject callbackScope4 "done" [(get (lookup context scopeObject callbackScope4 "r") "path")]
     else
-      mut value7 = (lookup context scopeObject callbackScope4 "r")
-      if truthy value7
-        value7 = (get (lookup context scopeObject callbackScope4 "r") "error")
+      value7 = andThen (lookup context scopeObject callbackScope4 "r") (fn () -> Value = (get (lookup context scopeObject callbackScope4 "r") "error"))
       if truthy value7
         call_method (lookup context scopeObject callbackScope4 "toast") "show" [(get (lookup context scopeObject callbackScope4 "r") "error"), (arr []), (bool true)]
     undefined
@@ -125,15 +120,11 @@ pub def pickFile context:i64 scopeObject:i64 arguments:Array[Value] -> Value
   onResult6 = fn (inputs6:Call) -> Value
     callbackScope6 = childScope locals
     obj_put callbackScope6 "r" (arg inputs6.args 0)
-    mut value10 = (lookup context scopeObject callbackScope6 "r")
-    if truthy value10
-      value10 = (get (lookup context scopeObject callbackScope6 "r") "path")
+    value10 = andThen (lookup context scopeObject callbackScope6 "r") (fn () -> Value = (get (lookup context scopeObject callbackScope6 "r") "path"))
     if truthy value10
       invoke context scopeObject callbackScope6 "done" [(get (lookup context scopeObject callbackScope6 "r") "path")]
     else
-      mut value11 = (lookup context scopeObject callbackScope6 "r")
-      if truthy value11
-        value11 = (get (lookup context scopeObject callbackScope6 "r") "error")
+      value11 = andThen (lookup context scopeObject callbackScope6 "r") (fn () -> Value = (get (lookup context scopeObject callbackScope6 "r") "error"))
       if truthy value11
         call_method (lookup context scopeObject callbackScope6 "toast") "show" [(get (lookup context scopeObject callbackScope6 "r") "error"), (arr []), (bool true)]
     undefined
@@ -257,9 +248,7 @@ pub def openCairn context:i64 scopeObject:i64 arguments:Array[Value] -> Value
   obj_put locals "p" value27
   value28 = orDefault (lookup context scopeObject locals "id") (str "")
   obj_put locals "targetId" value28
-  mut value29 = (seq (lookup context scopeObject locals "p") (str ""))
-  if truthy value29
-    value29 = (seq (lookup context scopeObject locals "targetId") (str ""))
+  value29 = andThen (seq (lookup context scopeObject locals "p") (str "")) (fn () -> Value = (seq (lookup context scopeObject locals "targetId") (str "")))
   if truthy value29
     if truthy (get (lookup context scopeObject locals "cairnInfo") "effective_plan_id")
       assign context scopeObject locals "p" (str "plan")
@@ -275,9 +264,7 @@ pub def setupCairnPlan context:i64 scopeObject:i64 arguments:Array[Value] -> Val
   locals = rootScope
   obj_put locals "repoId" (arg arguments 0)
   value30 = new_obj
-  mut value32 = (lookup context scopeObject locals "repoId")
-  if not (truthy value32)
-    value32 = (get (lookup context scopeObject locals "cairnInfo") "effective_repo_id")
+  value32 = orElse (lookup context scopeObject locals "repoId") (fn () -> Value = (get (lookup context scopeObject locals "cairnInfo") "effective_repo_id"))
   value31 = orDefault value32 (str "")
   obj_put value30 "repo_id" value31
   onResult14 = fn (inputs14:Call) -> Value
@@ -295,20 +282,15 @@ pub def syncReminderTimer context:i64 scopeObject:i64 arguments:Array[Value] -> 
   onResult15 = fn (inputs15:Call) -> Value
     callbackScope15 = childScope locals
     obj_put callbackScope15 "r" (arg inputs15.args 0)
-    mut value35 = (lookup context scopeObject callbackScope15 "r")
-    if truthy value35
-      value35 = (get (lookup context scopeObject callbackScope15 "r") "warnings")
+    value35 = andThen (lookup context scopeObject callbackScope15 "r") (fn () -> Value = (get (lookup context scopeObject callbackScope15 "r") "warnings"))
     value36 = if truthy value35 then (get (get (lookup context scopeObject callbackScope15 "r") "warnings") "length") else (num 0.0)
     obj_put callbackScope15 "w" value36
-    mut value37 = (lookup context scopeObject callbackScope15 "r")
-    if truthy value37
-      value37 = (get (lookup context scopeObject callbackScope15 "r") "enabled")
-    mut value38 = undefined
-    if truthy value37
+    value37 = andThen (lookup context scopeObject callbackScope15 "r") (fn () -> Value = (get (lookup context scopeObject callbackScope15 "r") "enabled"))
+    value38 = if truthy value37
       value39 = if truthy (lookup context scopeObject callbackScope15 "w") then (str " (with warnings)") else (str "")
-      value38 = (add (str "Synced monthly reminder timer") value39)
+      (add (str "Synced monthly reminder timer") value39)
     else
-      value38 = (str "Disabled monthly reminder timer")
+      (str "Disabled monthly reminder timer")
     call_method (lookup context scopeObject callbackScope15 "toast") "show" [value38]
     undefined
   invoke context scopeObject locals "api" [(str "sync_reminder_timer"), (object value34), (fun "" onResult15)]
@@ -514,9 +496,7 @@ pub def note context:i64 scopeObject:i64 arguments:Array[Value] -> Value
   locals = rootScope
   if truthy (lnot (lookup context scopeObject locals "restored"))
     return undefined
-  mut value48 = (seq (get (lookup context scopeObject locals "win") "visibility") (get (lookup context scopeObject locals "Window") "Maximized"))
-  if not (truthy value48)
-    value48 = (seq (get (lookup context scopeObject locals "win") "visibility") (get (lookup context scopeObject locals "Window") "FullScreen"))
+  value48 = orElse (seq (get (lookup context scopeObject locals "win") "visibility") (get (lookup context scopeObject locals "Window") "Maximized")) (fn () -> Value = (seq (get (lookup context scopeObject locals "win") "visibility") (get (lookup context scopeObject locals "Window") "FullScreen")))
   if truthy value48
     assign context scopeObject locals "maximized" (bool true)
   else
@@ -669,29 +649,17 @@ pub def win_value_latchAvailable context:i64 scopeObject:i64 -> Value
 
 pub def win_value_hasPrompt context:i64 scopeObject:i64 -> Value
   locals = rootScope
-  mut value81 = (lookup context scopeObject locals "promptObj")
-  if truthy value81
-    value81 = (get (lookup context scopeObject locals "promptObj") "kind")
+  value81 = andThen (lookup context scopeObject locals "promptObj") (fn () -> Value = (get (lookup context scopeObject locals "promptObj") "kind"))
   (lnot (lnot value81))
 
 pub def win_value_anySheet context:i64 scopeObject:i64 -> Value
   locals = rootScope
-  mut value86 = (get (lookup context scopeObject locals "promptSheet") "visible")
-  if not (truthy value86)
-    value86 = (get (lookup context scopeObject locals "runOptionsSheet") "visible")
-  mut value85 = value86
-  if not (truthy value85)
-    value85 = (get (lookup context scopeObject locals "b2Sheet") "visible")
-  mut value84 = value85
-  if not (truthy value84)
-    value84 = (get (lookup context scopeObject locals "pruneSheet") "visible")
-  mut value83 = value84
-  if not (truthy value83)
-    value83 = (get (lookup context scopeObject locals "settingsSheet") "visible")
-  mut value82 = value83
-  if not (truthy value82)
-    value82 = (get (lookup context scopeObject locals "confirm") "visible")
-  value82
+  value86 = orElse (get (lookup context scopeObject locals "promptSheet") "visible") (fn () -> Value = (get (lookup context scopeObject locals "runOptionsSheet") "visible"))
+  value85 = orElse (value86) (fn () -> Value = (get (lookup context scopeObject locals "b2Sheet") "visible"))
+  value84 = orElse (value85) (fn () -> Value = (get (lookup context scopeObject locals "pruneSheet") "visible"))
+  value83 = orElse (value84) (fn () -> Value = (get (lookup context scopeObject locals "settingsSheet") "visible"))
+  value82 = orElse (value83) (fn () -> Value = (get (lookup context scopeObject locals "confirm") "visible"))
+  orElse (value83) (fn () -> Value = (get (lookup context scopeObject locals "confirm") "visible"))
 
 pub def win_value_startLabel context:i64 scopeObject:i64 -> Value
   locals = rootScope
@@ -843,10 +811,8 @@ pub def win_value_testSteps context:i64 scopeObject:i64 -> Value
 
 pub def win_value_testing context:i64 scopeObject:i64 -> Value
   locals = rootScope
-  mut value116 = (sne (lookup context scopeObject locals "shotPath") (str ""))
-  if not (truthy value116)
-    value116 = (sne (lookup context scopeObject locals "testSteps") (str ""))
-  value116
+  value116 = orElse (sne (lookup context scopeObject locals "shotPath") (str "")) (fn () -> Value = (sne (lookup context scopeObject locals "testSteps") (str "")))
+  orElse (sne (lookup context scopeObject locals "shotPath") (str "")) (fn () -> Value = (sne (lookup context scopeObject locals "testSteps") (str "")))
 
 pub def win_value_flags context:i64 scopeObject:i64 -> Value
   locals = rootScope
@@ -855,15 +821,9 @@ pub def win_value_flags context:i64 scopeObject:i64 -> Value
 pub def win_closing context:i64 scopeObject:i64 arguments:Array[Value] -> Value
   locals = rootScope
   obj_put locals "close" (arg arguments 0)
-  mut value119 = (sne (get (lookup context scopeObject locals "appSettings") "close_to_tray") (bool false))
-  if not (truthy value119)
-    value119 = (seq (get (lookup context scopeObject locals "runState") "active") (bool true))
-  mut value118 = value119
-  if truthy value118
-    value118 = (seq (call_method (lookup context scopeObject locals "at") "env" [(str "AUTOTAKEOUT_SCREENSHOT")]) (str ""))
-  mut value117 = value118
-  if truthy value117
-    value117 = (seq (call_method (lookup context scopeObject locals "at") "env" [(str "AUTOTAKEOUT_TEST")]) (str ""))
+  value119 = orElse (sne (get (lookup context scopeObject locals "appSettings") "close_to_tray") (bool false)) (fn () -> Value = (seq (get (lookup context scopeObject locals "runState") "active") (bool true)))
+  value118 = andThen (value119) (fn () -> Value = (seq (call_method (lookup context scopeObject locals "at") "env" [(str "AUTOTAKEOUT_SCREENSHOT")]) (str "")))
+  value117 = andThen (value118) (fn () -> Value = (seq (call_method (lookup context scopeObject locals "at") "env" [(str "AUTOTAKEOUT_TEST")]) (str "")))
   obj_put locals "keepInTray" value117
   if truthy (lookup context scopeObject locals "keepInTray")
     set (lookup context scopeObject locals "close") "accepted" (bool false)
@@ -875,21 +835,15 @@ pub def win_closing context:i64 scopeObject:i64 arguments:Array[Value] -> Value
 pub def win_visibilityChanged context:i64 scopeObject:i64 arguments:Array[Value] -> Value
   locals = rootScope
   obj_put locals "v" (arg arguments 0)
-  mut value121 = (seq (lookup context scopeObject locals "v") (get (lookup context scopeObject locals "Window") "Minimized"))
-  if truthy value121
-    value121 = (seq (get (lookup context scopeObject locals "appSettings") "minimize_to_tray") (bool true))
-  mut value120 = value121
-  if truthy value120
-    value120 = (seq (call_method (lookup context scopeObject locals "at") "env" [(str "AUTOTAKEOUT_SCREENSHOT")]) (str ""))
+  value121 = andThen (seq (lookup context scopeObject locals "v") (get (lookup context scopeObject locals "Window") "Minimized")) (fn () -> Value = (seq (get (lookup context scopeObject locals "appSettings") "minimize_to_tray") (bool true)))
+  value120 = andThen (value121) (fn () -> Value = (seq (call_method (lookup context scopeObject locals "at") "env" [(str "AUTOTAKEOUT_SCREENSHOT")]) (str "")))
   if truthy value120
     assign context scopeObject locals "wanted" (bool false)
   undefined
 
 pub def win_promptObjChanged context:i64 scopeObject:i64 arguments:Array[Value] -> Value
   locals = rootScope
-  mut value122 = (lookup context scopeObject locals "promptObj")
-  if truthy value122
-    value122 = (get (lookup context scopeObject locals "promptObj") "kind")
+  value122 = andThen (lookup context scopeObject locals "promptObj") (fn () -> Value = (get (lookup context scopeObject locals "promptObj") "kind"))
   if truthy value122
     call_method (lookup context scopeObject locals "win") "bringToFront" []
     call_method (lookup context scopeObject locals "promptSheet") "openPrompt" [(lookup context scopeObject locals "promptObj")]
@@ -983,9 +937,7 @@ pub def windowPlace_value_location context:i64 scopeObject:i64 -> Value
 
 pub def windowPlace_completed context:i64 scopeObject:i64 arguments:Array[Value] -> Value
   locals = rootScope
-  mut value129 = (ge (lookup context scopeObject locals "width") (get (lookup context scopeObject locals "win") "minimumWidth"))
-  if truthy value129
-    value129 = (ge (lookup context scopeObject locals "height") (get (lookup context scopeObject locals "win") "minimumHeight"))
+  value129 = andThen (ge (lookup context scopeObject locals "width") (get (lookup context scopeObject locals "win") "minimumWidth")) (fn () -> Value = (ge (lookup context scopeObject locals "height") (get (lookup context scopeObject locals "win") "minimumHeight")))
   if truthy value129
     set (lookup context scopeObject locals "win") "width" (lookup context scopeObject locals "width")
     set (lookup context scopeObject locals "win") "height" (lookup context scopeObject locals "height")
@@ -1025,9 +977,7 @@ pub def backend_activateRequested context:i64 scopeObject:i64 arguments:Array[Va
     call_method (lookup context scopeObject locals "win") "stopRun" []
     return undefined
   if truthy (get (lookup context scopeObject locals "r") "toggle")
-    mut value137 = (get (lookup context scopeObject locals "win") "visible")
-    if truthy value137
-      value137 = (get (lookup context scopeObject locals "win") "active")
+    value137 = andThen (get (lookup context scopeObject locals "win") "visible") (fn () -> Value = (get (lookup context scopeObject locals "win") "active"))
     if truthy value137
       call_method (lookup context scopeObject locals "win") "hideToTray" []
     else
@@ -1075,10 +1025,8 @@ pub def appMenu_triggered context:i64 scopeObject:i64 arguments:Array[Value] -> 
 
 pub def Shortcut_value_enabled context:i64 scopeObject:i64 -> Value
   locals = rootScope
-  mut value139 = (lnot (get (lookup context scopeObject locals "win") "anySheet"))
-  if truthy value139
-    value139 = (lnot (get (get (lookup context scopeObject locals "win") "runState") "active"))
-  value139
+  value139 = andThen (lnot (get (lookup context scopeObject locals "win") "anySheet")) (fn () -> Value = (lnot (get (get (lookup context scopeObject locals "win") "runState") "active")))
+  andThen (lnot (get (lookup context scopeObject locals "win") "anySheet")) (fn () -> Value = (lnot (get (get (lookup context scopeObject locals "win") "runState") "active")))
 
 pub def Shortcut_activated context:i64 scopeObject:i64 arguments:Array[Value] -> Value
   locals = rootScope
@@ -1265,9 +1213,8 @@ pub def GLabel_value_color context:i64 scopeObject:i64 -> Value
 
 pub def GLabel_value_text2 context:i64 scopeObject:i64 -> Value
   locals = rootScope
-  mut value144 = undefined
   if truthy (get (lookup context scopeObject locals "win") "hasPrompt")
-    value144 = (str "Action needed")
+    (str "Action needed")
   else
     mut value145 = undefined
     if truthy (get (get (lookup context scopeObject locals "win") "runState") "waiting_email")
@@ -1275,8 +1222,7 @@ pub def GLabel_value_text2 context:i64 scopeObject:i64 -> Value
     else
       value146 = orDefault (get (get (lookup context scopeObject locals "win") "runState") "phase") (str "Running")
       value145 = value146
-    value144 = value145
-  value144
+    value145
 
 pub def OverviewView_value_visible context:i64 scopeObject:i64 -> Value
   locals = rootScope
@@ -1299,8 +1245,7 @@ pub def testTimer_triggered context:i64 scopeObject:i64 arguments:Array[Value] -
   if truthy (lnot (get (get (lookup context scopeObject locals "win") "status") "config"))
     call_method (lookup context scopeObject locals "testTimer") "restart" []
     return undefined
-  mut value148 = undefined
-  if truthy (get (lookup context scopeObject locals "win") "testSteps")
+  value148 = if truthy (get (lookup context scopeObject locals "win") "testSteps")
     onResult17 = fn (inputs17:Call) -> Value
       callbackScope17 = childScope locals
       obj_put callbackScope17 "s" (arg inputs17.args 0)
@@ -1309,9 +1254,9 @@ pub def testTimer_triggered context:i64 scopeObject:i64 arguments:Array[Value] -
       callbackScope18 = childScope locals
       obj_put callbackScope18 "s" (arg inputs18.args 0)
       (gt (get (lookup context scopeObject callbackScope18 "s") "length") (num 0.0))
-    value148 = (call_method (call_method (call_method (get (lookup context scopeObject locals "win") "testSteps") "split" [(str ";")]) "map" [(fun "" onResult17)]) "filter" [(fun "" onResult18)])
+    (call_method (call_method (call_method (get (lookup context scopeObject locals "win") "testSteps") "split" [(str ";")]) "map" [(fun "" onResult17)]) "filter" [(fun "" onResult18)])
   else
-    value148 = (arr [])
+    (arr [])
   assign context scopeObject locals "pendingSteps" value148
   call_method (lookup context scopeObject locals "stepRunner") "start" []
   undefined
@@ -1502,9 +1447,7 @@ def view1 -> ui.Entry
         undefined
       ui.connection "visibleChanged" fn (context:i64, scopeObject:i64, arguments:Array[Value]) -> ui.Value
         locals = rootScope
-        mut value130 = (get (lookup context scopeObject locals "win") "visible")
-        if truthy value130
-          value130 = (get (lookup context scopeObject locals "windowPlace") "maximizeWhenShown")
+        value130 = andThen (get (lookup context scopeObject locals "win") "visible") (fn () -> Value = (get (lookup context scopeObject locals "windowPlace") "maximizeWhenShown"))
         if truthy value130
           set (lookup context scopeObject locals "windowPlace") "maximizeWhenShown" (bool false)
           call_method (lookup context scopeObject locals "win") "showMaximized" []

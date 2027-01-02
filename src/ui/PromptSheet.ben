@@ -1,3 +1,4 @@
+from ui_values import andThen, orElse
 from ui_values import objectOrEmpty
 from ui_values import orDefault
 import ui_component as ui
@@ -17,17 +18,14 @@ pub def openPrompt context:i64 scopeObject:i64 arguments:Array[Value] -> Value
   assign context scopeObject locals "revealSecret" (bool false)
   assign context scopeObject locals "latchOpened" (bool false)
   assign context scopeObject locals "clipReadyFromLatch" (bool false)
-  mut value2 = undefined
-  if truthy (seq (get (lookup context scopeObject locals "promptData") "kind") (str "text"))
+  value2 = if truthy (seq (get (lookup context scopeObject locals "promptData") "kind") (str "text"))
     value3 = orDefault (get (lookup context scopeObject locals "promptData") "default") (str "")
-    value2 = value3
+    value3
   else
-    value2 = (str "")
+    (str "")
   set (lookup context scopeObject locals "inputField") "text" value2
   invoke context scopeObject locals "open" []
-  mut value4 = (seq (get (lookup context scopeObject locals "promptData") "kind") (str "password"))
-  if not (truthy value4)
-    value4 = (seq (get (lookup context scopeObject locals "promptData") "kind") (str "text"))
+  value4 = orElse (seq (get (lookup context scopeObject locals "promptData") "kind") (str "password")) (fn () -> Value = (seq (get (lookup context scopeObject locals "promptData") "kind") (str "text")))
   if truthy value4
     call_method (lookup context scopeObject locals "Qt") "callLater" [(fun "" (fn (invocation:Call) -> Value = (call_method (lookup context scopeObject locals "inputField") "forceActiveFocus" [])))]
   undefined
@@ -40,9 +38,7 @@ pub def pasteFromClipboard context:i64 scopeObject:i64 arguments:Array[Value] ->
   locals = rootScope
   obj_put locals "andSubmit" (arg arguments 0)
   obj_put locals "clip" (call_method (get (get (lookup context scopeObject locals "sh") "win") "at") "clipboardText" [])
-  mut value5 = (lnot (lookup context scopeObject locals "clip"))
-  if not (truthy value5)
-    value5 = (seq (get (lookup context scopeObject locals "clip") "length") (num 0.0))
+  value5 = orElse (lnot (lookup context scopeObject locals "clip")) (fn () -> Value = (seq (get (lookup context scopeObject locals "clip") "length") (num 0.0)))
   if truthy value5
     call_method (get (get (lookup context scopeObject locals "sh") "win") "toast") "show" [(str "Clipboard is empty — copy your password in Latch first"), (arr []), (bool true)]
     return undefined
@@ -59,12 +55,8 @@ pub def clipPoll_triggered context:i64 scopeObject:i64 arguments:Array[Value] ->
     invoke context scopeObject locals "stop" []
     return undefined
   obj_put locals "cur" (call_method (get (get (lookup context scopeObject locals "sh") "win") "at") "clipboardText" [])
-  mut value17 = (lookup context scopeObject locals "cur")
-  if truthy value17
-    value17 = (gt (get (lookup context scopeObject locals "cur") "length") (num 0.0))
-  mut value16 = value17
-  if truthy value16
-    value16 = (sne (lookup context scopeObject locals "cur") (get (lookup context scopeObject locals "sh") "initialClip"))
+  value17 = andThen (lookup context scopeObject locals "cur") (fn () -> Value = (gt (get (lookup context scopeObject locals "cur") "length") (num 0.0)))
+  value16 = andThen (value17) (fn () -> Value = (sne (lookup context scopeObject locals "cur") (get (lookup context scopeObject locals "sh") "initialClip")))
   if truthy value16
     set (lookup context scopeObject locals "sh") "clipReadyFromLatch" (bool true)
   undefined
@@ -126,9 +118,7 @@ def view1 -> ui.Entry
     initialClip: ""
     clipReadyFromLatch: false
     kind:
-      mut value7 = (ui.lookup s "promptData")
-      if truthy value7
-        value7 = (get (ui.lookup s "promptData") "kind")
+      value7 = andThen (ui.lookup s "promptData") (fn () -> Value = (get (ui.lookup s "promptData") "kind"))
       value8 = if truthy value7 then (get (ui.lookup s "promptData") "kind") else (str "")
       value8
     isGooglePassword:
@@ -138,15 +128,11 @@ def view1 -> ui.Entry
         value9 = (ge (call_method (call_method value10 "toLowerCase" []) "indexOf" [(str "google")]) (num 0.0))
       value9
     title:
-      mut value11 = (ui.lookup s "promptData")
-      if truthy value11
-        value11 = (get (ui.lookup s "promptData") "title")
+      value11 = andThen (ui.lookup s "promptData") (fn () -> Value = (get (ui.lookup s "promptData") "title"))
       value12 = if truthy value11 then (get (ui.lookup s "promptData") "title") else (str "Input Required")
       value12
     message:
-      mut value13 = (ui.lookup s "promptData")
-      if truthy value13
-        value13 = (get (ui.lookup s "promptData") "message")
+      value13 = andThen (ui.lookup s "promptData") (fn () -> Value = (get (ui.lookup s "promptData") "message"))
       value14 = if truthy value13 then (get (ui.lookup s "promptData") "message") else (str "")
       value14
     width:
@@ -164,10 +150,8 @@ def view1 -> ui.Entry
       spacing: 12.0
       Rectangle
         visible:
-          mut value18 = (get (ui.lookup s "sh") "isGooglePassword")
-          if truthy value18
-            value18 = (seq (get (get (ui.lookup s "sh") "win") "latchAvailable") (bool true))
-          value18
+          value18 = andThen (get (ui.lookup s "sh") "isGooglePassword") (fn () -> Value = (seq (get (get (ui.lookup s "sh") "win") "latchAvailable") (bool true)))
+          andThen (get (ui.lookup s "sh") "isGooglePassword") (fn () -> Value = (seq (get (get (ui.lookup s "sh") "win") "latchAvailable") (bool true)))
         @attached Layout
           fillWidth: true
         implicitHeight:
@@ -206,13 +190,11 @@ def view1 -> ui.Entry
                 font.pixelSize: get (ui.lookup s "Theme") "small"
                 color: get (ui.lookup s "Theme") "fgSecondary"
                 text:
-                  mut value24 = undefined
                   if truthy (get (ui.lookup s "sh") "clipReadyFromLatch")
-                    value24 = (str "Password detected on clipboard from Latch — click Use Copied Password to continue.")
+                    (str "Password detected on clipboard from Latch — click Use Copied Password to continue.")
                   else
                     value25 = if truthy (get (ui.lookup s "sh") "latchOpened") then (str "Unlock Latch and copy your Google password; this prompt will detect it automatically.") else (str "Auto-Type Password unlocks Latch and types your Google password here for you. Or open Latch and copy it.")
-                    value24 = value25
-                  value24
+                    value25
           RowLayout
             @attached Layout
               fillWidth: true
@@ -233,18 +215,14 @@ def view1 -> ui.Entry
               ui.action "clicked" (fn (s:ui.Scope) -> ui.Value = (call_method (ui.lookup s "sh") "autotypeFromLatch" []))
             PushButton
               visible:
-                mut value29 = (get (ui.lookup s "sh") "latchOpened")
-                if truthy value29
-                  value29 = (lnot (get (ui.lookup s "sh") "clipReadyFromLatch"))
-                value29
+                value29 = andThen (get (ui.lookup s "sh") "latchOpened") (fn () -> Value = (lnot (get (ui.lookup s "sh") "clipReadyFromLatch")))
+                andThen (get (ui.lookup s "sh") "latchOpened") (fn () -> Value = (lnot (get (ui.lookup s "sh") "clipReadyFromLatch")))
               text: "Paste & Continue"
               ui.action "clicked" (fn (s:ui.Scope) -> ui.Value = (call_method (ui.lookup s "sh") "pasteFromClipboard" [(bool true)]))
       RowLayout
         visible:
-          mut value30 = (seq (get (ui.lookup s "sh") "kind") (str "password"))
-          if not (truthy value30)
-            value30 = (seq (get (ui.lookup s "sh") "kind") (str "text"))
-          value30
+          value30 = orElse (seq (get (ui.lookup s "sh") "kind") (str "password")) (fn () -> Value = (seq (get (ui.lookup s "sh") "kind") (str "text")))
+          orElse (seq (get (ui.lookup s "sh") "kind") (str "password")) (fn () -> Value = (seq (get (ui.lookup s "sh") "kind") (str "text")))
         @attached Layout
           fillWidth: true
         spacing: 6.0
@@ -253,9 +231,7 @@ def view1 -> ui.Entry
           @attached Layout
             fillWidth: true
           echoMode:
-            mut value33 = (seq (get (ui.lookup s "sh") "kind") (str "password"))
-            if truthy value33
-              value33 = (lnot (get (ui.lookup s "sh") "revealSecret"))
+            value33 = andThen (seq (get (ui.lookup s "sh") "kind") (str "password")) (fn () -> Value = (lnot (get (ui.lookup s "sh") "revealSecret")))
             value34 = if truthy value33 then (get (ui.lookup s "TextInput") "Password") else (get (ui.lookup s "TextInput") "Normal")
             value34
           placeholderText:
@@ -332,18 +308,12 @@ def view1 -> ui.Entry
           ui.action "clicked" (fn (s:ui.Scope) -> ui.Value = (call_method (ui.lookup s "sh") "submitValue" [(str "")]))
         PushButton
           visible:
-            mut value43 = (seq (get (ui.lookup s "sh") "kind") (str "password"))
-            if not (truthy value43)
-              value43 = (seq (get (ui.lookup s "sh") "kind") (str "text"))
-            value43
+            value43 = orElse (seq (get (ui.lookup s "sh") "kind") (str "password")) (fn () -> Value = (seq (get (ui.lookup s "sh") "kind") (str "text")))
+            orElse (seq (get (ui.lookup s "sh") "kind") (str "password")) (fn () -> Value = (seq (get (ui.lookup s "sh") "kind") (str "text")))
           text: "Submit"
           primary:
-            mut value45 = (get (ui.lookup s "sh") "isGooglePassword")
-            if truthy value45
-              value45 = (get (get (ui.lookup s "sh") "win") "latchAvailable")
-            mut value44 = value45
-            if truthy value44
-              value44 = (seq (get (get (ui.lookup s "inputField") "text") "length") (num 0.0))
+            value45 = andThen (get (ui.lookup s "sh") "isGooglePassword") (fn () -> Value = (get (get (ui.lookup s "sh") "win") "latchAvailable"))
+            value44 = andThen (value45) (fn () -> Value = (seq (get (get (ui.lookup s "inputField") "text") "length") (num 0.0)))
             (lnot value44)
           enabled:
             (gt (get (get (ui.lookup s "inputField") "text") "length") (num 0.0))

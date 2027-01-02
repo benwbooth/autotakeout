@@ -7,12 +7,10 @@ from ui_values import bool, neg, lt, mul, gt, call_method, lnot
 
 pub def GLabel_font_family context:i64 scopeObject:i64 -> Value
   locals = rootScope
-  mut value2 = undefined
   if truthy (get (lookup context scopeObject locals "pl") "mono")
-    value2 = (get (lookup context scopeObject locals "Theme") "mono")
+    (get (lookup context scopeObject locals "Theme") "mono")
   else
-    value2 = (get (lookup context scopeObject locals "font") "family")
-  value2
+    (get (lookup context scopeObject locals "font") "family")
 
 pub def build_ProgressLine buildRequest:ui_core.BuildReq -> i64
   ui.mount "ProgressLine" buildRequest view1
@@ -55,13 +53,11 @@ def view1 -> ui.Entry
         radius: 3.0
         color: get (ui.lookup s "Theme") "accent"
         width:
-          mut value4 = undefined
           if truthy (lt (get (ui.lookup s "pl") "fraction") (num 0.0))
-            value4 = (mul (get (ui.lookup s "parent") "width") (num 0.25))
+            (mul (get (ui.lookup s "parent") "width") (num 0.25))
           else
             value5 = if truthy (gt (get (ui.lookup s "pl") "fraction") (num 0.0)) then (num 8.0) else (num 0.0)
-            value4 = (call_method (ui.lookup s "Math") "max" [value5, (mul (get (ui.lookup s "parent") "width") (call_method (ui.lookup s "Math") "min" [(num 1.0), (get (ui.lookup s "pl") "fraction")]))])
-          value4
+            (call_method (ui.lookup s "Math") "max" [value5, (mul (get (ui.lookup s "parent") "width") (call_method (ui.lookup s "Math") "min" [(num 1.0), (get (ui.lookup s "pl") "fraction")]))])
         Behavior
           enabled: lnot (get (ui.lookup s "Theme") "reduceMotion")
           ui.reference "animation" 7

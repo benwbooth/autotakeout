@@ -1,3 +1,4 @@
+from ui_values import orElse
 from ui_values import orDefault
 import ui_component as ui
 import ui_core
@@ -51,17 +52,13 @@ def view1 -> ui.Entry
             font.pixelSize: get (ui.lookup s "Theme") "small"
             color: get (ui.lookup s "Theme") "fgSecondary"
             text:
-              mut value2 = undefined
               if truthy (get (get (get (ui.lookup s "lv") "win") "runState") "active")
-                mut value4 = (get (get (get (ui.lookup s "lv") "win") "runState") "phase_detail")
-                if not (truthy value4)
-                  value4 = (get (get (get (ui.lookup s "lv") "win") "runState") "label")
+                value4 = orElse (get (get (get (ui.lookup s "lv") "win") "runState") "phase_detail") (fn () -> Value = (get (get (get (ui.lookup s "lv") "win") "runState") "label"))
                 value3 = orDefault value4 (str "Running…")
-                value2 = value3
+                value3
               else
                 value5 = if truthy (get (get (get (ui.lookup s "lv") "win") "runState") "exit_status") then (add (str "Last status: ") (get (get (get (ui.lookup s "lv") "win") "runState") "exit_status")) else (str "No active run")
-                value2 = value5
-              value2
+                value5
         GCheck
           text: "Auto-scroll"
           checked: get (ui.lookup s "lv") "autoScroll"

@@ -1,3 +1,4 @@
+from ui_values import andThen
 from ui_values import orDefault
 import ui_component as ui
 import ui_core
@@ -57,9 +58,7 @@ pub def inspectUnit context:i64 scopeObject:i64 arguments:Array[Value] -> Value
   onResult3 = fn (inputs3:Call) -> Value
     callbackScope3 = childScope locals
     obj_put callbackScope3 "r" (arg inputs3.args 0)
-    mut value8 = (lookup context scopeObject callbackScope3 "r")
-    if truthy value8
-      value8 = (get (lookup context scopeObject callbackScope3 "r") "content")
+    value8 = andThen (lookup context scopeObject callbackScope3 "r") (fn () -> Value = (get (lookup context scopeObject callbackScope3 "r") "content"))
     value9 = if truthy value8 then (get (lookup context scopeObject callbackScope3 "r") "content") else (str "")
     set (lookup context scopeObject callbackScope3 "rv") "unitPreview" value9
     undefined
@@ -129,13 +128,11 @@ pub def Rectangle_border_color context:i64 scopeObject:i64 -> Value
 
 pub def Rectangle_value_color context:i64 scopeObject:i64 -> Value
   locals = rootScope
-  mut value20 = undefined
   if truthy (lnot (get (get (get (lookup context scopeObject locals "rv") "win") "reminder") "enabled"))
-    value20 = (get (lookup context scopeObject locals "Theme") "fgTertiary")
+    (get (lookup context scopeObject locals "Theme") "fgTertiary")
   else
     value21 = if truthy (get (get (get (lookup context scopeObject locals "rv") "win") "reminder") "due") then (get (lookup context scopeObject locals "Theme") "warn") else (get (lookup context scopeObject locals "Theme") "good")
-    value20 = value21
-  value20
+    value21
 
 pub def GLabel_value_text context:i64 scopeObject:i64 -> Value
   locals = rootScope
@@ -145,12 +142,11 @@ pub def GLabel_value_text context:i64 scopeObject:i64 -> Value
 pub def bind_text_37Callback context:i64 scopeObject:i64 parentEnv:Arc[Object] arguments:Array[Value] -> Value
   locals = childScope parentEnv
   obj_put locals "parts" (arr [])
-  mut value24 = undefined
-  if truthy (get (get (get (lookup context scopeObject locals "rv") "win") "reminder") "timer_active")
-    value24 = (str "systemd timer: active")
+  value24 = if truthy (get (get (get (lookup context scopeObject locals "rv") "win") "reminder") "timer_active")
+    (str "systemd timer: active")
   else
     value25 = if truthy (get (get (get (lookup context scopeObject locals "rv") "win") "reminder") "timer_installed") then (str "systemd timer: installed") else (str "systemd timer: not synced")
-    value24 = value25
+    value25
   call_method (lookup context scopeObject locals "parts") "push" [value24]
   if truthy (get (get (get (lookup context scopeObject locals "rv") "win") "reminder") "next_timer_run")
     call_method (lookup context scopeObject locals "parts") "push" [(add (str "Next check: ") (get (get (get (lookup context scopeObject locals "rv") "win") "reminder") "next_timer_run"))]
@@ -237,9 +233,7 @@ def view2 -> ui.Entry
       target: get (ui.lookup s "rv") "win"
       ui.connection "statusChanged" fn (context:i64, scopeObject:i64, arguments:Array[Value]) -> ui.Value
         locals = rootScope
-        mut value10 = (get (lookup context scopeObject locals "rv") "visible")
-        if truthy value10
-          value10 = (lnot (get (lookup context scopeObject locals "rv") "saving"))
+        value10 = andThen (get (lookup context scopeObject locals "rv") "visible") (fn () -> Value = (lnot (get (lookup context scopeObject locals "rv") "saving")))
         if truthy value10
           call_method (lookup context scopeObject locals "rv") "syncFields" []
         undefined
