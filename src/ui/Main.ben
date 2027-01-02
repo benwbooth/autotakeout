@@ -611,33 +611,27 @@ pub def win_value_snapshots context:i64 scopeObject:i64 -> Value
 
 pub def win_value_cfg context:i64 scopeObject:i64 -> Value
   locals = rootScope
-  value69 = objectOrEmpty (get (lookup context scopeObject locals "status") "config")
-  value69
+  objectOrEmpty (get (lookup context scopeObject locals "status") "config")
 
 pub def win_value_appSettings context:i64 scopeObject:i64 -> Value
   locals = rootScope
-  value71 = objectOrEmpty (get (lookup context scopeObject locals "status") "settings")
-  value71
+  objectOrEmpty (get (lookup context scopeObject locals "status") "settings")
 
 pub def win_value_envInfo context:i64 scopeObject:i64 -> Value
   locals = rootScope
-  value73 = objectOrEmpty (get (lookup context scopeObject locals "status") "env")
-  value73
+  objectOrEmpty (get (lookup context scopeObject locals "status") "env")
 
 pub def win_value_history context:i64 scopeObject:i64 -> Value
   locals = rootScope
-  value75 = objectOrEmpty (get (lookup context scopeObject locals "status") "history")
-  value75
+  objectOrEmpty (get (lookup context scopeObject locals "status") "history")
 
 pub def win_value_reminder context:i64 scopeObject:i64 -> Value
   locals = rootScope
-  value77 = objectOrEmpty (get (lookup context scopeObject locals "status") "reminder")
-  value77
+  objectOrEmpty (get (lookup context scopeObject locals "status") "reminder")
 
 pub def win_value_cairnInfo context:i64 scopeObject:i64 -> Value
   locals = rootScope
-  value79 = objectOrEmpty (get (lookup context scopeObject locals "status") "cairn")
-  value79
+  objectOrEmpty (get (lookup context scopeObject locals "status") "cairn")
 
 pub def win_value_usingCairn context:i64 scopeObject:i64 -> Value
   locals = rootScope
@@ -663,8 +657,7 @@ pub def win_value_anySheet context:i64 scopeObject:i64 -> Value
 
 pub def win_value_startLabel context:i64 scopeObject:i64 -> Value
   locals = rootScope
-  value87 = if truthy (get (lookup context scopeObject locals "runState") "resumable") then (str "Resume Takeout Run") else (str "Start Takeout Run")
-  value87
+  if truthy (get (lookup context scopeObject locals "runState") "resumable") then (str "Resume Takeout Run") else (str "Start Takeout Run")
 
 pub def win_value_menuModel context:i64 scopeObject:i64 -> Value
   locals = rootScope
@@ -1001,8 +994,7 @@ pub def backend_quitRequested context:i64 scopeObject:i64 arguments:Array[Value]
 
 pub def Binding_value_value context:i64 scopeObject:i64 -> Value
   locals = rootScope
-  value138 = orDefault (get (get (lookup context scopeObject locals "win") "appSettings") "appearance") (str "auto")
-  value138
+  orDefault (get (get (lookup context scopeObject locals "win") "appSettings") "appearance") (str "auto")
 
 pub def globalMenu_triggered context:i64 scopeObject:i64 arguments:Array[Value] -> Value
   locals = rootScope
@@ -1203,26 +1195,21 @@ pub def Rectangle_value_width context:i64 scopeObject:i64 -> Value
 
 pub def Rectangle_value_color context:i64 scopeObject:i64 -> Value
   locals = rootScope
-  value142 = if truthy (get (lookup context scopeObject locals "win") "hasPrompt") then (call_method (lookup context scopeObject locals "Qt") "rgba" [(get (get (lookup context scopeObject locals "Theme") "warn") "r"), (get (get (lookup context scopeObject locals "Theme") "warn") "g"), (get (get (lookup context scopeObject locals "Theme") "warn") "b"), (num 0.20)]) else (call_method (lookup context scopeObject locals "Qt") "rgba" [(get (get (lookup context scopeObject locals "Theme") "accent") "r"), (get (get (lookup context scopeObject locals "Theme") "accent") "g"), (get (get (lookup context scopeObject locals "Theme") "accent") "b"), (num 0.16)])
-  value142
+  if truthy (get (lookup context scopeObject locals "win") "hasPrompt") then (call_method (lookup context scopeObject locals "Qt") "rgba" [(get (get (lookup context scopeObject locals "Theme") "warn") "r"), (get (get (lookup context scopeObject locals "Theme") "warn") "g"), (get (get (lookup context scopeObject locals "Theme") "warn") "b"), (num 0.20)]) else (call_method (lookup context scopeObject locals "Qt") "rgba" [(get (get (lookup context scopeObject locals "Theme") "accent") "r"), (get (get (lookup context scopeObject locals "Theme") "accent") "g"), (get (get (lookup context scopeObject locals "Theme") "accent") "b"), (num 0.16)])
 
 pub def GLabel_value_color context:i64 scopeObject:i64 -> Value
   locals = rootScope
-  value143 = if truthy (get (lookup context scopeObject locals "win") "hasPrompt") then (get (lookup context scopeObject locals "Theme") "warn") else (get (lookup context scopeObject locals "Theme") "accent")
-  value143
+  if truthy (get (lookup context scopeObject locals "win") "hasPrompt") then (get (lookup context scopeObject locals "Theme") "warn") else (get (lookup context scopeObject locals "Theme") "accent")
 
 pub def GLabel_value_text2 context:i64 scopeObject:i64 -> Value
   locals = rootScope
   if truthy (get (lookup context scopeObject locals "win") "hasPrompt")
     (str "Action needed")
   else
-    mut value145 = undefined
     if truthy (get (get (lookup context scopeObject locals "win") "runState") "waiting_email")
-      value145 = (str "Waiting for email")
+      (str "Waiting for email")
     else
-      value146 = orDefault (get (get (lookup context scopeObject locals "win") "runState") "phase") (str "Running")
-      value145 = value146
-    value145
+      orDefault (get (get (lookup context scopeObject locals "win") "runState") "phase") (str "Running")
 
 pub def OverviewView_value_visible context:i64 scopeObject:i64 -> Value
   locals = rootScope

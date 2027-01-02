@@ -18,8 +18,7 @@ pub def openSettings context:i64 scopeObject:i64 arguments:Array[Value] -> Value
   value3 = if truthy (seq (lookup context scopeObject locals "a") (str "dark"))
     (num 1.0)
   else
-    value4 = if truthy (seq (lookup context scopeObject locals "a") (str "light")) then (num 2.0) else (num 0.0)
-    value4
+    if truthy (seq (lookup context scopeObject locals "a") (str "light")) then (num 2.0) else (num 0.0)
   set (lookup context scopeObject locals "appSeg") "current" value3
   set (lookup context scopeObject locals "closeTraySwitch") "checked" (sne (get (lookup context scopeObject locals "s") "close_to_tray") (bool false))
   set (lookup context scopeObject locals "minTraySwitch") "checked" (seq (get (lookup context scopeObject locals "s") "minimize_to_tray") (bool true))
@@ -39,8 +38,7 @@ pub def save context:i64 scopeObject:i64 arguments:Array[Value] -> Value
   value7 = if truthy (seq (get (lookup context scopeObject locals "appSeg") "current") (num 1.0))
     (str "dark")
   else
-    value8 = if truthy (seq (get (lookup context scopeObject locals "appSeg") "current") (num 2.0)) then (str "light") else (str "auto")
-    value8
+    if truthy (seq (get (lookup context scopeObject locals "appSeg") "current") (num 2.0)) then (str "light") else (str "auto")
   obj_put value6 "appearance" value7
   obj_put value6 "close_to_tray" (get (lookup context scopeObject locals "closeTraySwitch") "checked")
   obj_put value6 "minimize_to_tray" (get (lookup context scopeObject locals "minTraySwitch") "checked")
@@ -290,8 +288,7 @@ def view1 -> ui.Entry
           ui.action "clicked" (fn (s:ui.Scope) -> ui.Value = (call_method (ui.lookup s "sh") "close" []))
         PushButton
           text:
-            value32 = if truthy (get (ui.lookup s "sh") "saving") then (str "Saving…") else (str "Save Settings")
-            value32
+            if truthy (get (ui.lookup s "sh") "saving") then (str "Saving…") else (str "Save Settings")
           primary: true
           enabled: lnot (get (ui.lookup s "sh") "saving")
           ui.action "clicked" (fn (s:ui.Scope) -> ui.Value = (call_method (ui.lookup s "sh") "save" []))

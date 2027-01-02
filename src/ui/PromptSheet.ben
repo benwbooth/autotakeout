@@ -19,8 +19,7 @@ pub def openPrompt context:i64 scopeObject:i64 arguments:Array[Value] -> Value
   assign context scopeObject locals "latchOpened" (bool false)
   assign context scopeObject locals "clipReadyFromLatch" (bool false)
   value2 = if truthy (seq (get (lookup context scopeObject locals "promptData") "kind") (str "text"))
-    value3 = orDefault (get (lookup context scopeObject locals "promptData") "default") (str "")
-    value3
+    orDefault (get (lookup context scopeObject locals "promptData") "default") (str "")
   else
     (str "")
   set (lookup context scopeObject locals "inputField") "text" value2
@@ -119,8 +118,7 @@ def view1 -> ui.Entry
     clipReadyFromLatch: false
     kind:
       value7 = andThen (ui.lookup s "promptData") (fn () -> Value = (get (ui.lookup s "promptData") "kind"))
-      value8 = if truthy value7 then (get (ui.lookup s "promptData") "kind") else (str "")
-      value8
+      if truthy value7 then (get (ui.lookup s "promptData") "kind") else (str "")
     isGooglePassword:
       mut value9 = (seq (ui.lookup s "kind") (str "password"))
       if truthy value9
@@ -129,12 +127,10 @@ def view1 -> ui.Entry
       value9
     title:
       value11 = andThen (ui.lookup s "promptData") (fn () -> Value = (get (ui.lookup s "promptData") "title"))
-      value12 = if truthy value11 then (get (ui.lookup s "promptData") "title") else (str "Input Required")
-      value12
+      if truthy value11 then (get (ui.lookup s "promptData") "title") else (str "Input Required")
     message:
       value13 = andThen (ui.lookup s "promptData") (fn () -> Value = (get (ui.lookup s "promptData") "message"))
-      value14 = if truthy value13 then (get (ui.lookup s "promptData") "message") else (str "")
-      value14
+      if truthy value13 then (get (ui.lookup s "promptData") "message") else (str "")
     width:
       value15 = if truthy (ui.lookup s "parent") then (sub (get (ui.lookup s "parent") "width") (num 40.0)) else (num 540.0)
       (call_method (ui.lookup s "Math") "min" [value15, (call_method (ui.lookup s "Math") "round" [(mul (num 500.0) (get (ui.lookup s "Theme") "pt"))])])
@@ -193,16 +189,14 @@ def view1 -> ui.Entry
                   if truthy (get (ui.lookup s "sh") "clipReadyFromLatch")
                     (str "Password detected on clipboard from Latch — click Use Copied Password to continue.")
                   else
-                    value25 = if truthy (get (ui.lookup s "sh") "latchOpened") then (str "Unlock Latch and copy your Google password; this prompt will detect it automatically.") else (str "Auto-Type Password unlocks Latch and types your Google password here for you. Or open Latch and copy it.")
-                    value25
+                    if truthy (get (ui.lookup s "sh") "latchOpened") then (str "Unlock Latch and copy your Google password; this prompt will detect it automatically.") else (str "Auto-Type Password unlocks Latch and types your Google password here for you. Or open Latch and copy it.")
           RowLayout
             @attached Layout
               fillWidth: true
             spacing: 8.0
             PushButton
               text:
-                value27 = if truthy (get (ui.lookup s "sh") "clipReadyFromLatch") then (str "Use Copied Password") else (str "Open Latch")
-                value27
+                if truthy (get (ui.lookup s "sh") "clipReadyFromLatch") then (str "Use Copied Password") else (str "Open Latch")
               primary: get (ui.lookup s "sh") "clipReadyFromLatch"
               ui.on "clicked" fn (context:i64, scopeObject:i64, arguments:Array[ui.Value]) -> ui.Value
                 locals = rootScope
@@ -232,11 +226,9 @@ def view1 -> ui.Entry
             fillWidth: true
           echoMode:
             value33 = andThen (seq (get (ui.lookup s "sh") "kind") (str "password")) (fn () -> Value = (lnot (get (ui.lookup s "sh") "revealSecret")))
-            value34 = if truthy value33 then (get (ui.lookup s "TextInput") "Password") else (get (ui.lookup s "TextInput") "Normal")
-            value34
+            if truthy value33 then (get (ui.lookup s "TextInput") "Password") else (get (ui.lookup s "TextInput") "Normal")
           placeholderText:
-            value35 = if truthy (seq (get (ui.lookup s "sh") "kind") (str "password")) then (str "Paste or enter password (never stored)") else (str "Enter value…")
-            value35
+            if truthy (seq (get (ui.lookup s "sh") "kind") (str "password")) then (str "Paste or enter password (never stored)") else (str "Enter value…")
           @attached Keys
             ui.on "returnPressed" fn (context:i64, scopeObject:i64, arguments:Array[ui.Value]) -> ui.Value
               locals = rootScope
@@ -263,11 +255,9 @@ def view1 -> ui.Entry
           visible:
             (seq (get (ui.lookup s "sh") "kind") (str "password"))
           iconName:
-            value39 = if truthy (get (ui.lookup s "sh") "revealSecret") then (str "view-hidden|visibility-off") else (str "view-visible|visibility")
-            value39
+            if truthy (get (ui.lookup s "sh") "revealSecret") then (str "view-hidden|visibility-off") else (str "view-visible|visibility")
           tip:
-            value40 = if truthy (get (ui.lookup s "sh") "revealSecret") then (str "Hide password") else (str "Show password")
-            value40
+            if truthy (get (ui.lookup s "sh") "revealSecret") then (str "Hide password") else (str "Show password")
           ui.action "clicked" (fn (s:ui.Scope) -> ui.Value = (set (ui.lookup s "sh") "revealSecret" (lnot (get (ui.lookup s "sh") "revealSecret"))))
         GButton
           visible:

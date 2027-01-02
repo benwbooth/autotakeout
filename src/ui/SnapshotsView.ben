@@ -57,8 +57,7 @@ def view1 -> ui.Entry
         if truthy (get (ui.lookup s "srow") "selected")
           (call_method (ui.lookup s "Qt") "rgba" [(get (get (ui.lookup s "Theme") "accent") "r"), (get (get (ui.lookup s "Theme") "accent") "g"), (get (get (ui.lookup s "Theme") "accent") "b"), (num 0.16)])
         else
-          value4 = if truthy (get (ui.lookup s "sma") "containsMouse") then (get (ui.lookup s "Theme") "hover") else (str "transparent")
-          value4
+          if truthy (get (ui.lookup s "sma") "containsMouse") then (get (ui.lookup s "Theme") "hover") else (str "transparent")
     MouseArea
       @id sma
       anchors.fill: ui.lookup s "parent"
@@ -163,13 +162,11 @@ pub def cairnRow_anchors_verticalCenter context:i64 scopeObject:i64 -> Value
 
 pub def Rectangle_border_color context:i64 scopeObject:i64 -> Value
   locals = rootScope
-  value28 = if truthy (get (get (get (lookup context scopeObject locals "sv") "win") "runState") "mount_active") then (call_method (lookup context scopeObject locals "Qt") "rgba" [(get (get (lookup context scopeObject locals "Theme") "good") "r"), (get (get (lookup context scopeObject locals "Theme") "good") "g"), (get (get (lookup context scopeObject locals "Theme") "good") "b"), (num 0.5)]) else (get (lookup context scopeObject locals "Theme") "separator")
-  value28
+  if truthy (get (get (get (lookup context scopeObject locals "sv") "win") "runState") "mount_active") then (call_method (lookup context scopeObject locals "Qt") "rgba" [(get (get (lookup context scopeObject locals "Theme") "good") "r"), (get (get (lookup context scopeObject locals "Theme") "good") "g"), (get (get (lookup context scopeObject locals "Theme") "good") "b"), (num 0.5)]) else (get (lookup context scopeObject locals "Theme") "separator")
 
 pub def Rectangle_border_color2 context:i64 scopeObject:i64 -> Value
   locals = rootScope
-  value38 = if truthy (get (get (lookup context scopeObject locals "sv") "win") "usingCairn") then (call_method (lookup context scopeObject locals "Qt") "rgba" [(get (get (lookup context scopeObject locals "Theme") "accent") "r"), (get (get (lookup context scopeObject locals "Theme") "accent") "g"), (get (get (lookup context scopeObject locals "Theme") "accent") "b"), (num 0.45)]) else (get (lookup context scopeObject locals "Theme") "separator")
-  value38
+  if truthy (get (get (lookup context scopeObject locals "sv") "win") "usingCairn") then (call_method (lookup context scopeObject locals "Qt") "rgba" [(get (get (lookup context scopeObject locals "Theme") "accent") "r"), (get (get (lookup context scopeObject locals "Theme") "accent") "g"), (get (get (lookup context scopeObject locals "Theme") "accent") "b"), (num 0.45)]) else (get (lookup context scopeObject locals "Theme") "separator")
 
 pub def build_SnapshotsView buildRequest:ui_core.BuildReq -> i64
   ui.mount "SnapshotsView" buildRequest view2
@@ -250,8 +247,7 @@ def view2 -> ui.Entry
                   value22 = orDefault (get (get (get (ui.lookup s "sv") "win") "cairnInfo") "effective_repo_uri") (str "")
                   (add (add (add (add (str "Cairn · ") value21) (str "  (")) value22) (str ")"))
                 else
-                  value23 = orDefault (get (get (get (ui.lookup s "sv") "win") "cfg") "restic_repo") (str "Link a Cairn repository or restic repo in Configuration")
-                  value23
+                  orDefault (get (get (get (ui.lookup s "sv") "win") "cfg") "restic_repo") (str "Link a Cairn repository or restic repo in Configuration")
           Row
             @id ctrlRow
             spacing: 8.0
@@ -267,8 +263,7 @@ def view2 -> ui.Entry
                 undefined
             PushButton
               text:
-                value24 = if truthy (get (ui.lookup s "sv") "loading") then (str "Loading…") else (str "Refresh")
-                value24
+                if truthy (get (ui.lookup s "sv") "loading") then (str "Loading…") else (str "Refresh")
               enabled: lnot (get (ui.lookup s "sv") "loading")
               ui.action "clicked" (fn (s:ui.Scope) -> ui.Value = (call_method (ui.lookup s "sv") "loadSnapshots" []))
             PushButton
@@ -311,8 +306,7 @@ def view2 -> ui.Entry
                 height: 9.0
                 radius: 4.5
                 color:
-                  value29 = if truthy (get (get (get (ui.lookup s "sv") "win") "runState") "mount_active") then (get (ui.lookup s "Theme") "good") else (get (ui.lookup s "Theme") "fgTertiary")
-                  value29
+                  if truthy (get (get (get (ui.lookup s "sv") "win") "runState") "mount_active") then (get (ui.lookup s "Theme") "good") else (get (ui.lookup s "Theme") "fgTertiary")
               ColumnLayout
                 @attached Layout
                   fillWidth: true
@@ -334,12 +328,10 @@ def view2 -> ui.Entry
                   font.pixelSize: get (ui.lookup s "Theme") "small"
                   color: get (ui.lookup s "Theme") "fgSecondary"
                   text:
-                    value33 = if truthy (get (get (get (ui.lookup s "sv") "win") "runState") "mount_active") then (add (str "Mounted: ") (get (get (get (ui.lookup s "sv") "win") "runState") "mount_snapshot")) else (str "Mount snapshot in Files")
-                    value33
+                    if truthy (get (get (get (ui.lookup s "sv") "win") "runState") "mount_active") then (add (str "Mounted: ") (get (get (get (ui.lookup s "sv") "win") "runState") "mount_snapshot")) else (str "Mount snapshot in Files")
               PushButton
                 text:
-                  value34 = if truthy (get (get (get (ui.lookup s "sv") "win") "runState") "mount_active") then (str "Unmount") else (str "Mount")
-                  value34
+                  if truthy (get (get (get (ui.lookup s "sv") "win") "runState") "mount_active") then (str "Unmount") else (str "Mount")
                 destructive:
                   (seq (get (get (get (ui.lookup s "sv") "win") "runState") "mount_active") (bool true))
                 ui.on "clicked" fn (context:i64, scopeObject:i64, arguments:Array[ui.Value]) -> ui.Value
@@ -371,8 +363,7 @@ def view2 -> ui.Entry
                 height: 9.0
                 radius: 4.5
                 color:
-                  value39 = if truthy (get (get (ui.lookup s "sv") "win") "usingCairn") then (get (ui.lookup s "Theme") "good") else (get (ui.lookup s "Theme") "fgTertiary")
-                  value39
+                  if truthy (get (get (ui.lookup s "sv") "win") "usingCairn") then (get (ui.lookup s "Theme") "good") else (get (ui.lookup s "Theme") "fgTertiary")
               ColumnLayout
                 @attached Layout
                   fillWidth: true
@@ -463,8 +454,7 @@ def view2 -> ui.Entry
                   ui.action "clicked" (fn (s:ui.Scope) -> ui.Value = (call_method (ui.lookup s "sv") "loadSnapshots" []))
             Repeater
               model:
-                value50 = if truthy (get (ui.lookup s "sv") "loading") then (arr []) else (call_method (call_method (get (get (ui.lookup s "sv") "win") "snapshots") "slice" []) "reverse" [])
-                value50
+                if truthy (get (ui.lookup s "sv") "loading") then (arr []) else (call_method (call_method (get (get (ui.lookup s "sv") "win") "snapshots") "slice" []) "reverse" [])
               ui.delegate "delegate" "Item" buildItem_delegate
 
 pub def register -> ()

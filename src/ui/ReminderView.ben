@@ -123,21 +123,18 @@ pub def Rectangle_value_implicitHeight context:i64 scopeObject:i64 -> Value
 
 pub def Rectangle_border_color context:i64 scopeObject:i64 -> Value
   locals = rootScope
-  value18 = if truthy (get (get (get (lookup context scopeObject locals "rv") "win") "reminder") "due") then (call_method (lookup context scopeObject locals "Qt") "rgba" [(get (get (lookup context scopeObject locals "Theme") "warn") "r"), (get (get (lookup context scopeObject locals "Theme") "warn") "g"), (get (get (lookup context scopeObject locals "Theme") "warn") "b"), (num 0.55)]) else (get (lookup context scopeObject locals "Theme") "separator")
-  value18
+  if truthy (get (get (get (lookup context scopeObject locals "rv") "win") "reminder") "due") then (call_method (lookup context scopeObject locals "Qt") "rgba" [(get (get (lookup context scopeObject locals "Theme") "warn") "r"), (get (get (lookup context scopeObject locals "Theme") "warn") "g"), (get (get (lookup context scopeObject locals "Theme") "warn") "b"), (num 0.55)]) else (get (lookup context scopeObject locals "Theme") "separator")
 
 pub def Rectangle_value_color context:i64 scopeObject:i64 -> Value
   locals = rootScope
   if truthy (lnot (get (get (get (lookup context scopeObject locals "rv") "win") "reminder") "enabled"))
     (get (lookup context scopeObject locals "Theme") "fgTertiary")
   else
-    value21 = if truthy (get (get (get (lookup context scopeObject locals "rv") "win") "reminder") "due") then (get (lookup context scopeObject locals "Theme") "warn") else (get (lookup context scopeObject locals "Theme") "good")
-    value21
+    if truthy (get (get (get (lookup context scopeObject locals "rv") "win") "reminder") "due") then (get (lookup context scopeObject locals "Theme") "warn") else (get (lookup context scopeObject locals "Theme") "good")
 
 pub def GLabel_value_text context:i64 scopeObject:i64 -> Value
   locals = rootScope
-  value23 = orDefault (get (get (get (lookup context scopeObject locals "rv") "win") "reminder") "summary_text") (str "Monthly reminder")
-  value23
+  orDefault (get (get (get (lookup context scopeObject locals "rv") "win") "reminder") "summary_text") (str "Monthly reminder")
 
 pub def bind_text_37Callback context:i64 scopeObject:i64 parentEnv:Arc[Object] arguments:Array[Value] -> Value
   locals = childScope parentEnv
@@ -145,8 +142,7 @@ pub def bind_text_37Callback context:i64 scopeObject:i64 parentEnv:Arc[Object] a
   value24 = if truthy (get (get (get (lookup context scopeObject locals "rv") "win") "reminder") "timer_active")
     (str "systemd timer: active")
   else
-    value25 = if truthy (get (get (get (lookup context scopeObject locals "rv") "win") "reminder") "timer_installed") then (str "systemd timer: installed") else (str "systemd timer: not synced")
-    value25
+    if truthy (get (get (get (lookup context scopeObject locals "rv") "win") "reminder") "timer_installed") then (str "systemd timer: installed") else (str "systemd timer: not synced")
   call_method (lookup context scopeObject locals "parts") "push" [value24]
   if truthy (get (get (get (lookup context scopeObject locals "rv") "win") "reminder") "next_timer_run")
     call_method (lookup context scopeObject locals "parts") "push" [(add (str "Next check: ") (get (get (get (lookup context scopeObject locals "rv") "win") "reminder") "next_timer_run"))]
@@ -184,8 +180,7 @@ pub def Rectangle_value_implicitHeight2 context:i64 scopeObject:i64 -> Value
 
 pub def PushButton_value_text context:i64 scopeObject:i64 -> Value
   locals = rootScope
-  value47 = if truthy (get (lookup context scopeObject locals "rv") "saving") then (str "Saving…") else (str "Save Reminder Settings")
-  value47
+  if truthy (get (lookup context scopeObject locals "rv") "saving") then (str "Saving…") else (str "Save Reminder Settings")
 
 pub def GButton_clicked2 context:i64 scopeObject:i64 arguments:Array[Value] -> Value
   locals = rootScope
@@ -209,8 +204,7 @@ pub def Rectangle_value_implicitHeight3 context:i64 scopeObject:i64 -> Value
 
 pub def Rectangle_value_color2 context:i64 scopeObject:i64 -> Value
   locals = rootScope
-  value54 = if truthy (get (lookup context scopeObject locals "Theme") "dark") then (str "#151517") else (str "#f5f5f7")
-  value54
+  if truthy (get (lookup context scopeObject locals "Theme") "dark") then (str "#151517") else (str "#f5f5f7")
 
 pub def build_ReminderView buildRequest:ui_core.BuildReq -> i64
   ui.mount "ReminderView" buildRequest view2

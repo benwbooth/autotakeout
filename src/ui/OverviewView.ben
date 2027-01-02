@@ -65,13 +65,11 @@ pub def fmtCountdown context:i64 scopeObject:i64 arguments:Array[Value] -> Value
 
 pub def Rectangle_border_width context:i64 scopeObject:i64 -> Value
   locals = rootScope
-  value11 = if truthy (lookup context scopeObject locals "current") then (num 1.0) else (num 0.0)
-  value11
+  if truthy (lookup context scopeObject locals "current") then (num 1.0) else (num 0.0)
 
 pub def GLabel_font_weight context:i64 scopeObject:i64 -> Value
   locals = rootScope
-  value14 = if truthy (lookup context scopeObject locals "current") then (get (lookup context scopeObject locals "Font") "DemiBold") else (get (lookup context scopeObject locals "Font") "Normal")
-  value14
+  if truthy (lookup context scopeObject locals "current") then (get (lookup context scopeObject locals "Font") "DemiBold") else (get (lookup context scopeObject locals "Font") "Normal")
 
 pub def buildRectangle_delegate buildRequest:ui_core.BuildReq -> i64
   ui.mount "" buildRequest view1
@@ -95,8 +93,7 @@ def view1 -> ui.Entry
       if truthy (ui.lookup s "current")
         (call_method (ui.lookup s "Qt") "rgba" [(get (get (ui.lookup s "Theme") "accent") "r"), (get (get (ui.lookup s "Theme") "accent") "g"), (get (get (ui.lookup s "Theme") "accent") "b"), (num 0.22)])
       else
-        value10 = if truthy (ui.lookup s "done") then (call_method (ui.lookup s "Qt") "rgba" [(get (get (ui.lookup s "Theme") "good") "r"), (get (get (ui.lookup s "Theme") "good") "g"), (get (get (ui.lookup s "Theme") "good") "b"), (num 0.14)]) else (get (ui.lookup s "Theme") "hover")
-        value10
+        if truthy (ui.lookup s "done") then (call_method (ui.lookup s "Qt") "rgba" [(get (get (ui.lookup s "Theme") "good") "r"), (get (get (ui.lookup s "Theme") "good") "g"), (get (get (ui.lookup s "Theme") "good") "b"), (num 0.14)]) else (get (ui.lookup s "Theme") "hover")
     ui.bind "width" Rectangle_border_width "border"
     border.color: get (ui.lookup s "Theme") "accent"
     Row
@@ -112,8 +109,7 @@ def view1 -> ui.Entry
           if truthy (ui.lookup s "done")
             (get (ui.lookup s "Theme") "good")
           else
-            value13 = if truthy (ui.lookup s "current") then (get (ui.lookup s "Theme") "accent") else (get (ui.lookup s "Theme") "fgTertiary")
-            value13
+            if truthy (ui.lookup s "current") then (get (ui.lookup s "Theme") "accent") else (get (ui.lookup s "Theme") "fgTertiary")
       GLabel
         ui.bind "elide" GLabel_value_elide
         text: ui.lookup s "modelData"
@@ -123,8 +119,7 @@ def view1 -> ui.Entry
           if truthy (ui.lookup s "current")
             (get (ui.lookup s "Theme") "fg")
           else
-            value16 = if truthy (ui.lookup s "done") then (get (ui.lookup s "Theme") "good") else (get (ui.lookup s "Theme") "fgSecondary")
-            value16
+            if truthy (ui.lookup s "done") then (get (ui.lookup s "Theme") "good") else (get (ui.lookup s "Theme") "fgSecondary")
 
 pub def buildRectangle_delegate2 buildRequest:ui_core.BuildReq -> i64
   ui.mount "" buildRequest view2
@@ -170,8 +165,7 @@ def view2 -> ui.Entry
           if truthy (seq (get (ui.lookup s "modelData") "tone") (str "good"))
             (get (ui.lookup s "Theme") "good")
           else
-            value21 = if truthy (seq (get (ui.lookup s "modelData") "tone") (str "warn")) then (get (ui.lookup s "Theme") "warn") else (get (ui.lookup s "Theme") "fg")
-            value21
+            if truthy (seq (get (ui.lookup s "modelData") "tone") (str "warn")) then (get (ui.lookup s "Theme") "warn") else (get (ui.lookup s "Theme") "fg")
       GLabel
         @attached Layout
           fillWidth: true
@@ -203,8 +197,7 @@ def view3 -> ui.Entry
       ui.value "margins" (num 3.0) "anchors"
       radius: get (ui.lookup s "Theme") "radius"
       color:
-        value23 = if truthy (get (ui.lookup s "rma") "containsMouse") then (get (ui.lookup s "Theme") "hover") else (str "transparent")
-        value23
+        if truthy (get (ui.lookup s "rma") "containsMouse") then (get (ui.lookup s "Theme") "hover") else (str "transparent")
     MouseArea
       @id rma
       anchors.fill: ui.lookup s "parent"
@@ -227,8 +220,7 @@ def view3 -> ui.Entry
           if truthy (get (ui.lookup s "modelData") "ok")
             (get (ui.lookup s "Theme") "good")
           else
-            value25 = if truthy (get (ui.lookup s "modelData") "warn") then (get (ui.lookup s "Theme") "warn") else (get (ui.lookup s "Theme") "fgTertiary")
-            value25
+            if truthy (get (ui.lookup s "modelData") "warn") then (get (ui.lookup s "Theme") "warn") else (get (ui.lookup s "Theme") "fgTertiary")
       GLabel
         @attached Layout
           preferredWidth: 175.0
@@ -301,11 +293,9 @@ def view4 -> ui.Entry
         ui.bind "elide" GLabel_value_elide
         font.pixelSize: get (ui.lookup s "Theme") "small"
         color:
-          value30 = if truthy (seq (get (ui.lookup s "modelData") "status") (str "error")) then (get (ui.lookup s "Theme") "danger") else (get (ui.lookup s "Theme") "fg")
-          value30
+          if truthy (seq (get (ui.lookup s "modelData") "status") (str "error")) then (get (ui.lookup s "Theme") "danger") else (get (ui.lookup s "Theme") "fg")
         text:
-          value31 = orDefault (get (ui.lookup s "modelData") "summary") (str "")
-          value31
+          orDefault (get (ui.lookup s "modelData") "summary") (str "")
       GLabel
         ui.bind "elide" GLabel_value_elide
         font.pixelSize: get (ui.lookup s "Theme") "small"
@@ -325,8 +315,7 @@ pub def GLabel_textCallback context:i64 scopeObject:i64 parentEnv:Arc[Object] ar
     (add (str "Cairn · ") value41)
   else
     value43 = orElse (get (get (get (lookup context scopeObject locals "ov") "win") "cfg") "restic_repo") (fn () -> Value = (get (get (get (lookup context scopeObject locals "ov") "win") "cfg") "b2_bucket"))
-    value42 = orDefault value43 (str "No restic repo configured")
-    value42
+    orDefault value43 (str "No restic repo configured")
   obj_put locals "target" value40
   return (add (add (lookup context scopeObject locals "prods") (str "  ·  ")) (lookup context scopeObject locals "target"))
   undefined
@@ -338,8 +327,7 @@ pub def Rectangle_border_color context:i64 scopeObject:i64 -> Value
 pub def Rectangle_border_color2 context:i64 scopeObject:i64 -> Value
   locals = rootScope
   value55 = orElse (get (get (lookup context scopeObject locals "ov") "win") "hasPrompt") (fn () -> Value = (lnot (lnot (get (get (get (lookup context scopeObject locals "ov") "win") "runState") "attention_message"))))
-  value56 = if truthy value55 then (call_method (lookup context scopeObject locals "Qt") "rgba" [(get (get (lookup context scopeObject locals "Theme") "warn") "r"), (get (get (lookup context scopeObject locals "Theme") "warn") "g"), (get (get (lookup context scopeObject locals "Theme") "warn") "b"), (num 0.65)]) else (call_method (lookup context scopeObject locals "Qt") "rgba" [(get (get (lookup context scopeObject locals "Theme") "accent") "r"), (get (get (lookup context scopeObject locals "Theme") "accent") "g"), (get (get (lookup context scopeObject locals "Theme") "accent") "b"), (num 0.5)])
-  value56
+  if truthy value55 then (call_method (lookup context scopeObject locals "Qt") "rgba" [(get (get (lookup context scopeObject locals "Theme") "warn") "r"), (get (get (lookup context scopeObject locals "Theme") "warn") "g"), (get (get (lookup context scopeObject locals "Theme") "warn") "b"), (num 0.65)]) else (call_method (lookup context scopeObject locals "Qt") "rgba" [(get (get (lookup context scopeObject locals "Theme") "accent") "r"), (get (get (lookup context scopeObject locals "Theme") "accent") "g"), (get (get (lookup context scopeObject locals "Theme") "accent") "b"), (num 0.5)])
 
 pub def GLabel_textCallback2 context:i64 scopeObject:i64 parentEnv:Arc[Object] arguments:Array[Value] -> Value
   locals = childScope parentEnv
@@ -443,8 +431,7 @@ pub def Repeater_value_model context:i64 scopeObject:i64 -> Value
   value119 = if truthy (get (get (get (lookup context scopeObject locals "ov") "win") "reminder") "due")
     (str "warn")
   else
-    value120 = if truthy (get (get (get (lookup context scopeObject locals "ov") "win") "envInfo") "effective_last_completed_at") then (str "good") else (str "neutral")
-    value120
+    if truthy (get (get (get (lookup context scopeObject locals "ov") "win") "envInfo") "effective_last_completed_at") then (str "good") else (str "neutral")
   obj_put value117 "tone" value119
   value121 = new_obj
   obj_put value121 "label" (str "Takeout Products")
@@ -459,14 +446,12 @@ pub def Repeater_value_model context:i64 scopeObject:i64 -> Value
   value126 = if truthy (gt (get (get (get (lookup context scopeObject locals "ov") "win") "envInfo") "merged_bytes") (num 0.0))
     (call_method (lookup context scopeObject locals "Theme") "fmtBytes" [(get (get (get (lookup context scopeObject locals "ov") "win") "envInfo") "merged_bytes")])
   else
-    value127 = if truthy (gt (get (get (get (lookup context scopeObject locals "ov") "win") "envInfo") "raw_archives") (num 0.0)) then (call_method (lookup context scopeObject locals "Theme") "fmtBytes" [(get (get (get (lookup context scopeObject locals "ov") "win") "envInfo") "raw_bytes")]) else (str "—")
-    value127
+    if truthy (gt (get (get (get (lookup context scopeObject locals "ov") "win") "envInfo") "raw_archives") (num 0.0)) then (call_method (lookup context scopeObject locals "Theme") "fmtBytes" [(get (get (get (lookup context scopeObject locals "ov") "win") "envInfo") "raw_bytes")]) else (str "—")
   obj_put value125 "value" value126
   value128 = if truthy (gt (get (get (get (lookup context scopeObject locals "ov") "win") "envInfo") "merged_files") (num 0.0))
     (add (call_method (get (get (get (lookup context scopeObject locals "ov") "win") "envInfo") "merged_files") "toLocaleString" []) (str " files verified"))
   else
-    value129 = if truthy (gt (get (get (get (lookup context scopeObject locals "ov") "win") "envInfo") "raw_archives") (num 0.0)) then (add (get (get (get (lookup context scopeObject locals "ov") "win") "envInfo") "raw_archives") (str " raw archive(s)")) else (str "No manifest yet")
-    value129
+    if truthy (gt (get (get (get (lookup context scopeObject locals "ov") "win") "envInfo") "raw_archives") (num 0.0)) then (add (get (get (get (lookup context scopeObject locals "ov") "win") "envInfo") "raw_archives") (str " raw archive(s)")) else (str "No manifest yet")
   obj_put value125 "sub" value128
   obj_put value125 "tone" (str "neutral")
   value130 = new_obj
@@ -474,26 +459,21 @@ pub def Repeater_value_model context:i64 scopeObject:i64 -> Value
   value131 = if truthy (lnot (get (get (get (lookup context scopeObject locals "ov") "win") "reminder") "enabled"))
     (str "Paused")
   else
-    mut value132 = undefined
     if truthy (get (get (get (lookup context scopeObject locals "ov") "win") "reminder") "due")
-      value132 = (str "Due Now")
+      (str "Due Now")
     else
-      value133 = if truthy (get (get (get (lookup context scopeObject locals "ov") "win") "reminder") "snoozed") then (str "Snoozed") else (add (add (str "In ") (get (get (get (lookup context scopeObject locals "ov") "win") "reminder") "days_until_due")) (str "d"))
-      value132 = value133
-    value132
+      if truthy (get (get (get (lookup context scopeObject locals "ov") "win") "reminder") "snoozed") then (str "Snoozed") else (add (add (str "In ") (get (get (get (lookup context scopeObject locals "ov") "win") "reminder") "days_until_due")) (str "d"))
   obj_put value130 "value" value131
   value134 = if truthy (get (get (get (lookup context scopeObject locals "ov") "win") "reminder") "timer_active")
     value135 = orDefault (get (get (get (lookup context scopeObject locals "ov") "win") "reminder") "next_due_date") (str "monthly")
     (add (str "Timer active · ") value135)
   else
-    value136 = if truthy (get (get (get (lookup context scopeObject locals "ov") "win") "reminder") "enabled") then (str "Click Reminder to sync timer") else (str "Disabled")
-    value136
+    if truthy (get (get (get (lookup context scopeObject locals "ov") "win") "reminder") "enabled") then (str "Click Reminder to sync timer") else (str "Disabled")
   obj_put value130 "sub" value134
   value137 = if truthy (get (get (get (lookup context scopeObject locals "ov") "win") "reminder") "due")
     (str "warn")
   else
-    value138 = if truthy (get (get (get (lookup context scopeObject locals "ov") "win") "reminder") "enabled") then (str "good") else (str "neutral")
-    value138
+    if truthy (get (get (get (lookup context scopeObject locals "ov") "win") "reminder") "enabled") then (str "good") else (str "neutral")
   obj_put value130 "tone" value137
   (arr [(object value117), (object value121), (object value125), (object value130)])
 
@@ -506,8 +486,7 @@ pub def Repeater_value_model2 context:i64 scopeObject:i64 -> Value
   obj_put value150 "warn" value152
   obj_put value150 "title" (str "Gmail API OAuth")
   value153 = if truthy (get (get (get (lookup context scopeObject locals "ov") "win") "envInfo") "credentials_ok")
-    value154 = if truthy (get (get (get (lookup context scopeObject locals "ov") "win") "envInfo") "gmail_token_ok") then (str "Credentials & Gmail token ready") else (str "Client JSON found — OAuth sign-in will run on next start")
-    value154
+    if truthy (get (get (get (lookup context scopeObject locals "ov") "win") "envInfo") "gmail_token_ok") then (str "Credentials & Gmail token ready") else (str "Client JSON found — OAuth sign-in will run on next start")
   else
     (str "Missing client_secret_*.json — select in Configuration")
   obj_put value150 "detail" value153
@@ -529,8 +508,7 @@ pub def Repeater_value_model2 context:i64 scopeObject:i64 -> Value
     (bool true)
   else
     value164 = andThen (get (get (get (lookup context scopeObject locals "ov") "win") "envInfo") "restic_configured") (fn () -> Value = (get (get (get (lookup context scopeObject locals "ov") "win") "envInfo") "b2_secrets_ok"))
-    value163 = andThen (value164) (fn () -> Value = (get (get (get (lookup context scopeObject locals "ov") "win") "envInfo") "restic_password_ok"))
-    value163
+    andThen (value164) (fn () -> Value = (get (get (get (lookup context scopeObject locals "ov") "win") "envInfo") "restic_password_ok"))
   obj_put value161 "ok" value162
   value166 = andThen (lnot (get (get (lookup context scopeObject locals "ov") "win") "usingCairn")) (fn () -> Value = (get (get (get (lookup context scopeObject locals "ov") "win") "envInfo") "restic_configured"))
   value165 = andThen (value166) (fn () -> Value = orElse (lnot (get (get (get (lookup context scopeObject locals "ov") "win") "envInfo") "b2_secrets_ok")) (fn () -> Value = (lnot (get (get (get (lookup context scopeObject locals "ov") "win") "envInfo") "restic_password_ok"))))
@@ -542,14 +520,12 @@ pub def Repeater_value_model2 context:i64 scopeObject:i64 -> Value
     value171 = if truthy (get (get (get (lookup context scopeObject locals "ov") "win") "cairnInfo") "effective_plan_name") then (add (str "  ·  Plan: ") (get (get (get (lookup context scopeObject locals "ov") "win") "cairnInfo") "effective_plan_name")) else (str "  ·  Plan auto-created on first backup")
     (add (add (str "Repo: ") value170) value171)
   else
-    mut value172 = undefined
     if truthy (get (get (get (lookup context scopeObject locals "ov") "win") "envInfo") "restic_configured")
       value173 = orElse (get (get (get (lookup context scopeObject locals "ov") "win") "cfg") "restic_repo") (fn () -> Value = (add (str "b2:") (get (get (get (lookup context scopeObject locals "ov") "win") "cfg") "b2_bucket")))
       value174 = if truthy (get (get (get (lookup context scopeObject locals "ov") "win") "envInfo") "b2_secrets_ok") then (str " · B2 keys stored") else (str " · B2 keys needed")
-      value172 = (add value173 value174)
+      (add value173 value174)
     else
-      value172 = (str "Optional — link a Cairn repo or B2 bucket")
-    value172
+      (str "Optional — link a Cairn repo or B2 bucket")
   obj_put value161 "detail" value169
   value175 = new_obj
   obj_put value175 "ok" (seq (get (get (lookup context scopeObject locals "ov") "win") "latchAvailable") (bool true))
@@ -663,8 +639,7 @@ def view5 -> ui.Entry
             text: get (get (ui.lookup s "ov") "win") "startLabel"
             primary: true
             tip:
-              value44 = if truthy (get (get (get (ui.lookup s "ov") "win") "runState") "resumable") then (str "Continue the stopped Takeout run where it left off: archives already downloaded are kept") else (str "Check Gmail, create/wait for Takeout export, download, merge, and back up to restic")
-              value44
+              if truthy (get (get (get (ui.lookup s "ov") "win") "runState") "resumable") then (str "Continue the stopped Takeout run where it left off: archives already downloaded are kept") else (str "Check Gmail, create/wait for Takeout export, download, merge, and back up to restic")
             ui.on "clicked" fn (context:i64, scopeObject:i64, arguments:Array[ui.Value]) -> ui.Value
               locals = rootScope
               value45 = new_obj
@@ -732,8 +707,7 @@ def view5 -> ui.Entry
                 color: get (ui.lookup s "Theme") "fgSecondary"
                 text:
                   value51 = andThen (sne (get (get (get (ui.lookup s "ov") "win") "reminder") "days_since_last") nullValue) (fn () -> Value = (sne (get (get (get (ui.lookup s "ov") "win") "reminder") "days_since_last") undefined))
-                  value52 = if truthy value51 then (add (add (str "Your last completed Takeout backup was ") (get (get (get (ui.lookup s "ov") "win") "reminder") "days_since_last")) (str " days ago. Ready to start a fresh export?")) else (str "No completed Takeout backup has been recorded yet. Start a run to export and back up your Google data.")
-                  value52
+                  if truthy value51 then (add (add (str "Your last completed Takeout backup was ") (get (get (get (ui.lookup s "ov") "win") "reminder") "days_since_last")) (str " days ago. Ready to start a fresh export?")) else (str "No completed Takeout backup has been recorded yet. Start a run to export and back up your Google data.")
             PushButton
               text: "Snooze 3d"
               tip: "Remind me again in 3 days"
@@ -785,8 +759,7 @@ def view5 -> ui.Entry
                   ui.bind "elide" GLabel_value_elide
                   font.weight: get (ui.lookup s "Font") "DemiBold"
                   text:
-                    value59 = orDefault (get (get (get (ui.lookup s "ov") "win") "runState") "label") (str "Running Autotakeout")
-                    value59
+                    orDefault (get (get (get (ui.lookup s "ov") "win") "runState") "label") (str "Running Autotakeout")
                 GLabel
                   @attached Layout
                     fillWidth: true
@@ -796,8 +769,7 @@ def view5 -> ui.Entry
                   ui.bind "elide" GLabel_value_elide
                   font.pixelSize: get (ui.lookup s "Theme") "small"
                   color:
-                    value61 = if truthy (get (get (ui.lookup s "ov") "win") "hasPrompt") then (get (ui.lookup s "Theme") "warn") else (get (ui.lookup s "Theme") "fgSecondary")
-                    value61
+                    if truthy (get (get (ui.lookup s "ov") "win") "hasPrompt") then (get (ui.lookup s "Theme") "warn") else (get (ui.lookup s "Theme") "fgSecondary")
                   ui.bind "text" fn (context:i64, scopeObject:i64) -> ui.Value
                     locals = rootScope
                     (GLabel_textCallback2 context scopeObject locals [])
@@ -843,8 +815,7 @@ def view5 -> ui.Entry
                   wrapMode: get (ui.lookup s "Text") "WordWrap"
                   ui.bind "elide" GLabel_value_elide
                   text:
-                    value67 = orDefault (get (get (get (ui.lookup s "ov") "win") "runState") "attention_message") (str "")
-                    value67
+                    orDefault (get (get (get (ui.lookup s "ov") "win") "runState") "attention_message") (str "")
             Flow
               visible:
                 (seq (get (get (get (ui.lookup s "ov") "win") "runState") "kind") (str "takeout"))
@@ -886,8 +857,7 @@ def view5 -> ui.Entry
                   fillWidth: true
                 mono: true
                 label:
-                  value83 = orDefault (get (get (ui.lookup s "parent") "rs") "download_filename") (str "")
-                  value83
+                  orDefault (get (get (ui.lookup s "parent") "rs") "download_filename") (str "")
                 ui.bind "status" fn (context:i64, scopeObject:i64) -> ui.Value
                   locals = rootScope
                   (ProgressLine_statusCallback context scopeObject locals [])
@@ -934,8 +904,7 @@ def view5 -> ui.Entry
                   value107
                 mono: true
                 label:
-                  value112 = orDefault (get (get (ui.lookup s "parent") "rs") "extract_filename") (str "")
-                  value112
+                  orDefault (get (get (ui.lookup s "parent") "rs") "extract_filename") (str "")
                 status:
                   value113 = orDefault (get (get (ui.lookup s "parent") "rs") "extract_percent") (num 0.0)
                   (add (call_method (ui.lookup s "Math") "round" [value113]) (str "%"))
@@ -982,21 +951,18 @@ def view5 -> ui.Entry
               spacing: 8.0
               PushButton
                 text:
-                  value141 = if truthy (get (get (ui.lookup s "ov") "win") "usingCairn") then (str "Back Up via Cairn") else (str "Backup Merged to Restic")
-                  value141
+                  if truthy (get (get (ui.lookup s "ov") "win") "usingCairn") then (str "Back Up via Cairn") else (str "Backup Merged to Restic")
                 enabled:
                   (lnot (get (get (get (ui.lookup s "ov") "win") "runState") "active"))
                 tip:
-                  value142 = if truthy (get (get (ui.lookup s "ov") "win") "usingCairn") then (str "Run the linked Google Takeout backup plan in Cairn") else (str "Back up and verify already-extracted files without touching Gmail or Takeout")
-                  value142
+                  if truthy (get (get (ui.lookup s "ov") "win") "usingCairn") then (str "Run the linked Google Takeout backup plan in Cairn") else (str "Back up and verify already-extracted files without touching Gmail or Takeout")
                 ui.action "clicked" (fn (s:ui.Scope) -> ui.Value = (call_method (get (ui.lookup s "ov") "win") "startBackup" []))
               PushButton
                 text: "Verify Backup"
                 enabled:
                   (lnot (get (get (get (ui.lookup s "ov") "win") "runState") "active"))
                 tip:
-                  value143 = if truthy (get (get (ui.lookup s "ov") "win") "usingCairn") then (str "Run integrity check on the linked Cairn repository") else (str "Verify restic manifest, sample hashes, and 1% data check")
-                  value143
+                  if truthy (get (get (ui.lookup s "ov") "win") "usingCairn") then (str "Run integrity check on the linked Cairn repository") else (str "Verify restic manifest, sample hashes, and 1% data check")
                 ui.action "clicked" (fn (s:ui.Scope) -> ui.Value = (call_method (get (ui.lookup s "ov") "win") "startVerify" [(bool false)]))
               PushButton
                 text: "Extract Raw Archives"
@@ -1018,8 +984,7 @@ def view5 -> ui.Entry
                 ui.action "clicked" (fn (s:ui.Scope) -> ui.Value = (call_method (get (ui.lookup s "ov") "win") "openCairn" [(str ""), (str "")]))
               PushButton
                 text:
-                  value144 = if truthy (get (get (get (ui.lookup s "ov") "win") "runState") "mount_active") then (str "Unmount Snapshot") else (str "Mount Latest Snapshot")
-                  value144
+                  if truthy (get (get (get (ui.lookup s "ov") "win") "runState") "mount_active") then (str "Unmount Snapshot") else (str "Mount Latest Snapshot")
                 tip: "FUSE-mount the latest restic snapshot in your file manager"
                 ui.on "clicked" fn (context:i64, scopeObject:i64, arguments:Array[ui.Value]) -> ui.Value
                   locals = rootScope

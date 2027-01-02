@@ -198,8 +198,7 @@ pub def PushButton_clicked context:i64 scopeObject:i64 arguments:Array[Value] ->
 
 pub def PushButton_value_text context:i64 scopeObject:i64 -> Value
   locals = rootScope
-  value53 = if truthy (get (lookup context scopeObject locals "cv") "saving") then (str "Saving…") else (str "Save Changes")
-  value53
+  if truthy (get (lookup context scopeObject locals "cv") "saving") then (str "Saving…") else (str "Save Changes")
 
 pub def Rectangle_value_implicitHeight context:i64 scopeObject:i64 -> Value
   locals = rootScope
@@ -298,8 +297,7 @@ pub def GLabel_value_text2 context:i64 scopeObject:i64 -> Value
   if truthy (seq (get (lookup context scopeObject locals "backendSeg") "current") (num 0.0))
     (str "Runs backups, integrity checks, and snapshot browsing natively through Cairn.")
   else
-    value94 = if truthy (get (get (get (lookup context scopeObject locals "cv") "win") "envInfo") "b2_secrets_ok") then (str "Direct restic mode · B2 keys stored in ~/.local/state/autotakeout/secrets.json (0600)") else (str "Direct restic mode · No B2 application keys stored yet")
-    value94
+    if truthy (get (get (get (lookup context scopeObject locals "cv") "win") "envInfo") "b2_secrets_ok") then (str "Direct restic mode · B2 keys stored in ~/.local/state/autotakeout/secrets.json (0600)") else (str "Direct restic mode · No B2 application keys stored yet")
 
 pub def backendSeg_value_model context:i64 scopeObject:i64 -> Value
   locals = rootScope
@@ -344,8 +342,7 @@ pub def PushButton_clicked7 context:i64 scopeObject:i64 arguments:Array[Value] -
 
 pub def GLabel_value_text3 context:i64 scopeObject:i64 -> Value
   locals = rootScope
-  value110 = if truthy (get (get (get (lookup context scopeObject locals "cv") "win") "cairnInfo") "effective_plan_name") then (add (add (add (add (str "Linked Cairn Plan: ") (get (get (get (lookup context scopeObject locals "cv") "win") "cairnInfo") "effective_plan_name")) (str " (")) (get (get (get (lookup context scopeObject locals "cv") "win") "cairnInfo") "effective_plan_id")) (str ")")) else (str "No \"Google Takeout\" plan in Cairn yet — click Create Plan or it will be created automatically on backup.")
-  value110
+  if truthy (get (get (get (lookup context scopeObject locals "cv") "win") "cairnInfo") "effective_plan_name") then (add (add (add (add (str "Linked Cairn Plan: ") (get (get (get (lookup context scopeObject locals "cv") "win") "cairnInfo") "effective_plan_name")) (str " (")) (get (get (get (lookup context scopeObject locals "cv") "win") "cairnInfo") "effective_plan_id")) (str ")")) else (str "No \"Google Takeout\" plan in Cairn yet — click Create Plan or it will be created automatically on backup.")
 
 pub def PushButton_value_visible context:i64 scopeObject:i64 -> Value
   locals = rootScope
@@ -373,8 +370,7 @@ pub def ColumnLayout_value_visible2 context:i64 scopeObject:i64 -> Value
 
 pub def PushButton_value_text2 context:i64 scopeObject:i64 -> Value
   locals = rootScope
-  value126 = if truthy (get (get (get (lookup context scopeObject locals "cv") "win") "envInfo") "b2_secrets_ok") then (str "Update B2 Keys…") else (str "Set B2 Keys…")
-  value126
+  if truthy (get (get (get (lookup context scopeObject locals "cv") "win") "envInfo") "b2_secrets_ok") then (str "Update B2 Keys…") else (str "Set B2 Keys…")
 
 pub def PushButton_clicked9 context:i64 scopeObject:i64 arguments:Array[Value] -> Value
   locals = rootScope

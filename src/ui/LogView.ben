@@ -54,11 +54,9 @@ def view1 -> ui.Entry
             text:
               if truthy (get (get (get (ui.lookup s "lv") "win") "runState") "active")
                 value4 = orElse (get (get (get (ui.lookup s "lv") "win") "runState") "phase_detail") (fn () -> Value = (get (get (get (ui.lookup s "lv") "win") "runState") "label"))
-                value3 = orDefault value4 (str "Running…")
-                value3
+                orDefault value4 (str "Running…")
               else
-                value5 = if truthy (get (get (get (ui.lookup s "lv") "win") "runState") "exit_status") then (add (str "Last status: ") (get (get (get (ui.lookup s "lv") "win") "runState") "exit_status")) else (str "No active run")
-                value5
+                if truthy (get (get (get (ui.lookup s "lv") "win") "runState") "exit_status") then (add (str "Last status: ") (get (get (get (ui.lookup s "lv") "win") "runState") "exit_status")) else (str "No active run")
         GCheck
           text: "Auto-scroll"
           checked: get (ui.lookup s "lv") "autoScroll"
@@ -110,8 +108,7 @@ def view1 -> ui.Entry
           fillHeight: true
         radius: get (ui.lookup s "Theme") "glassRadius"
         color:
-          value10 = if truthy (get (ui.lookup s "Theme") "dark") then (str "#151517") else (str "#f5f5f7")
-          value10
+          if truthy (get (ui.lookup s "Theme") "dark") then (str "#151517") else (str "#f5f5f7")
         border.color: get (ui.lookup s "Theme") "separator"
         Flickable
           @id logFlick
@@ -140,8 +137,7 @@ def view1 -> ui.Entry
             selectionColor: get (ui.lookup s "Theme") "accent"
             selectedTextColor: get (ui.lookup s "Theme") "accentText"
             text:
-              value12 = orDefault (get (get (get (ui.lookup s "lv") "win") "at") "logText") (str "Ready. Click \"Start Takeout Run\" to begin watching Gmail and downloading your Google Takeout archives.")
-              value12
+              orDefault (get (get (get (ui.lookup s "lv") "win") "at") "logText") (str "Ready. Click \"Start Takeout Run\" to begin watching Gmail and downloading your Google Takeout archives.")
             ui.on "textChanged" fn (context:i64, scopeObject:i64, arguments:Array[ui.Value]) -> ui.Value
               locals = rootScope
               if truthy (get (lookup context scopeObject locals "lv") "autoScroll")

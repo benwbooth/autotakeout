@@ -30,8 +30,7 @@ def view1 -> ui.Entry
     dotColor: "transparent"
     tip: ""
     width:
-      value0 = if truthy (ui.lookup s "parent") then (get (ui.lookup s "parent") "width") else (num 220.0)
-      value0
+      if truthy (ui.lookup s "parent") then (get (ui.lookup s "parent") "width") else (num 220.0)
     height: get (ui.lookup s "Theme") "sidebarRow"
     Rectangle
       anchors.fill: ui.lookup s "parent"
@@ -42,8 +41,7 @@ def view1 -> ui.Entry
         if truthy (get (ui.lookup s "r") "selected")
           (get (ui.lookup s "Theme") "accent")
         else
-          value2 = if truthy (get (ui.lookup s "ma") "containsMouse") then (get (ui.lookup s "Theme") "hover") else (str "transparent")
-          value2
+          if truthy (get (ui.lookup s "ma") "containsMouse") then (get (ui.lookup s "Theme") "hover") else (str "transparent")
     Row
       anchors.left: get (ui.lookup s "parent") "left"
       ui.value "leftMargin" (num 16.0) "anchors"
@@ -56,13 +54,11 @@ def view1 -> ui.Entry
         size: 16.0
         anchors.verticalCenter: get (ui.lookup s "parent") "verticalCenter"
         tint:
-          value3 = if truthy (get (ui.lookup s "r") "selected") then (get (ui.lookup s "Theme") "accentText") else (get (ui.lookup s "Theme") "fgSecondary")
-          value3
+          if truthy (get (ui.lookup s "r") "selected") then (get (ui.lookup s "Theme") "accentText") else (get (ui.lookup s "Theme") "fgSecondary")
       GLabel
         text: get (ui.lookup s "r") "label"
         color:
-          value4 = if truthy (get (ui.lookup s "r") "selected") then (get (ui.lookup s "Theme") "accentText") else (get (ui.lookup s "Theme") "fg")
-          value4
+          if truthy (get (ui.lookup s "r") "selected") then (get (ui.lookup s "Theme") "accentText") else (get (ui.lookup s "Theme") "fg")
         elide: get (ui.lookup s "Text") "ElideRight"
         width:
           (call_method (ui.lookup s "Math") "max" [(num 20.0), (sub (get (ui.lookup s "parent") "width") (num 24.0))])
@@ -80,8 +76,7 @@ def view1 -> ui.Entry
         radius: 3.5
         anchors.verticalCenter: get (ui.lookup s "parent") "verticalCenter"
         color:
-          value5 = if truthy (get (ui.lookup s "r") "selected") then (get (ui.lookup s "Theme") "accentText") else (get (ui.lookup s "r") "dotColor")
-          value5
+          if truthy (get (ui.lookup s "r") "selected") then (get (ui.lookup s "Theme") "accentText") else (get (ui.lookup s "r") "dotColor")
       Rectangle
         visible: gt (get (ui.lookup s "r") "count") (num 0.0)
         height: 17.0
@@ -93,8 +88,7 @@ def view1 -> ui.Entry
           if truthy (get (ui.lookup s "r") "selected")
             (call_method (ui.lookup s "Qt") "rgba" [(num 1.0), (num 1.0), (num 1.0), (num 0.25)])
           else
-            value7 = if truthy (get (ui.lookup s "r") "alert") then (get (ui.lookup s "Theme") "danger") else (get (ui.lookup s "Theme") "field")
-            value7
+            if truthy (get (ui.lookup s "r") "alert") then (get (ui.lookup s "Theme") "danger") else (get (ui.lookup s "Theme") "field")
         GLabel
           @id n
           anchors.centerIn: ui.lookup s "parent"
@@ -105,8 +99,7 @@ def view1 -> ui.Entry
           ui.value "bold" (bool true) "font"
           color:
             value8 = orElse (get (ui.lookup s "r") "alert") (fn () -> Value = (get (ui.lookup s "r") "selected"))
-            value9 = if truthy value8 then (str "white") else (get (ui.lookup s "Theme") "fgSecondary")
-            value9
+            if truthy value8 then (str "white") else (get (ui.lookup s "Theme") "fgSecondary")
     MouseArea
       @id ma
       anchors.fill: ui.lookup s "parent"
@@ -127,8 +120,7 @@ def view2 -> ui.Entry
     @property label: string = (str "")
     label: ""
     width:
-      value11 = if truthy (ui.lookup s "parent") then (get (ui.lookup s "parent") "width") else (num 220.0)
-      value11
+      if truthy (ui.lookup s "parent") then (get (ui.lookup s "parent") "width") else (num 220.0)
     height:
       (call_method (ui.lookup s "Math") "round" [(mul (num 30.0) (get (ui.lookup s "Theme") "pt"))])
     GLabel
@@ -179,13 +171,10 @@ def view3 -> ui.Entry
             if truthy (get (get (get (ui.lookup s "sb") "win") "runState") "active")
               (get (ui.lookup s "Theme") "accent")
             else
-              mut value14 = undefined
               if truthy (get (get (get (ui.lookup s "sb") "win") "reminder") "due")
-                value14 = (get (ui.lookup s "Theme") "warn")
+                (get (ui.lookup s "Theme") "warn")
               else
-                value15 = if truthy (seq (get (get (get (ui.lookup s "sb") "win") "runState") "exit_status") (str "error")) then (get (ui.lookup s "Theme") "danger") else (str "transparent")
-                value14 = value15
-              value14
+                if truthy (seq (get (get (get (ui.lookup s "sb") "win") "runState") "exit_status") (str "error")) then (get (ui.lookup s "Theme") "danger") else (str "transparent")
           tip: "Takeout pipeline status, readiness, and quick actions (Ctrl+1)"
           ui.action "clicked" (fn (s:ui.Scope) -> ui.Value = (call_method (get (ui.lookup s "sb") "win") "go" [(str "overview")]))
         Sidebar.NavRow
@@ -195,8 +184,7 @@ def view3 -> ui.Entry
           selected:
             (seq (get (get (ui.lookup s "sb") "win") "page") (str "log"))
           dotColor:
-            value16 = if truthy (get (get (get (ui.lookup s "sb") "win") "runState") "active") then (get (ui.lookup s "Theme") "good") else (str "transparent")
-            value16
+            if truthy (get (get (get (ui.lookup s "sb") "win") "runState") "active") then (get (ui.lookup s "Theme") "good") else (str "transparent")
           tip: "Live log stream from autotakeout.py (Ctrl+2)"
           ui.action "clicked" (fn (s:ui.Scope) -> ui.Value = (call_method (get (ui.lookup s "sb") "win") "go" [(str "log")]))
         Sidebar.NavRow
@@ -217,8 +205,7 @@ def view3 -> ui.Entry
             if truthy (get (get (get (ui.lookup s "sb") "win") "reminder") "due")
               (get (ui.lookup s "Theme") "warn")
             else
-              value18 = if truthy (get (get (get (ui.lookup s "sb") "win") "reminder") "enabled") then (get (ui.lookup s "Theme") "good") else (get (ui.lookup s "Theme") "fgTertiary")
-              value18
+              if truthy (get (get (get (ui.lookup s "sb") "win") "reminder") "enabled") then (get (ui.lookup s "Theme") "good") else (get (ui.lookup s "Theme") "fgTertiary")
           tip: "Configure monthly backup reminders via systemd --user timer (Ctrl+4)"
           ui.action "clicked" (fn (s:ui.Scope) -> ui.Value = (call_method (get (ui.lookup s "sb") "win") "go" [(str "reminder")]))
         Sidebar.NavRow
@@ -228,8 +215,7 @@ def view3 -> ui.Entry
             (seq (get (get (ui.lookup s "sb") "win") "page") (str "config"))
           dotColor:
             value19 = orElse (lnot (get (get (get (ui.lookup s "sb") "win") "envInfo") "credentials_ok")) (fn () -> Value = (lnot (get (get (get (ui.lookup s "sb") "win") "envInfo") "browser_ok")))
-            value20 = if truthy value19 then (get (ui.lookup s "Theme") "warn") else (str "transparent")
-            value20
+            if truthy value19 then (get (ui.lookup s "Theme") "warn") else (str "transparent")
           tip: "Takeout products, Gmail OAuth, paths, and Backblaze B2 / restic (Ctrl+5)"
           ui.action "clicked" (fn (s:ui.Scope) -> ui.Value = (call_method (get (ui.lookup s "sb") "win") "go" [(str "config")]))
         Item
@@ -244,23 +230,18 @@ def view3 -> ui.Entry
           icon:
             (call_method (ui.lookup s "Theme") "glyph" [(str "drive-harddisk|folder-cloud")])
           dotColor:
-            value21 = if truthy (get (get (ui.lookup s "sb") "win") "usingCairn") then (get (ui.lookup s "Theme") "good") else (str "transparent")
-            value21
+            if truthy (get (get (ui.lookup s "sb") "win") "usingCairn") then (get (ui.lookup s "Theme") "good") else (str "transparent")
           tip:
-            value22 = if truthy (get (get (get (ui.lookup s "sb") "win") "cairnInfo") "effective_repo_name") then (add (add (str "Open ") (get (get (get (ui.lookup s "sb") "win") "cairnInfo") "effective_repo_name")) (str " in Cairn backup manager")) else (str "Open Cairn backup manager")
-            value22
+            if truthy (get (get (get (ui.lookup s "sb") "win") "cairnInfo") "effective_repo_name") then (add (add (str "Open ") (get (get (get (ui.lookup s "sb") "win") "cairnInfo") "effective_repo_name")) (str " in Cairn backup manager")) else (str "Open Cairn backup manager")
           ui.action "clicked" (fn (s:ui.Scope) -> ui.Value = (call_method (get (ui.lookup s "sb") "win") "openCairn" [(str ""), (str "")]))
         Sidebar.NavRow
           label:
-            value23 = if truthy (get (get (get (ui.lookup s "sb") "win") "runState") "mount_active") then (str "Unmount Snapshot") else (str "Mount Latest Snapshot")
-            value23
+            if truthy (get (get (get (ui.lookup s "sb") "win") "runState") "mount_active") then (str "Unmount Snapshot") else (str "Mount Latest Snapshot")
           icon: "drive-removable-media|folder-remote|folder"
           dotColor:
-            value24 = if truthy (get (get (get (ui.lookup s "sb") "win") "runState") "mount_active") then (get (ui.lookup s "Theme") "good") else (str "transparent")
-            value24
+            if truthy (get (get (get (ui.lookup s "sb") "win") "runState") "mount_active") then (get (ui.lookup s "Theme") "good") else (str "transparent")
           tip:
-            value25 = if truthy (get (get (get (ui.lookup s "sb") "win") "runState") "mount_active") then (add (str "Stop FUSE mount for ") (get (get (get (ui.lookup s "sb") "win") "runState") "mount_snapshot")) else (str "FUSE-mount the latest restic snapshot and open it in Files")
-            value25
+            if truthy (get (get (get (ui.lookup s "sb") "win") "runState") "mount_active") then (add (str "Stop FUSE mount for ") (get (get (get (ui.lookup s "sb") "win") "runState") "mount_snapshot")) else (str "FUSE-mount the latest restic snapshot and open it in Files")
           ui.on "clicked" fn (context:i64, scopeObject:i64, arguments:Array[ui.Value]) -> ui.Value
             locals = rootScope
             value26 = if truthy (get (get (get (lookup context scopeObject locals "sb") "win") "runState") "mount_active") then (call_method (get (lookup context scopeObject locals "sb") "win") "unmountSnapshot" []) else (call_method (get (lookup context scopeObject locals "sb") "win") "mountSnapshot" [(str "")])
@@ -281,8 +262,7 @@ def view3 -> ui.Entry
           label: "Merged Output"
           icon: "folder-open|folder"
           tip:
-            value27 = orDefault (get (get (get (ui.lookup s "sb") "win") "envInfo") "merged_dir") (str "Open merged Takeout directory")
-            value27
+            orDefault (get (get (get (ui.lookup s "sb") "win") "envInfo") "merged_dir") (str "Open merged Takeout directory")
           ui.on "clicked" fn (context:i64, scopeObject:i64, arguments:Array[ui.Value]) -> ui.Value
             locals = rootScope
             if truthy (get (get (get (lookup context scopeObject locals "sb") "win") "envInfo") "merged_dir")
@@ -292,11 +272,9 @@ def view3 -> ui.Entry
           label: "Raw Archives"
           icon: "package-x-generic|folder-download|folder"
           count:
-            value28 = orDefault (get (get (get (ui.lookup s "sb") "win") "envInfo") "raw_archives") (num 0.0)
-            value28
+            orDefault (get (get (get (ui.lookup s "sb") "win") "envInfo") "raw_archives") (num 0.0)
           tip:
-            value29 = orDefault (get (get (get (ui.lookup s "sb") "win") "envInfo") "raw_dir") (str "Open raw .tgz archive directory")
-            value29
+            orDefault (get (get (get (ui.lookup s "sb") "win") "envInfo") "raw_dir") (str "Open raw .tgz archive directory")
           ui.on "clicked" fn (context:i64, scopeObject:i64, arguments:Array[ui.Value]) -> ui.Value
             locals = rootScope
             if truthy (get (get (get (lookup context scopeObject locals "sb") "win") "envInfo") "raw_dir")
