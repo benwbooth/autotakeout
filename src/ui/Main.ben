@@ -344,152 +344,48 @@ pub def menuAction context:i64 scopeObject:i64 arguments:Array[Value] -> Value
   locals = rootScope
   obj_put locals "id" (arg arguments 0)
   value43 = (lookup context scopeObject locals "id")
-  mut value44: i64 = -1
-  if value44 < 0
-    if strict_eq value43 (str "about")
-      value44 = 0
-  if value44 < 0
-    if strict_eq value43 (str "settings")
-      value44 = 1
-  if value44 < 0
-    if strict_eq value43 (str "hide")
-      value44 = 2
-  if value44 < 0
-    if strict_eq value43 (str "quit")
-      value44 = 3
-  if value44 < 0
-    if strict_eq value43 (str "start")
-      value44 = 4
-  if value44 < 0
-    if strict_eq value43 (str "customrun")
-      value44 = 5
-  if value44 < 0
-    if strict_eq value43 (str "checknow")
-      value44 = 6
-  if value44 < 0
-    if strict_eq value43 (str "stop")
-      value44 = 7
-  if value44 < 0
-    if strict_eq value43 (str "backup")
-      value44 = 8
-  if value44 < 0
-    if strict_eq value43 (str "verify")
-      value44 = 9
-  if value44 < 0
-    if strict_eq value43 (str "login")
-      value44 = 10
-  if value44 < 0
-    if strict_eq value43 (str "cairn")
-      value44 = 11
-  if value44 < 0
-    if strict_eq value43 (str "latch")
-      value44 = 12
-  if value44 < 0
-    if strict_eq value43 (str "overview")
-      value44 = 13
-  if value44 < 0
-    if strict_eq value43 (str "log")
-      value44 = 14
-  if value44 < 0
-    if strict_eq value43 (str "snapshots")
-      value44 = 15
-  if value44 < 0
-    if strict_eq value43 (str "reminder")
-      value44 = 16
-  if value44 < 0
-    if strict_eq value43 (str "config")
-      value44 = 17
-  if value44 < 0
-    if strict_eq value43 (str "refresh")
-      value44 = 18
-  if value44 < 0
-    if strict_eq value43 (str "sidebar")
-      value44 = 19
-  mut value45 = false
-  while true
-    if value45 or value44 == 0
-      value45 = true
-      call_method (lookup context scopeObject locals "toast") "show" [(str "Autotakeout — Google Takeout & restic backup GUI for Hearth")]
-      break
-    if value45 or value44 == 1
-      value45 = true
-      call_method (lookup context scopeObject locals "settingsSheet") "openSettings" []
-      break
-    if value45 or value44 == 2
-      value45 = true
-      invoke context scopeObject locals "hideToTray" []
-      break
-    if value45 or value44 == 3
-      value45 = true
-      call_method (lookup context scopeObject locals "at") "quitApp" []
-      break
-    if value45 or value44 == 4
-      value45 = true
-      value46 = new_obj
-      invoke context scopeObject locals "startTakeout" [(object value46)]
-      break
-    if value45 or value44 == 5
-      value45 = true
-      invoke context scopeObject locals "openRunOptions" []
-      break
-    if value45 or value44 == 6
-      value45 = true
-      invoke context scopeObject locals "checkGmailNow" []
-      break
-    if value45 or value44 == 7
-      value45 = true
-      invoke context scopeObject locals "stopRun" []
-      break
-    if value45 or value44 == 8
-      value45 = true
-      invoke context scopeObject locals "startBackup" []
-      break
-    if value45 or value44 == 9
-      value45 = true
-      invoke context scopeObject locals "startVerify" [(bool false)]
-      break
-    if value45 or value44 == 10
-      value45 = true
-      invoke context scopeObject locals "startLogin" []
-      break
-    if value45 or value44 == 11
-      value45 = true
-      invoke context scopeObject locals "openCairn" [(str ""), (str "")]
-      break
-    if value45 or value44 == 12
-      value45 = true
-      invoke context scopeObject locals "openLatch" [(str "")]
-      break
-    if value45 or value44 == 13
-      value45 = true
-      invoke context scopeObject locals "go" [(str "overview")]
-      break
-    if value45 or value44 == 14
-      value45 = true
-      invoke context scopeObject locals "go" [(str "log")]
-      break
-    if value45 or value44 == 15
-      value45 = true
-      invoke context scopeObject locals "go" [(str "snapshots")]
-      break
-    if value45 or value44 == 16
-      value45 = true
-      invoke context scopeObject locals "go" [(str "reminder")]
-      break
-    if value45 or value44 == 17
-      value45 = true
-      invoke context scopeObject locals "go" [(str "config")]
-      break
-    if value45 or value44 == 18
-      value45 = true
-      call_method (lookup context scopeObject locals "at") "refresh" []
-      call_method (lookup context scopeObject locals "toast") "show" [(str "Status refreshed")]
-      break
-    if value45 or value44 == 19
-      value45 = true
-      invoke context scopeObject locals "toggleSidebar" []
-      break
-    break
+  if strict_eq value43 (str "about")
+    call_method (lookup context scopeObject locals "toast") "show" [(str "Autotakeout — Google Takeout & restic backup GUI for Hearth")]
+  else if strict_eq value43 (str "settings")
+    call_method (lookup context scopeObject locals "settingsSheet") "openSettings" []
+  else if strict_eq value43 (str "hide")
+    invoke context scopeObject locals "hideToTray" []
+  else if strict_eq value43 (str "quit")
+    call_method (lookup context scopeObject locals "at") "quitApp" []
+  else if strict_eq value43 (str "start")
+    value46 = new_obj
+    invoke context scopeObject locals "startTakeout" [(object value46)]
+  else if strict_eq value43 (str "customrun")
+    invoke context scopeObject locals "openRunOptions" []
+  else if strict_eq value43 (str "checknow")
+    invoke context scopeObject locals "checkGmailNow" []
+  else if strict_eq value43 (str "stop")
+    invoke context scopeObject locals "stopRun" []
+  else if strict_eq value43 (str "backup")
+    invoke context scopeObject locals "startBackup" []
+  else if strict_eq value43 (str "verify")
+    invoke context scopeObject locals "startVerify" [(bool false)]
+  else if strict_eq value43 (str "login")
+    invoke context scopeObject locals "startLogin" []
+  else if strict_eq value43 (str "cairn")
+    invoke context scopeObject locals "openCairn" [(str ""), (str "")]
+  else if strict_eq value43 (str "latch")
+    invoke context scopeObject locals "openLatch" [(str "")]
+  else if strict_eq value43 (str "overview")
+    invoke context scopeObject locals "go" [(str "overview")]
+  else if strict_eq value43 (str "log")
+    invoke context scopeObject locals "go" [(str "log")]
+  else if strict_eq value43 (str "snapshots")
+    invoke context scopeObject locals "go" [(str "snapshots")]
+  else if strict_eq value43 (str "reminder")
+    invoke context scopeObject locals "go" [(str "reminder")]
+  else if strict_eq value43 (str "config")
+    invoke context scopeObject locals "go" [(str "config")]
+  else if strict_eq value43 (str "refresh")
+    call_method (lookup context scopeObject locals "at") "refresh" []
+    call_method (lookup context scopeObject locals "toast") "show" [(str "Status refreshed")]
+  else if strict_eq value43 (str "sidebar")
+    invoke context scopeObject locals "toggleSidebar" []
   undefined
 
 pub def note context:i64 scopeObject:i64 arguments:Array[Value] -> Value
