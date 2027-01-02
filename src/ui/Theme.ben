@@ -50,8 +50,7 @@ pub def fmtBytes context:i64 scopeObject:i64 arguments:Array[Value] -> Value
     value5 = andThen (ge (lookup context scopeObject locals "v") (num 1024.0)) (fn () -> Value = (lt (lookup context scopeObject locals "i") (sub (get (lookup context scopeObject locals "u") "length") (num 1.0))))
     if not (truthy value5)
       break
-    mut value6 = lookup context scopeObject locals "v"
-    value6 = assign context scopeObject locals "v" (div value6 (num 1024.0))
+    assign context scopeObject locals "v" (div (lookup context scopeObject locals "v") (num 1024.0))
     value7 = num (to_num (lookup context scopeObject locals "i"))
     value8 = add value7 (num 1.0)
     assign context scopeObject locals "i" value8
